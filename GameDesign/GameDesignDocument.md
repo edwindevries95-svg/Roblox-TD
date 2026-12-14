@@ -1,6 +1,6 @@
 # Shattered Realms: Tower Defense – Game Design Document v1.0
 
-Versie 1.0 – 14 december 2026
+Versie 1.1 – 14 december 2026 (Gems te koop met Robux; Guardians zijn personages)
 
 ## Leeswijzer en kernbeslissingen
 
@@ -18,7 +18,7 @@ Alle getallen zijn startwaarden. In Fase 3 en Fase 7 stellen we ze bij op basis 
 
 | # | Voorstel | Waarom dit beter is |
 | --- | --- | --- |
-| 1 | **Gems zijn niet te koop voor Robux.** Robux koopt alleen cosmetica, VIP-gemak en de Realm Pass. | Summoning met gekochte valuta valt onder de Roblox-regels voor betaalde willekeurige items. Die eisen zichtbare kansen en in sommige landen een blokkade. Zonder verkoop van Gems is summoning altijd gratis, eerlijk en wereldwijd beschikbaar. Het is ook het sterkste bewijs van "geen pay-to-win". |
+| 1 | **Gewijzigd 14-12-2026, besluit eigenaar: Gems zijn wél te koop voor Robux.** Oorspronkelijk voorstel was: niet verkopen. | Summoning met gekochte Gems valt onder de Roblox-regels voor betaalde willekeurige items: kansen altijd zichtbaar, en per speler PolicyService controleren zodat de Gem-winkel verborgen is in landen waar dit niet mag. Pity, Purification en de Beginner-banner houden een eerlijke gratis weg open. |
 | 2 | **Celestial en Transcendent zitten niet in de MVP.** Transcendent komt nooit uit een summon. Die rarity verdien je alleen met endgame-quests. | Met 15 Guardians zijn acht rarities te veel. De hoogste rarity voelt alleen speciaal als je hem niet kunt kopen of gokken. |
 | 3 | **Elke boss is een gecorrumpeerde Guardian.** Versla je hem vaak genoeg, dan bevrijd je hem (Purification) en komt hij in je collectie. | Dit is een gratis weg naar sterke Guardians. Het verbindt verhaal, bosses en collectie in één systeem en geeft reden om maps te herhalen. |
 | 4 | **Bonds werken op plaatsing, niet alleen op teamsamenstelling.** | Een bond voor "drie Guardians in je team" is een vinkje in een menu. Een bond die alleen werkt als je twee torens naast elkaar zet, is een strategische keuze op de map. |
@@ -414,7 +414,7 @@ Range is in studs. Ter vergelijking: een standaard Roblox-avatar is ongeveer 5 s
 
 ## 6. Rarity- en summoning-systeem
 
-Summoning kost alleen Gems en Gems zijn alleen te verdienen door te spelen. Alle kansen staan zichtbaar in de Summoning Portal. Elke summon telt mee voor een pity-teller die nooit verloren gaat.
+Summoning kost alleen Gems. Gems verdien je door te spelen en zijn ook te koop met Robux (besluit eigenaar, 14-12-2026). Alle kansen staan zichtbaar in de Summoning Portal. Elke summon telt mee voor een pity-teller die nooit verloren gaat.
 
 ### De acht rarities
 
@@ -481,10 +481,11 @@ Pity-tellers gelden per banner-type: standaard en limited. Ze worden opgeslagen 
 
 ### Roblox-regels en transparantie
 
-- **Gems zijn niet te koop met Robux.** Summoning is dus geen betaald willekeurig item. Dit is de veiligste route voor de [Roblox-regels over betaalde willekeurige items](https://create.roblox.com/docs/production/monetization/paid-random-items).
+- **Gems zijn te koop met Robux** (besluit eigenaar, 14-12-2026). Summoning is daarmee een betaald willekeurig item en valt onder de [Roblox-regels over betaalde willekeurige items](https://create.roblox.com/docs/production/monetization/paid-random-items).
+- De server controleert per speler `PolicyService:GetPolicyInfoForPlayerAsync`. Staat `ArePaidRandomItemsRestricted` aan, dan ziet die speler de Gem-winkel niet. Gratis verdiende Gems blijven gewoon bruikbaar.
 - Kansen staan altijd zichtbaar voor de summon-knop. De server gebruikt exact de getallen uit dezelfde configuratie die de UI toont.
 - Een summon-geschiedenis van de laatste 100 summons is altijd in te zien.
-- Gaan we ooit wel betaalde summons aanbieden, dan moeten we per speler PolicyService controleren en betaalde summons blokkeren waar dat verplicht is. Mijn advies: niet doen.
+- Ook met gekochte Gems blijft alle gameplay bereikbaar zonder Robux. Pity, de Beginner-banner en Purification blijven de gratis wegen naar sterke Guardians.
 
 ### Bekend zwak punt van de MVP
 
@@ -791,7 +792,7 @@ Vijf valuta's, elk met één duidelijk doel. Alle gameplay is bereikbaar zonder 
 | Valuta | Doel | Bronnen | Uitgaven | Verhandelbaar |
 | --- | --- | --- | --- | --- |
 | **Coins** | Basisprogressie | Potjes, quests, verkoop van Shards | Levels, evolutie, talent-reset, trade-kosten | Nee |
-| **Gems** | Summoning en speciale unlocks | Quests, eerste clears, Codex, achievements, events | Summons, extra Trial-pogingen, inventaris-uitbreiding | Nee |
+| **Gems** | Summoning en speciale unlocks | Quests, eerste clears, Codex, achievements, events | Summons, extra Trial-pogingen, inventaris-uitbreiding (ook te koop met Robux) | Nee |
 | **Essence** | Alleen tijdens het potje | Kills, wave-bonus, farm-Guardians | Plaatsen en upgraden | Verdwijnt na het potje |
 | **Shards** | Evolutie en crafting | Potjes (per element), duplicates, bosses | Awakening, Ascension, Shard Fusion | Nee |
 | **Void Tokens** | Endgame | Nightmare-bosses, Endless vanaf wave 40 | Ascension, endgame-cosmetica, later Transcendent | Nee |
@@ -824,10 +825,11 @@ Dat betekent:
 
 ### Verdienmodel (Robux)
 
-Regel: **alles wat Robux koopt, is uiterlijk, gemak zonder kracht of steun.** Geen Gems, geen Essence, geen XP-boosts, geen sterkere Guardians.
+Regel: **Robux koopt uiterlijk, gemak, steun aan de game en Gems.** Geen Essence, geen XP-boosts en geen Guardians direct.
 
 | Product | Wat je krijgt | Prijs (indicatie) | Label |
 | --- | --- | --- | --- |
+| Gem-pakketten (developer products) | Gems voor summons. Alleen zichtbaar waar betaalde willekeurige items zijn toegestaan. | Prijzen volgen in Fase 10 | MVP |
 | VIP (gamepass) | Gouden naam, VIP-lounge in de lobby, exclusieve emote, +2 loadout-presets, 1 extra quest-wissel per dag | 399 R$ | MVP |
 | Guardian-skins | Volledig nieuw uiterlijk, eigen effecten en geluid | 149-499 R$ | v1.x |
 | Lobby-effecten | Trails, aura's, voetstappen, binnenkomst-effect | 99-299 R$ | v1.x |

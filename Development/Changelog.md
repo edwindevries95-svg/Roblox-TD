@@ -14,6 +14,8 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- GDD v1.1 (`GameDesign/GameDesignDocument.md` en `GameDesign/Economy.md`): Gems zijn nu te koop met Robux (besluit eigenaar). Met PolicyService-controle per speler en zichtbare kansen. Guardians zijn personages.
+- `Art/Guardians/`: vier concept-tekeningen van Guardians toegevoegd.
 - Nieuw: `ServerScriptService > Services > WaveService` met `Start()` en `Stop()`. Zet de attributen `MatchState` en `CurrentWave` op Workspace.
 - `WaveConfig` heeft een nieuw blok `WaveConfig.Match`: AutoStart, StartDelay (3), TotalWaves (5), Intermission (5), BaseMaxHealth (100). De standaardwaarden geven hetzelfde verloop als eerst.
 - `WaveManager` is nu een kort opstartscript. De wave-lus staat in de WaveService.
