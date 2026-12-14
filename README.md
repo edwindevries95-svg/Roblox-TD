@@ -8,7 +8,7 @@ Een Roblox Tower Defense-game waarin spelers Guardians uit gebroken dimensies ve
 | --- | --- | --- |
 | 1 | Game Design Document | In review |
 | 2 | Technische architectuur | Nog niet gestart |
-| 3 | Basis Tower Defense | Prototype; technische audit loopt (stap 1 van 3 klaar, zie `Development/TechnicalAudit.md`) |
+| 3 | Basis Tower Defense | Prototype; alle 4 bugs uit de audit opgelost in code, wacht op test in Studio (zie `Development/TechnicalAudit.md`) |
 | 4-10 | Overige fases | Nog niet gestart |
 
 Zie [Development/Roadmap.md](Development/Roadmap.md) voor de volledige planning.

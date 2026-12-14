@@ -281,6 +281,20 @@ function EnemyService.GetPathLength(): number
 	return pathLength
 end
 
+-- Verwijdert alle vijanden direct, zonder schade aan de basis.
+-- Gebruikt als een potje stopt of verloren is.
+function EnemyService.ClearAll()
+	for _, enemy in ipairs(activeEnemies) do
+		enemy.Alive = false
+	end
+	table.clear(activeEnemies)
+	if enemiesFolder then
+		for _, child in ipairs(enemiesFolder:GetChildren()) do
+			child:Destroy()
+		end
+	end
+end
+
 -- Spawnt één vijand aan het begin van het pad. Geeft het model terug, of nil bij een fout.
 function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 	assert(initialized, "EnemyService.Init() moet eerst worden aangeroepen")

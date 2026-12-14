@@ -43,6 +43,16 @@ WaveConfig.Waves = {
 	},
 }
 
+-- Instellingen voor het verloop van een potje. Pas deze getallen aan in plaats van de code.
+-- Ongeldige waarden worden door de WaveService vervangen door de standaardwaarde (met een waarschuwing).
+WaveConfig.Match = {
+	AutoStart = true, -- true: het potje start vanzelf als de server opstart
+	StartDelay = 3, -- seconden voordat wave 1 begint
+	TotalWaves = 5, -- aantal waves in een potje (het GDD gaat uit van 30 per map)
+	Intermission = 5, -- seconden pauze tussen twee waves
+	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)
+}
+
 -- Optionele scaling voor waves boven WaveConfig.Waves
 function WaveConfig.GetWaveGroups(waveNumber: number)
 	if WaveConfig.Waves[waveNumber] then

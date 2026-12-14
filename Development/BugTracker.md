@@ -4,7 +4,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
-| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script. Later moet een MatchService bepalen wanneer een potje begint. | Laag | Open (stap 3 van de audit) |
+| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost in code, wacht op test in Studio |
 | BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Opgelost in code, wacht op test in Studio |
 | BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost in code, wacht op test in Studio |
 | BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Opgelost in code, wacht op test in Studio |
@@ -25,6 +25,13 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 - **Oplossing:** nieuwe `BaseService` met 100 levens (GDD hoofdstuk 3). De EnemyService vuurt `EnemyReachedEnd`. Daarop trekt de BaseService de `BaseDamage` van die vijand af. Ongeldige schade (NaN, negatief, geen getal) wordt genegeerd. Bij 0 levens vuurt het signaal `Destroyed` precies één keer. De levens staan als attributen `BaseHealth` en `BaseMaxHealth` op Workspace.
 - **Bestanden:** nieuw `Roblox/ServerScriptService/Services/BaseService.lua` en `Roblox/ReplicatedStorage/Modules/Util/Signal.lua`. Gewijzigd: `EnemyService.lua` (gebruikt het gedeelde Signal) en `WaveManager.server.lua`.
 - **Getest:** in een nagebootste Roblox-omgeving met gesimuleerde tijd (6 Cinder Runners = 6 schade; ongeldige schade genegeerd; `Destroyed` vuurt één keer). De test in Roblox Studio volgt nog.
+
+### BUG-004 – stap 3 van de technische audit
+
+- **Oorzaak:** het aantal waves (5), de pauzes en het starten stonden vast in een lus onderaan de WaveManager. Een potje had ook geen einde.
+- **Oplossing:** instellingen in `WaveConfig.Match` (AutoStart, StartDelay, TotalWaves, Intermission, BaseMaxHealth). Nieuwe `WaveService` met `Start()` en `Stop()` die het potje afspeelt en eindigt met Victory, Defeat of Stopped. Ongeldige instellingen worden vervangen door de standaardwaarde, met een waarschuwing. `WaveManager` is nu een kort opstartscript. De koppeling tussen vijanden en basis (BUG-003) zit nu in de WaveService.
+- **Bestanden:** nieuw `Roblox/ServerScriptService/Services/WaveService.lua`. Gewijzigd: `WaveConfig.lua` (alleen `Match` toegevoegd), `EnemyService.lua` (`ClearAll()` toegevoegd) en `WaveManager.server.lua`.
+- **Getest:** in een nagebootste Roblox-omgeving met gesimuleerde tijd: verlies bij wave 5 als niemand vijanden doodt, winst na 2 waves, stoppen en herstarten, ongeldige instellingen, AutoStart uit, plus de bewegingstest van BUG-001. De test in Roblox Studio volgt nog.
 
 ## Een bug melden
 

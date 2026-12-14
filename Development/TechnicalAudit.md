@@ -59,8 +59,8 @@ De vier bugs hebben drie oorzaken. Daarom lossen we ze op in drie stappen. Na ie
 | Stap | Bugs | Oplossing | Bestanden |
 | --- | --- | --- | --- |
 | 1 | BUG-002 (Hoog), BUG-001 (Middel) | Nieuwe `EnemyService`: de server beweegt vijanden zelf langs het pad. Het HumanoidRootPart is anchored, dus er zijn geen physics en geen client-eigendom meer. Eén Heartbeat-lus voor alle vijanden, met afstand langs het pad in plaats van `MoveTo`. | Nieuw: `ServerScriptService/Services/EnemyService.lua`. Gewijzigd: `WaveManager.server.lua`. |
-| 2 | BUG-003 (Middel) | Nieuwe `BaseService` met levens (100). Luistert naar het signaal `EnemyReachedEnd` van de EnemyService en trekt `BaseDamage` af. Bij 0 levens: game over. | Nieuw: `ServerScriptService/Services/BaseService.lua`. Gewijzigd: `WaveManager.server.lua`. |
-| 3 | BUG-004 (Laag) | Instellingen voor het potje (`WaveConfig.Match`) en een `WaveService` met Start en Stop. `WaveManager` wordt een kort opstartscript dat alleen de instellingen leest. | Gewijzigd: `WaveConfig.lua`, `WaveManager.server.lua`. Nieuw: `ServerScriptService/Services/WaveService.lua`. |
+| 2 | BUG-003 (Middel) | Nieuwe `BaseService` met levens (100). Bij het signaal `EnemyReachedEnd` van de EnemyService gaat `BaseDamage` eraf. Bij 0 levens: game over. | Nieuw: `ServerScriptService/Services/BaseService.lua`, `ReplicatedStorage/Modules/Util/Signal.lua`. Gewijzigd: `EnemyService.lua`, `WaveManager.server.lua`. |
+| 3 | BUG-004 (Laag) | Instellingen voor het potje (`WaveConfig.Match`) en een `WaveService` met Start en Stop. `WaveManager` wordt een kort opstartscript. De koppeling vijand-basis verhuist naar de WaveService. | Gewijzigd: `WaveConfig.lua`, `EnemyService.lua`, `WaveManager.server.lua`. Nieuw: `ServerScriptService/Services/WaveService.lua`. |
 
 Regels tijdens het oplossen:
 
@@ -73,5 +73,7 @@ Regels tijdens het oplossen:
 | Stap | Status |
 | --- | --- |
 | 1 | Code klaar, wacht op test in Studio |
-| 2 | Wacht op stap 1 |
-| 3 | Wacht op stap 2 |
+| 2 | Code klaar, wacht op test in Studio |
+| 3 | Code klaar, wacht op test in Studio |
+
+Alle drie de stappen zijn getest in een nagebootste Roblox-omgeving (Luau met gesimuleerde Roblox-objecten en tijd). Ze zijn nog niet getest in Roblox Studio.
