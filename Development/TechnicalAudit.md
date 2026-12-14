@@ -74,6 +74,6 @@ Regels tijdens het oplossen:
 | --- | --- |
 | 1 | Getest in Studio (14-12-2026) |
 | 2 | Getest in Studio (14-12-2026) |
-| 3 | Wave 1 getest in Studio; volledig potje nog testen |
+| 3 | Getest in Studio (14-12-2026) |
 
-Alle drie de stappen zijn getest in een nagebootste Roblox-omgeving (Luau met gesimuleerde Roblox-objecten en tijd). Op 14-12-2026 is in Roblox Studio wave 1 getest op een testpad van 360 studs (zie de BugTracker).
+Alle drie de stappen zijn getest in een nagebootste Roblox-omgeving (Luau met gesimuleerde Roblox-objecten en tijd). Op 14-12-2026 zijn alle drie de stappen ook in Roblox Studio getest en goedgekeurd, op een testpad van 360 studs (zie de BugTracker).

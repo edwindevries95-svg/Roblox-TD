@@ -4,7 +4,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
-| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost in code, wacht op test in Studio |
+| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost, getest in Studio (14-12-2026) |
 | BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Opgelost, getest in Studio (14-12-2026) |
 | BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost, getest in Studio (14-12-2026) |
 | BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Opgelost, getest in Studio (14-12-2026) |
@@ -35,7 +35,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 - **Oplossing:** instellingen in `WaveConfig.Match` (AutoStart, StartDelay, TotalWaves, Intermission, BaseMaxHealth). Nieuwe `WaveService` met `Start()` en `Stop()` die het potje afspeelt en eindigt met Victory, Defeat of Stopped. Ongeldige instellingen worden vervangen door de standaardwaarde, met een waarschuwing. `WaveManager` is nu een kort opstartscript. De koppeling tussen vijanden en basis (BUG-003) zit nu in de WaveService.
 - **Bestanden:** nieuw `Roblox/ServerScriptService/Services/WaveService.lua`. Gewijzigd: `WaveConfig.lua` (alleen `Match` toegevoegd), `EnemyService.lua` (`ClearAll()` toegevoegd) en `WaveManager.server.lua`.
 - **Getest:** in een nagebootste Roblox-omgeving met gesimuleerde tijd: verlies bij wave 5 als niemand vijanden doodt, winst na 2 waves, stoppen en herstarten, ongeldige instellingen, AutoStart uit, plus de bewegingstest van BUG-001.
-- **Studio-test:** deels. Wave 1 startte na 3 seconden en werd netjes afgerond. Nog nodig: een volledig potje tot het einde (verwacht: Defeat in wave 5).
+- **Studio-test (14-12-2026):** geslaagd. Volledig potje zonder torens: waves 1 t/m 5 liepen achter elkaar, in wave 5 gingen de levens naar 0, gevolgd door `De basis is vernietigd.` en `Potje beëindigd: Defeat (wave 5)`. Precies zoals berekend.
 
 ## Een bug melden
 
