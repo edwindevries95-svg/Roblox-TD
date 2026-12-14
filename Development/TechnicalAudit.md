@@ -72,7 +72,7 @@ Regels tijdens het oplossen:
 
 | Stap | Status |
 | --- | --- |
-| 1 | BUG-001 getest in Studio; BUG-002 nog controleren |
+| 1 | Getest in Studio (14-12-2026) |
 | 2 | Getest in Studio (14-12-2026) |
 | 3 | Wave 1 getest in Studio; volledig potje nog testen |
 

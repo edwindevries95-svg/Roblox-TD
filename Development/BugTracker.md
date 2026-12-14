@@ -6,7 +6,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 | --- | --- | --- | --- | --- | --- |
 | BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost in code, wacht op test in Studio |
 | BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Opgelost, getest in Studio (14-12-2026) |
-| BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost in code, wacht op test in Studio |
+| BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost, getest in Studio (14-12-2026) |
 | BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Opgelost, getest in Studio (14-12-2026) |
 
 ## Oplossingen
@@ -19,7 +19,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 - **Bestanden:** nieuw `Roblox/ServerScriptService/Services/EnemyService.lua`, gewijzigd `Roblox/ServerScriptService/WaveManager.server.lua`.
 - **Getest:** in een nagebootste Roblox-omgeving (lang recht stuk van 150 studs, bocht, dood halverwege, vertraging via WalkSpeed).
 - **Studio-test BUG-001 (14-12-2026):** geslaagd. Testpad van 360 studs: de eerste Cinder Runner (snelheid 16) kwam na 22,5 seconden aan, precies 360 / 16. Er is dus geen time-out en geen afgesneden bocht.
-- **Studio-test BUG-002:** nog open. Controle nodig: `Anchored` staat aan op het HumanoidRootPart van een vijand tijdens Play.
+- **Studio-test BUG-002 (14-12-2026):** geslaagd. Tijdens Play staat `Anchored` aan op het HumanoidRootPart van een vijand in `Workspace.ActiveEnemies`.
 
 ### BUG-003 – stap 2 van de technische audit
 
