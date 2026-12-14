@@ -8,7 +8,16 @@
 
 local ControllersFolder = script.Parent:WaitForChild("Controllers")
 
-local CONTROLLERS = { "HUDController", "PlacementController", "SelectionController", "VFXController" }
+-- ProfileController eerst: de andere controllers gebruiken je profiel (Coins, team).
+local CONTROLLERS = {
+	"ProfileController",
+	"HUDController",
+	"PlacementController",
+	"SelectionController",
+	"VFXController",
+	"LoadoutController",
+	"ShopController",
+}
 
 for _, name in ipairs(CONTROLLERS) do
 	local ok, err = pcall(function()
@@ -19,7 +28,7 @@ for _, name in ipairs(CONTROLLERS) do
 		warn("[ClientMain] Kon", name, "niet starten:", err)
 	end
 end
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000006"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">HUDController</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000009"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">HUDController</string><ProtectedString name="Source"><![CDATA[--[[
 	HUDController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > HUDController (ModuleScript)
 
@@ -32,7 +41,8 @@ end
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
 	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
-	- de attributen Essence, Location, QueueWorld en QueueEndsAt op je eigen Player
+	- de attributen Essence, Coins, LastReward, Location, QueueWorld en QueueEndsAt op je eigen Player
+	Rechtsboven staan altijd je Coins (bewaard tussen potjes, voor kisten in de lobby).
 
 	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
 ]]
@@ -136,6 +146,28 @@ function HUDController.Init()
 	updateHealth()
 	updateWave()
 	updateEssence()
+
+	-- Coins rechtsboven (altijd zichtbaar).
+	local coinsLabel = Instance.new("TextLabel")
+	coinsLabel.Name = "Coins"
+	coinsLabel.AnchorPoint = Vector2.new(1, 0)
+	coinsLabel.Position = UDim2.new(1, -16, 0, 60)
+	coinsLabel.Size = UDim2.fromOffset(170, 34)
+	coinsLabel.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
+	coinsLabel.BackgroundTransparency = 0.35
+	coinsLabel.Font = Enum.Font.GothamBold
+	coinsLabel.TextSize = 18
+	coinsLabel.TextColor3 = Color3.fromRGB(255, 215, 90)
+	coinsLabel.Parent = screenGui
+	local coinsCorner = Instance.new("UICorner")
+	coinsCorner.CornerRadius = UDim.new(0, 8)
+	coinsCorner.Parent = coinsLabel
+	local function updateCoins()
+		local coins = player:GetAttribute("Coins")
+		coinsLabel.Text = if type(coins) == "number" then string.format("Coins: %d", coins) else "Coins: ..."
+	end
+	player:GetAttributeChangedSignal("Coins"):Connect(updateCoins)
+	updateCoins()
 
 	----------------------------------------------------------------------------
 	-- Banner bovenin het midden
@@ -251,7 +283,7 @@ function HUDController.Init()
 				if state == "Starting" or state == "Running" or state == "Intermission" then
 					subLabel.Text = "Er is een potje bezig. Ga op de groene tegel voor het portaal staan om mee te doen."
 				else
-					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen."
+					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen. Kisten staan in het oosten, je team kies je bij de Teamzuil of met de knop Team."
 				end
 			else
 				banner.Visible = false
@@ -282,7 +314,9 @@ function HUDController.Init()
 			banner.Visible = true
 			startButton.Visible = false
 			titleLabel.Text = RESULT_TEXT[state]
-			subLabel.Text = string.format("Terug naar Prism Haven over %d s", math.max(0, math.ceil(returnAt - now)))
+			local reward = player:GetAttribute("LastReward")
+			local rewardText = if type(reward) == "number" and reward > 0 then string.format("+%d Coins. ", reward) else ""
+			subLabel.Text = string.format("%sTerug naar Prism Haven over %d s", rewardText, math.max(0, math.ceil(returnAt - now)))
 			return
 		end
 
@@ -302,13 +336,414 @@ function HUDController.Init()
 end
 
 return HUDController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">PlacementController</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">LoadoutController</string><ProtectedString name="Source"><![CDATA[--[[
+	LoadoutController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > LoadoutController (ModuleScript)
+
+	Het scherm "Jouw team": kies welke Guardians (maximaal 5) je meeneemt naar het potje.
+	Openen: de knop "Team" linksboven (alleen in de lobby) of E bij de Teamzuil.
+
+	- Bovenin: je 5 plekken. Klik op een plek om die Guardian eruit te halen.
+	- Daaronder: alle Guardians. Kleur van de rand = rarity. Grijs = nog niet in bezit
+	  (die vind je in kisten). Klik op een Guardian om hem toe te voegen of weg te halen,
+	  en om zijn uitleg te lezen.
+	- "Opslaan" stuurt het team naar de server (Remotes > ProfileRequest "SetLoadout").
+	  De server controleert of je de Guardians hebt en of je in de lobby bent.
+
+	Er is steeds maar één scherm tegelijk open: dat regelt het lokale speler-attribuut
+	OpenPanel ("Loadout" of "Shop"). Alleen op de client, de server ziet het niet.
+
+	Tijdelijke opmaak. De echte UI komt in Fase 8.
+]]
+
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
+local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
+
+local player = Players.LocalPlayer
+
+local PANEL_NAME = "Loadout"
+local PANEL_COLOR = Color3.fromRGB(24, 20, 36)
+local CARD_COLOR = Color3.fromRGB(40, 32, 60)
+local CARD_LOCKED_COLOR = Color3.fromRGB(32, 30, 38)
+local CARD_IN_TEAM_COLOR = Color3.fromRGB(70, 110, 80)
+local SAVE_COLOR = Color3.fromRGB(60, 170, 100)
+local CLOSE_COLOR = Color3.fromRGB(90, 90, 110)
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local MUTED_COLOR = Color3.fromRGB(150, 150, 160)
+local GOOD_COLOR = Color3.fromRGB(110, 230, 140)
+local BAD_COLOR = Color3.fromRGB(240, 100, 100)
+
+local LoadoutController = {}
+
+local panel: Frame
+local teamButton: TextButton
+local slotsFrame: Frame
+local cardsFrame: ScrollingFrame
+local detailLabel: TextLabel
+local messageLabel: TextLabel
+local saveButton: TextButton
+
+local draft: { string } = {}
+local cards: { [string]: TextButton } = {}
+local saving = false
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties voor de opmaak
+--------------------------------------------------------------------------------
+
+local function corner(parent: Instance, radius: number?)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = parent
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number?)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness or 2
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function label(parent: Instance, text: string, size: number, font: Enum.Font?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = font or Enum.Font.GothamBold
+	l.TextSize = size
+	l.TextColor3 = TEXT_COLOR
+	l.TextWrapped = true
+	l.Text = text
+	l.Parent = parent
+	return l
+end
+
+local function button(parent: Instance, text: string, color: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.BackgroundColor3 = color
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 16
+	b.TextColor3 = TEXT_COLOR
+	b.TextWrapped = true
+	b.Text = text
+	b.AutoButtonColor = true
+	b.Parent = parent
+	corner(b)
+	return b
+end
+
+local function rarityColor(guardianId: string): Color3
+	local config = GuardianConfig.Guardians[guardianId]
+	local rarity = config and GuardianConfig.Rarities[config.Rarity]
+	return if rarity then rarity.Color else MUTED_COLOR
+end
+
+local function showMessage(text: string, color: Color3?)
+	messageLabel.Text = text
+	messageLabel.TextColor3 = color or TEXT_COLOR
+end
+
+--------------------------------------------------------------------------------
+-- Inhoud verversen
+--------------------------------------------------------------------------------
+
+local function sameList(a: { string }, b: { string }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for index, id in ipairs(a) do
+		if b[index] ~= id then
+			return false
+		end
+	end
+	return true
+end
+
+local refresh -- vooruit gedeclareerd
+
+local function showDetails(guardianId: string)
+	local config = GuardianConfig.Guardians[guardianId]
+	if not config then
+		return
+	end
+	local rarity = GuardianConfig.Rarities[config.Rarity]
+	local owned = ProfileController.Owns(guardianId)
+	detailLabel.Text = string.format("%s  ·  %s  ·  %s  ·  %d Essence\n%s%s",
+		config.DisplayName, rarity and rarity.DisplayName or "?", config.Role or "", config.Cost,
+		config.Description or "", if owned then "" else "\nNog niet in bezit: te vinden in kisten.")
+	detailLabel.TextColor3 = if owned then TEXT_COLOR else MUTED_COLOR
+end
+
+local function toggle(guardianId: string)
+	showDetails(guardianId)
+	if not ProfileController.Owns(guardianId) then
+		return
+	end
+	local index = table.find(draft, guardianId)
+	if index then
+		if #draft <= 1 then
+			showMessage("Je team heeft minstens één Guardian nodig.", BAD_COLOR)
+			return
+		end
+		table.remove(draft, index)
+	elseif #draft >= ProfileConfig.LoadoutSize then
+		showMessage(string.format("Je team is vol (%d). Haal er eerst een uit.", ProfileConfig.LoadoutSize), BAD_COLOR)
+		return
+	else
+		table.insert(draft, guardianId)
+	end
+	showMessage("")
+	refresh()
+end
+
+function refresh()
+	local profile = ProfileController.Get()
+	-- De plekken bovenin.
+	for _, child in ipairs(slotsFrame:GetChildren()) do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	for slot = 1, ProfileConfig.LoadoutSize do
+		local guardianId = draft[slot]
+		local config = guardianId and GuardianConfig.Guardians[guardianId]
+		local slotButton = button(slotsFrame, if config then config.DisplayName else "leeg", if config then CARD_IN_TEAM_COLOR else CARD_LOCKED_COLOR)
+		slotButton.LayoutOrder = slot
+		slotButton.Size = UDim2.fromOffset(112, 48)
+		slotButton.TextSize = 14
+		if config then
+			stroke(slotButton, rarityColor(guardianId))
+			slotButton.Activated:Connect(function()
+				toggle(guardianId)
+			end)
+		else
+			slotButton.TextColor3 = MUTED_COLOR
+		end
+	end
+	-- De kaarten.
+	for guardianId, card in pairs(cards) do
+		local owned = ProfileController.Owns(guardianId)
+		local inTeam = table.find(draft, guardianId) ~= nil
+		card.BackgroundColor3 = if inTeam then CARD_IN_TEAM_COLOR elseif owned then CARD_COLOR else CARD_LOCKED_COLOR
+		card.TextColor3 = if owned then TEXT_COLOR else MUTED_COLOR
+	end
+	local changed = profile ~= nil and not sameList(draft, profile.Loadout)
+	saveButton.Text = if changed then "Opslaan" else "Opgeslagen"
+	saveButton.BackgroundColor3 = if changed then SAVE_COLOR else CLOSE_COLOR
+end
+
+--------------------------------------------------------------------------------
+-- Openen en sluiten
+--------------------------------------------------------------------------------
+
+function LoadoutController.Open()
+	if player:GetAttribute("Location") == "Arena" then
+		return
+	end
+	local profile = ProfileController.Get()
+	draft = table.clone(if profile then profile.Loadout else ProfileConfig.StarterGuardians)
+	showMessage(if profile then "Klik op een Guardian om hem toe te voegen of weg te halen." else "Je gegevens worden nog geladen...")
+	detailLabel.Text = ""
+	player:SetAttribute("OpenPanel", PANEL_NAME)
+	panel.Visible = true
+	refresh()
+end
+
+function LoadoutController.Close()
+	panel.Visible = false
+	if player:GetAttribute("OpenPanel") == PANEL_NAME then
+		player:SetAttribute("OpenPanel", nil)
+	end
+end
+
+local function save()
+	if saving then
+		return
+	end
+	saving = true
+	saveButton.Text = "Bezig..."
+	local success, message = ProfileController.Request("SetLoadout", draft)
+	saving = false
+	showMessage(tostring(message or ""), if success then GOOD_COLOR else BAD_COLOR)
+	refresh()
+end
+
+--------------------------------------------------------------------------------
+-- Scherm opbouwen
+--------------------------------------------------------------------------------
+
+local function buildGui()
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "Loadout"
+	screenGui.ResetOnSpawn = false
+	screenGui.DisplayOrder = 5
+	screenGui.Parent = player:WaitForChild("PlayerGui")
+
+	teamButton = button(screenGui, "Team", Color3.fromRGB(60, 120, 90))
+	teamButton.Name = "TeamButton"
+	teamButton.Position = UDim2.fromOffset(16, 60)
+	teamButton.Size = UDim2.fromOffset(110, 40)
+	teamButton.TextSize = 18
+	teamButton.Activated:Connect(function()
+		if panel.Visible then
+			LoadoutController.Close()
+		else
+			LoadoutController.Open()
+		end
+	end)
+
+	panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromOffset(660, 470)
+	panel.BackgroundColor3 = PANEL_COLOR
+	panel.BackgroundTransparency = 0.05
+	panel.Visible = false
+	panel.Parent = screenGui
+	corner(panel, 12)
+	stroke(panel, Color3.fromRGB(80, 220, 150))
+	local sizeLimit = Instance.new("UISizeConstraint")
+	sizeLimit.MaxSize = Vector2.new(660, 470)
+	sizeLimit.Parent = panel
+	local scale = Instance.new("UIScale")
+	scale.Parent = panel
+	local function fitScreen()
+		local camera = workspace.CurrentCamera
+		if camera then
+			local viewport = camera.ViewportSize
+			scale.Scale = math.min(1, (viewport.X - 20) / 660, (viewport.Y - 20) / 470)
+		end
+	end
+	fitScreen()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
+
+	local title = label(panel, "Jouw team", 24)
+	title.Position = UDim2.fromOffset(0, 10)
+	title.Size = UDim2.new(1, 0, 0, 30)
+
+	slotsFrame = Instance.new("Frame")
+	slotsFrame.BackgroundTransparency = 1
+	slotsFrame.Position = UDim2.fromOffset(20, 48)
+	slotsFrame.Size = UDim2.new(1, -40, 0, 52)
+	slotsFrame.Parent = panel
+	local slotsLayout = Instance.new("UIListLayout")
+	slotsLayout.FillDirection = Enum.FillDirection.Horizontal
+	slotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	slotsLayout.Padding = UDim.new(0, 8)
+	slotsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotsLayout.Parent = slotsFrame
+
+	cardsFrame = Instance.new("ScrollingFrame")
+	cardsFrame.BackgroundTransparency = 1
+	cardsFrame.Position = UDim2.fromOffset(20, 110)
+	cardsFrame.Size = UDim2.new(1, -40, 0, 210)
+	cardsFrame.ScrollBarThickness = 6
+	cardsFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	cardsFrame.CanvasSize = UDim2.new()
+	cardsFrame.Parent = panel
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromOffset(116, 62)
+	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = cardsFrame
+
+	for order, guardianId in ipairs(GuardianConfig.ButtonOrder) do
+		local config = GuardianConfig.Guardians[guardianId]
+		if config then
+			local rarity = GuardianConfig.Rarities[config.Rarity]
+			local card = button(cardsFrame, string.format("%s\n%s", config.DisplayName, rarity and rarity.DisplayName or ""), CARD_COLOR)
+			card.Name = guardianId
+			card.LayoutOrder = order
+			card.TextSize = 14
+			stroke(card, rarityColor(guardianId))
+			card.Activated:Connect(function()
+				toggle(guardianId)
+			end)
+			cards[guardianId] = card
+		end
+	end
+
+	detailLabel = label(panel, "", 15, Enum.Font.Gotham)
+	detailLabel.Position = UDim2.fromOffset(20, 328)
+	detailLabel.Size = UDim2.new(1, -40, 0, 64)
+	detailLabel.TextXAlignment = Enum.TextXAlignment.Left
+	detailLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+	messageLabel = label(panel, "", 15)
+	messageLabel.Position = UDim2.fromOffset(20, 394)
+	messageLabel.Size = UDim2.new(1, -40, 0, 22)
+
+	saveButton = button(panel, "Opslaan", SAVE_COLOR)
+	saveButton.Position = UDim2.new(0.5, -170, 1, -50)
+	saveButton.Size = UDim2.fromOffset(160, 38)
+	saveButton.Activated:Connect(save)
+
+	local closeButton = button(panel, "Sluiten", CLOSE_COLOR)
+	closeButton.Position = UDim2.new(0.5, 10, 1, -50)
+	closeButton.Size = UDim2.fromOffset(160, 38)
+	closeButton.Activated:Connect(LoadoutController.Close)
+end
+
+--------------------------------------------------------------------------------
+-- Start
+--------------------------------------------------------------------------------
+
+function LoadoutController.Init()
+	buildGui()
+
+	local function refreshLocation()
+		local inLobby = player:GetAttribute("Location") ~= "Arena"
+		teamButton.Visible = inLobby
+		if not inLobby then
+			LoadoutController.Close()
+		end
+	end
+	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
+	refreshLocation()
+
+	-- Een ander scherm gaat open: dit scherm dicht.
+	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
+		if panel.Visible and player:GetAttribute("OpenPanel") ~= PANEL_NAME then
+			panel.Visible = false
+		end
+	end)
+
+	ProfileController.Changed:Connect(function(snapshot)
+		if not panel.Visible then
+			return
+		end
+		-- Nieuwe Guardian uit een kist of opgeslagen: plekken en kaarten bijwerken.
+		if not saving and sameList(draft, snapshot.Loadout) == false and #draft == 0 then
+			draft = table.clone(snapshot.Loadout)
+		end
+		refresh()
+	end)
+
+	ProximityPromptService.PromptTriggered:Connect(function(prompt)
+		if prompt:GetAttribute("Kiosk") == "Team" then
+			LoadoutController.Open()
+		end
+	end)
+end
+
+return LoadoutController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">PlacementController</string><ProtectedString name="Source"><![CDATA[--[[
 	PlacementController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > PlacementController (ModuleScript)
 
 	Guardians plaatsen vanaf de client (GDD hoofdstuk 15 en 16).
 
-	1. Onderin staat per Guardian een knop met naam en prijs.
+	1. Onderin staat per Guardian uit je team een knop met naam en prijs (rand in de kleur
+	   van de rarity). Je team stel je samen in de lobby (LoadoutController).
 	2. Klik je op een knop, dan volgt een doorzichtig voorbeeld met range-cirkel je muis.
 	   Groen = de plek lijkt goed, rood = de plek is niet goed of je hebt te weinig Essence.
 	3. Klik op de grond: de client vraagt de server om te plaatsen (Remotes > PlaceGuardian).
@@ -330,6 +765,8 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
+local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local player = Players.LocalPlayer
@@ -585,6 +1022,57 @@ end
 -- Scherm opbouwen
 --------------------------------------------------------------------------------
 
+-- Maakt de knoppen opnieuw voor de Guardians in je team (ProfileController).
+-- Zolang je profiel nog laadt, staan de starters er.
+local function rebuildButtons(loadout: { string })
+	for _, button in pairs(buttons) do
+		button:Destroy()
+	end
+	table.clear(buttons)
+	if selectedId and not table.find(loadout, selectedId) then
+		stopPlacing()
+	end
+	for order, guardianId in ipairs(loadout) do
+		local stats = GuardianConfig.Guardians[guardianId]
+		if stats then
+			local button = Instance.new("TextButton")
+			button.Name = guardianId
+			button.LayoutOrder = order
+			button.Size = UDim2.fromOffset(140, 70)
+			button.BackgroundColor3 = BUTTON_COLOR
+			button.Font = Enum.Font.GothamBold
+			button.TextSize = 16
+			button.TextColor3 = TEXT_COLOR
+			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
+			button.TextWrapped = true
+			button.AutoButtonColor = true
+			button.Parent = guardianBar
+
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 8)
+			corner.Parent = button
+			local rarity = GuardianConfig.Rarities[stats.Rarity]
+			if rarity then
+				local stroke = Instance.new("UIStroke")
+				stroke.Color = rarity.Color
+				stroke.Thickness = 2
+				stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+				stroke.Parent = button
+			end
+
+			button.Activated:Connect(function()
+				if selectedId == guardianId then
+					stopPlacing()
+				else
+					startPlacing(guardianId)
+				end
+			end)
+			buttons[guardianId] = button
+		end
+	end
+	refreshButtons()
+end
+
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "Placement"
@@ -606,38 +1094,6 @@ local function buildGui()
 	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = bar
-
-	for order, guardianId in ipairs(GuardianConfig.ButtonOrder) do
-		local stats = GuardianConfig.Guardians[guardianId]
-		if stats then
-			local button = Instance.new("TextButton")
-			button.Name = guardianId
-			button.LayoutOrder = order
-			button.Size = UDim2.fromOffset(140, 70)
-			button.BackgroundColor3 = BUTTON_COLOR
-			button.Font = Enum.Font.GothamBold
-			button.TextSize = 16
-			button.TextColor3 = TEXT_COLOR
-			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
-			button.AutoButtonColor = true
-			button.Parent = bar
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 8)
-			corner.Parent = button
-
-			button.Activated:Connect(function()
-				if selectedId == guardianId then
-					stopPlacing()
-				else
-					startPlacing(guardianId)
-				end
-			end)
-			buttons[guardianId] = button
-		else
-			warn("[PlacementController] Onbekende Guardian in ButtonOrder:", guardianId)
-		end
-	end
 
 	hintLabel = Instance.new("TextLabel")
 	hintLabel.Name = "Hint"
@@ -691,7 +1147,11 @@ function PlacementController.Init()
 	placeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlaceGuardian")
 
 	buildGui()
-	refreshButtons()
+	local profile = ProfileController.Get()
+	rebuildButtons(if profile then profile.Loadout else ProfileConfig.StarterGuardians)
+	ProfileController.Changed:Connect(function(snapshot)
+		rebuildButtons(snapshot.Loadout)
+	end)
 	player:GetAttributeChangedSignal("Essence"):Connect(refreshButtons)
 	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
 	refreshLocation()
@@ -713,7 +1173,75 @@ function PlacementController.Init()
 end
 
 return PlacementController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">SelectionController</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">ProfileController</string><ProtectedString name="Source"><![CDATA[--[[
+	ProfileController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > ProfileController (ModuleScript)
+
+	Houdt op de client bij wat de server over jouw profiel zegt: Coins, welke Guardians je
+	hebt, je team (loadout) en je gratis kisten. De server stuurt dit via
+	Remotes > ProfileChanged; bij het opstarten vraagt deze controller het één keer op
+	via Remotes > ProfileRequest ("Get").
+
+	Andere controllers (Placement, Loadout, Shop, HUD) gebruiken:
+	  ProfileController.Get()            het laatste overzicht (of nil als het nog laadt)
+	  ProfileController.Changed          signaal, vuurt met het nieuwe overzicht
+	  ProfileController.Request(...)     verzoek naar de server, bijvoorbeeld "SetLoadout"
+
+	Deze controller beslist niets: de server controleert alles.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Signal = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Util"):WaitForChild("Signal"))
+
+local ProfileController = {}
+
+ProfileController.Changed = Signal.new()
+
+local snapshot = nil
+local requestRemote: RemoteFunction
+
+local function setSnapshot(newSnapshot)
+	if type(newSnapshot) ~= "table" then
+		return
+	end
+	snapshot = newSnapshot
+	ProfileController.Changed:Fire(snapshot)
+end
+
+function ProfileController.Get()
+	return snapshot
+end
+
+-- Verzoek naar de server. Geeft (gelukt, antwoord).
+function ProfileController.Request(action: string, payload: any)
+	local ok, success, result = pcall(function()
+		return requestRemote:InvokeServer(action, payload)
+	end)
+	if not ok then
+		return false, "Geen antwoord van de server."
+	end
+	return success, result
+end
+
+function ProfileController.Owns(guardianId: string): boolean
+	return snapshot ~= nil and table.find(snapshot.Owned, guardianId) ~= nil
+end
+
+function ProfileController.Init()
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	requestRemote = remotes:WaitForChild("ProfileRequest")
+	remotes:WaitForChild("ProfileChanged").OnClientEvent:Connect(setSnapshot)
+	task.spawn(function()
+		local success, result = ProfileController.Request("Get")
+		if success and snapshot == nil then
+			setSnapshot(result)
+		end
+	end)
+end
+
+return ProfileController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">SelectionController</string><ProtectedString name="Source"><![CDATA[--[[
 	SelectionController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > SelectionController (ModuleScript)
 
@@ -1131,7 +1659,442 @@ function SelectionController.Init()
 end
 
 return SelectionController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">VFXController</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">ShopController</string><ProtectedString name="Source"><![CDATA[--[[
+	ShopController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > ShopController (ModuleScript)
+
+	Het kistenscherm. Openen: E bij een kist in de Kistenhoek (oostkant van de lobby).
+
+	- Per kist: naam, de kansen per rarity (precies de getallen uit ShopConfig, waarmee
+	  de server ook trekt) en de knoppen:
+	    Kristalkist: "Gratis openen (x over)" en "Open voor 300 Coins"
+	    Prismakist:  "Koop voor 99 Robux"
+	- De client vraagt alleen; de server betaalt, trekt en geeft (Remotes > ShopRequest).
+	- Robux: eerst vraagt de client de server of het mag (product ingesteld, en niet
+	  verboden in jouw land). Dan opent Roblox het betaalvenster. Na betalen stuurt de
+	  server het resultaat via Remotes > BoxOpened.
+	- Het resultaat verschijnt groot in beeld: welke Guardian, rarity, NIEUW of
+	  "al in bezit: +Coins".
+
+	Tijdelijke opmaak. De echte UI komt in Fase 8.
+]]
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
+local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
+
+local player = Players.LocalPlayer
+
+local PANEL_NAME = "Shop"
+local PANEL_COLOR = Color3.fromRGB(24, 20, 36)
+local COLUMN_COLOR = Color3.fromRGB(36, 30, 52)
+local COIN_COLOR = Color3.fromRGB(200, 150, 40)
+local FREE_COLOR = Color3.fromRGB(60, 170, 100)
+local ROBUX_COLOR = Color3.fromRGB(40, 140, 90)
+local DISABLED_COLOR = Color3.fromRGB(70, 70, 85)
+local CLOSE_COLOR = Color3.fromRGB(90, 90, 110)
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local MUTED_COLOR = Color3.fromRGB(160, 160, 170)
+local BAD_COLOR = Color3.fromRGB(240, 100, 100)
+
+local ShopController = {}
+
+local shopRemote: RemoteFunction
+local panel: Frame
+local messageLabel: TextLabel
+local resetLabel: TextLabel
+local resultFrame: Frame
+local resultName: TextLabel
+local resultInfo: TextLabel
+local resultStroke: UIStroke
+local freeButtons: { [string]: TextButton } = {}
+local coinButtons: { [string]: TextButton } = {}
+local robuxButtons: { [string]: TextButton } = {}
+local busy = false
+
+--------------------------------------------------------------------------------
+-- Opmaak-hulpjes
+--------------------------------------------------------------------------------
+
+local function corner(parent: Instance, radius: number?)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = parent
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number?): UIStroke
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness or 2
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function label(parent: Instance, text: string, size: number, font: Enum.Font?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = font or Enum.Font.GothamBold
+	l.TextSize = size
+	l.TextColor3 = TEXT_COLOR
+	l.TextWrapped = true
+	l.Text = text
+	l.Parent = parent
+	return l
+end
+
+local function button(parent: Instance, text: string, color: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.BackgroundColor3 = color
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 16
+	b.TextColor3 = TEXT_COLOR
+	b.TextWrapped = true
+	b.Text = text
+	b.AutoButtonColor = true
+	b.Parent = parent
+	corner(b)
+	return b
+end
+
+local function showMessage(text: string, color: Color3?)
+	messageLabel.Text = text
+	messageLabel.TextColor3 = color or TEXT_COLOR
+end
+
+--------------------------------------------------------------------------------
+-- Knoppen bijwerken
+--------------------------------------------------------------------------------
+
+local function refresh()
+	local profile = ProfileController.Get()
+	local coins = player:GetAttribute("Coins") or 0
+	for boxId, freeButton in pairs(freeButtons) do
+		local box = ShopConfig.Boxes[boxId]
+		local used = if profile and profile.FreeUsed then profile.FreeUsed[boxId] or 0 else 0
+		local left = math.max(0, box.FreePerDay - used)
+		freeButton.Text = string.format("Gratis openen (%d/%d)", left, box.FreePerDay)
+		freeButton.BackgroundColor3 = if left > 0 then FREE_COLOR else DISABLED_COLOR
+	end
+	for boxId, coinButton in pairs(coinButtons) do
+		local box = ShopConfig.Boxes[boxId]
+		coinButton.Text = string.format("Open voor %d Coins", box.CoinPrice)
+		coinButton.BackgroundColor3 = if coins >= box.CoinPrice then COIN_COLOR else DISABLED_COLOR
+	end
+	local paidAllowed = player:GetAttribute("PaidBoxesAllowed") == true
+	for boxId, robuxButton in pairs(robuxButtons) do
+		local box = ShopConfig.Boxes[boxId]
+		-- Roblox-regel: waar betaalde kisten niet mogen, laten we de knop niet eens zien.
+		robuxButton.Visible = paidAllowed
+		robuxButton.Text = if box.ProductId == 0 then "Binnenkort te koop" else string.format("Koop voor %d Robux", box.RobuxPrice or 0)
+		robuxButton.BackgroundColor3 = if box.ProductId == 0 then DISABLED_COLOR else ROBUX_COLOR
+	end
+	if profile and profile.NextFreeReset then
+		local seconds = math.max(0, profile.NextFreeReset - os.time())
+		resetLabel.Text = string.format("Nieuwe gratis kisten over %d uur en %d min.", seconds // 3600, (seconds % 3600) // 60)
+	else
+		resetLabel.Text = ""
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Resultaat
+--------------------------------------------------------------------------------
+
+local function showResult(result)
+	if type(result) ~= "table" then
+		return
+	end
+	local config = GuardianConfig.Guardians[result.GuardianId]
+	if not config then
+		return
+	end
+	local rarity = GuardianConfig.Rarities[result.Rarity]
+	local color = if rarity then rarity.Color else TEXT_COLOR
+	resultName.Text = config.DisplayName
+	resultName.TextColor3 = color
+	resultStroke.Color = color
+	local extra = if result.IsNew
+		then "NIEUW! Hij staat in je collectie. Zet hem in je team bij de Teamzuil."
+		else string.format("Al in bezit: +%d Coins", result.RefundCoins or 0)
+	resultInfo.Text = string.format("%s  ·  %s\n%s\n\n%s", rarity and rarity.DisplayName or "", config.Role or "", config.Description or "", extra)
+	resultFrame.Visible = true
+	resultFrame.Size = UDim2.fromOffset(200, 120)
+	TweenService:Create(resultFrame, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(420, 260) }):Play()
+end
+
+--------------------------------------------------------------------------------
+-- Verzoeken
+--------------------------------------------------------------------------------
+
+local function request(action: string, boxId: string)
+	if busy then
+		return
+	end
+	busy = true
+	showMessage("Bezig...", MUTED_COLOR)
+	local ok, success, result = pcall(function()
+		return shopRemote:InvokeServer(action, boxId)
+	end)
+	busy = false
+	if not ok then
+		showMessage("Geen antwoord van de server.", BAD_COLOR)
+		return
+	end
+	if not success then
+		showMessage(tostring(result), BAD_COLOR)
+		return
+	end
+	showMessage("")
+	if action == "CanBuyRobux" then
+		MarketplaceService:PromptProductPurchase(player, result)
+		showMessage("Rond de aankoop af in het venster van Roblox.", MUTED_COLOR)
+	end
+	-- Bij Coins en gratis komt het resultaat via BoxOpened (showResult).
+	refresh()
+end
+
+--------------------------------------------------------------------------------
+-- Openen en sluiten
+--------------------------------------------------------------------------------
+
+function ShopController.Open()
+	if player:GetAttribute("Location") == "Arena" then
+		return
+	end
+	player:SetAttribute("OpenPanel", PANEL_NAME)
+	panel.Visible = true
+	showMessage(if ProfileController.Get() then "" else "Je gegevens worden nog geladen...")
+	refresh()
+end
+
+function ShopController.Close()
+	panel.Visible = false
+	resultFrame.Visible = false
+	if player:GetAttribute("OpenPanel") == PANEL_NAME then
+		player:SetAttribute("OpenPanel", nil)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Scherm opbouwen
+--------------------------------------------------------------------------------
+
+local function buildColumn(parent: Instance, boxId: string, order: number)
+	local box = ShopConfig.Boxes[boxId]
+	local column = Instance.new("Frame")
+	column.Name = boxId
+	column.LayoutOrder = order
+	column.Size = UDim2.fromOffset(300, 330)
+	column.BackgroundColor3 = COLUMN_COLOR
+	column.Parent = parent
+	corner(column, 10)
+	stroke(column, box.Color)
+
+	local title = label(column, box.DisplayName, 22)
+	title.TextColor3 = box.Color
+	title.Position = UDim2.fromOffset(0, 8)
+	title.Size = UDim2.new(1, 0, 0, 28)
+
+	local oddsTitle = label(column, "Kansen", 15, Enum.Font.Gotham)
+	oddsTitle.TextColor3 = MUTED_COLOR
+	oddsTitle.Position = UDim2.fromOffset(0, 38)
+	oddsTitle.Size = UDim2.new(1, 0, 0, 18)
+
+	local y = 58
+	for _, rarityId in ipairs(GuardianConfig.RarityOrder) do
+		local chance = box.Odds[rarityId]
+		if chance and chance > 0 then
+			local rarity = GuardianConfig.Rarities[rarityId]
+			local row = label(column, string.format("%s   %s%%", rarity.DisplayName, tostring(chance)), 16)
+			row.TextColor3 = rarity.Color
+			row.Position = UDim2.fromOffset(0, y)
+			row.Size = UDim2.new(1, 0, 0, 20)
+			y += 21
+		end
+	end
+
+	local buttonY = 330 - 52
+	if box.ProductId then
+		local robuxButton = button(column, "", ROBUX_COLOR)
+		robuxButton.Position = UDim2.new(0, 20, 0, buttonY)
+		robuxButton.Size = UDim2.new(1, -40, 0, 40)
+		robuxButton.Activated:Connect(function()
+			request("CanBuyRobux", boxId)
+		end)
+		robuxButtons[boxId] = robuxButton
+		local note = label(column, "Alleen Rare of beter!", 14, Enum.Font.Gotham)
+		note.TextColor3 = MUTED_COLOR
+		note.Position = UDim2.new(0, 0, 0, buttonY - 24)
+		note.Size = UDim2.new(1, 0, 0, 18)
+	end
+	if box.CoinPrice then
+		local coinButton = button(column, "", COIN_COLOR)
+		coinButton.Position = UDim2.new(0, 20, 0, buttonY)
+		coinButton.Size = UDim2.new(1, -40, 0, 40)
+		coinButton.Activated:Connect(function()
+			request("OpenCoins", boxId)
+		end)
+		coinButtons[boxId] = coinButton
+		buttonY -= 48
+	end
+	if box.FreePerDay then
+		local freeButton = button(column, "", FREE_COLOR)
+		freeButton.Position = UDim2.new(0, 20, 0, buttonY)
+		freeButton.Size = UDim2.new(1, -40, 0, 40)
+		freeButton.Activated:Connect(function()
+			request("OpenFree", boxId)
+		end)
+		freeButtons[boxId] = freeButton
+	end
+end
+
+local function buildGui()
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "Shop"
+	screenGui.ResetOnSpawn = false
+	screenGui.DisplayOrder = 6
+	screenGui.Parent = player:WaitForChild("PlayerGui")
+
+	panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromOffset(680, 480)
+	panel.BackgroundColor3 = PANEL_COLOR
+	panel.BackgroundTransparency = 0.05
+	panel.Visible = false
+	panel.Parent = screenGui
+	corner(panel, 12)
+	stroke(panel, Color3.fromRGB(255, 205, 90))
+	local scale = Instance.new("UIScale")
+	scale.Parent = panel
+	local function fitScreen()
+		local camera = workspace.CurrentCamera
+		if camera then
+			local viewport = camera.ViewportSize
+			scale.Scale = math.min(1, (viewport.X - 20) / 680, (viewport.Y - 20) / 480)
+		end
+	end
+	fitScreen()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
+
+	local title = label(panel, "Kistenhoek", 24)
+	title.Position = UDim2.fromOffset(0, 10)
+	title.Size = UDim2.new(1, 0, 0, 30)
+
+	local columns = Instance.new("Frame")
+	columns.BackgroundTransparency = 1
+	columns.Position = UDim2.fromOffset(20, 48)
+	columns.Size = UDim2.new(1, -40, 0, 330)
+	columns.Parent = panel
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Padding = UDim.new(0, 20)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = columns
+	for order, boxId in ipairs(ShopConfig.BoxOrder) do
+		buildColumn(columns, boxId, order)
+	end
+
+	resetLabel = label(panel, "", 14, Enum.Font.Gotham)
+	resetLabel.TextColor3 = MUTED_COLOR
+	resetLabel.Position = UDim2.fromOffset(20, 382)
+	resetLabel.Size = UDim2.new(1, -40, 0, 18)
+
+	messageLabel = label(panel, "", 15)
+	messageLabel.Position = UDim2.fromOffset(20, 402)
+	messageLabel.Size = UDim2.new(1, -40, 0, 22)
+
+	local closeButton = button(panel, "Sluiten", CLOSE_COLOR)
+	closeButton.Position = UDim2.new(0.5, -80, 1, -48)
+	closeButton.Size = UDim2.fromOffset(160, 38)
+	closeButton.Activated:Connect(ShopController.Close)
+
+	-- Het resultaat van een kist, groot in het midden.
+	resultFrame = Instance.new("Frame")
+	resultFrame.Name = "Result"
+	resultFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultFrame.Position = UDim2.fromScale(0.5, 0.5)
+	resultFrame.Size = UDim2.fromOffset(420, 260)
+	resultFrame.BackgroundColor3 = Color3.fromRGB(16, 14, 24)
+	resultFrame.Visible = false
+	resultFrame.ZIndex = 10
+	resultFrame.Parent = screenGui
+	corner(resultFrame, 14)
+	resultStroke = stroke(resultFrame, TEXT_COLOR, 4)
+
+	local youGot = label(resultFrame, "Je kreeg", 16, Enum.Font.Gotham)
+	youGot.TextColor3 = MUTED_COLOR
+	youGot.Position = UDim2.fromOffset(0, 12)
+	youGot.Size = UDim2.new(1, 0, 0, 20)
+	youGot.ZIndex = 11
+	resultName = label(resultFrame, "", 30)
+	resultName.Position = UDim2.fromOffset(0, 34)
+	resultName.Size = UDim2.new(1, 0, 0, 36)
+	resultName.ZIndex = 11
+	resultInfo = label(resultFrame, "", 15, Enum.Font.Gotham)
+	resultInfo.Position = UDim2.new(0, 16, 0, 74)
+	resultInfo.Size = UDim2.new(1, -32, 1, -130)
+	resultInfo.TextYAlignment = Enum.TextYAlignment.Top
+	resultInfo.ZIndex = 11
+	local okButton = button(resultFrame, "Ok", FREE_COLOR)
+	okButton.AnchorPoint = Vector2.new(0.5, 1)
+	okButton.Position = UDim2.new(0.5, 0, 1, -12)
+	okButton.Size = UDim2.fromOffset(140, 36)
+	okButton.ZIndex = 11
+	okButton.Activated:Connect(function()
+		resultFrame.Visible = false
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- Start
+--------------------------------------------------------------------------------
+
+function ShopController.Init()
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	shopRemote = remotes:WaitForChild("ShopRequest")
+	buildGui()
+
+	remotes:WaitForChild("BoxOpened").OnClientEvent:Connect(function(result)
+		showResult(result)
+		refresh()
+	end)
+	ProfileController.Changed:Connect(refresh)
+	player:GetAttributeChangedSignal("Coins"):Connect(refresh)
+	player:GetAttributeChangedSignal("PaidBoxesAllowed"):Connect(refresh)
+
+	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
+		if panel.Visible and player:GetAttribute("OpenPanel") ~= PANEL_NAME then
+			panel.Visible = false
+		end
+	end)
+	player:GetAttributeChangedSignal("Location"):Connect(function()
+		if player:GetAttribute("Location") == "Arena" then
+			ShopController.Close()
+		end
+	end)
+
+	ProximityPromptService.PromptTriggered:Connect(function(prompt)
+		if prompt:GetAttribute("BoxId") then
+			ShopController.Open()
+		end
+	end)
+end
+
+return ShopController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">VFXController</string><ProtectedString name="Source"><![CDATA[--[[
 	VFXController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > VFXController (ModuleScript)
 
@@ -1143,12 +2106,20 @@ return SelectionController
 	- "Arrow": een pijl die naar het doel vliegt (Boogschutter)
 	- "Bolt":  een gloeiende bol die naar het doel vliegt (Kristalmagiër)
 	- "Slam":  een vuurring op de grond, zo groot als de splash-straal (Lavahamer)
-	- "Slash": een korte flits bij het doel (Gehoornde Ridder)
+	- "Slash": een korte flits bij het doel (Gehoornde Ridder, Vesper)
+	- "Chain": een bliksemflits van doel naar doel (Sparkwright)
+	- "Mortar": een kogel in een boog, een ontploffing en een lavaplas die even blijft liggen (Ignar)
+	- "Pulse": een golf rond de Guardian, zo groot als zijn range (Sylvaran)
+	- "Harvest": gouden vonkjes boven de Guardian na een wave (Mossback Tender)
+	- "None": niets (Seraphine: haar aura-ring staat al op het model)
+	Zijn "van" en "naar" hetzelfde punt, dan is het een golf rond de Guardian
+	(bijvoorbeeld de lichtgolf van Kael).
 
 	Vertraagde vijanden (attribuut SlowPercent) kleuren blauw, alleen op dit scherm.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -1253,6 +2224,102 @@ local function slash(from: Vector3, to: Vector3, color: Color3)
 	destroyAfter(flash, duration)
 end
 
+-- De stats van een geplaatste Guardian (level en pad staan als attribuut op het model).
+local function statsFor(model: Instance, guardianId: string)
+	local level = model:GetAttribute("Level") or 0
+	local path = model:GetAttribute("Path")
+	return GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+end
+
+-- Een bliksemflits: een paar korte, schuine stukjes tussen twee punten.
+local function lightning(from: Vector3, to: Vector3, color: Color3)
+	local segments = 4
+	local previous = from
+	local random = Random.new()
+	for index = 1, segments do
+		local point = from:Lerp(to, index / segments)
+		if index < segments then
+			point += Vector3.new(random:NextNumber(-0.8, 0.8), random:NextNumber(-0.8, 0.8), random:NextNumber(-0.8, 0.8))
+		end
+		local length = (point - previous).Magnitude
+		if length > 0.05 then
+			local bolt = makeEffectPart("Lightning", Vector3.new(0.25, 0.25, length), color)
+			bolt.CFrame = CFrame.lookAt(previous:Lerp(point, 0.5), point)
+			bolt.Parent = Workspace
+			TweenService:Create(bolt, TweenInfo.new(0.2), { Transparency = 1 }):Play()
+			destroyAfter(bolt, 0.2)
+		end
+		previous = point
+	end
+end
+
+-- Een golf rond de Guardian die uitdijt tot zijn range.
+local function pulse(center: Vector3, radius: number, color: Color3)
+	local diameter = math.max(radius * 2, 1)
+	local ring = makeEffectPart("Pulse", Vector3.new(0.2, 2, 2), color)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Transparency = 0.5
+	ring.CFrame = CFrame.new(center.X, center.Y - 1.8, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = Workspace
+	local duration = 0.4
+	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.2, diameter, diameter),
+		Transparency = 1,
+	}):Play()
+	destroyAfter(ring, duration)
+end
+
+-- Gouden vonkjes die omhoog zweven (oogst).
+local function harvest(center: Vector3, color: Color3)
+	local random = Random.new()
+	for _ = 1, 6 do
+		local spark = makeEffectPart("Harvest", Vector3.new(0.5, 0.5, 0.5), color)
+		spark.Shape = Enum.PartType.Ball
+		local start = center + Vector3.new(random:NextNumber(-1.5, 1.5), random:NextNumber(0, 1.5), random:NextNumber(-1.5, 1.5))
+		spark.CFrame = CFrame.new(start)
+		spark.Parent = Workspace
+		TweenService:Create(spark, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(start + Vector3.new(0, 4, 0)),
+			Transparency = 1,
+		}):Play()
+		destroyAfter(spark, 1)
+	end
+end
+
+-- Een kogel in een boog, dan een ontploffing en (als de Guardian dat heeft) een lavaplas.
+local function mortar(from: Vector3, to: Vector3, color: Color3, stats)
+	local shell = makeEffectPart("MortarShell", Vector3.new(1.2, 1.2, 1.2), color)
+	shell.Shape = Enum.PartType.Ball
+	shell.CFrame = CFrame.new(from)
+	shell.Parent = Workspace
+	local duration = 0.6
+	local height = math.max(6, (to - from).Magnitude * 0.35)
+	local started = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local alpha = math.min(1, (os.clock() - started) / duration)
+		local position = from:Lerp(to, alpha) + Vector3.new(0, math.sin(alpha * math.pi) * height, 0)
+		shell.CFrame = CFrame.new(position)
+		if alpha >= 1 then
+			connection:Disconnect()
+			shell:Destroy()
+			local radius = if stats then stats.SplashRadius else 4
+			slam(to, radius, color)
+			local lavaDuration = if stats then stats.LavaDuration else 0
+			if lavaDuration > 0 then
+				local diameter = math.max(radius, 3) * 2
+				local pool = makeEffectPart("LavaPool", Vector3.new(0.2, diameter, diameter), Color3.fromRGB(255, 80, 10))
+				pool.Shape = Enum.PartType.Cylinder
+				pool.Transparency = 0.35
+				pool.CFrame = CFrame.new(to.X, to.Y - 1.9, to.Z) * CFrame.Angles(0, 0, math.rad(90))
+				pool.Parent = Workspace
+				TweenService:Create(pool, TweenInfo.new(lavaDuration, Enum.EasingStyle.Linear), { Transparency = 1 }):Play()
+				destroyAfter(pool, lavaDuration)
+			end
+		end
+	end)
+end
+
 local function onGuardianFired(model, from, to)
 	if not isFiniteVector(from) or not isFiniteVector(to) then
 		return
@@ -1263,13 +2330,24 @@ local function onGuardianFired(model, from, to)
 	local effect = base and base.Effect or "Arrow"
 	local color = base and base.EffectColor or DEFAULT_COLOR
 
-	if effect == "Slam" then
-		local level = model:GetAttribute("Level") or 0
-		local path = model:GetAttribute("Path")
-		local stats = GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+	if effect == "None" then
+		return
+	end
+	local stats = if guardianId then statsFor(model, guardianId) else nil
+
+	if effect == "Harvest" then
+		harvest(from, color)
+	elseif (to - from).Magnitude < 0.1 then
+		-- Golf rond de Guardian (Sylvaran, lichtgolf van Kael).
+		pulse(from, if stats then stats.Range else 10, color)
+	elseif effect == "Slam" then
 		slam(to, stats and stats.SplashRadius or 4, color)
 	elseif effect == "Slash" then
 		slash(from, to, color)
+	elseif effect == "Chain" then
+		lightning(from, to, color)
+	elseif effect == "Mortar" then
+		mortar(from, to, color, stats)
 	else
 		flyProjectile(from, to, color, effect == "Bolt")
 	end

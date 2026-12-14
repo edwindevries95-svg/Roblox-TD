@@ -17,6 +17,10 @@
 	Heartshard in het midden en een portaal per wereld. Voor ieder portaal ligt een
 	tegel. Wie erop staat, regelt de MatchService (aftelling en dan naar de arena).
 	Een wereld op slot heeft een grijze tegel met "Binnenkort".
+	Aan de oostkant (+X) staat de Kistenhoek: een kist per ShopConfig-kist op een sokkel.
+	Aan de westkant (-X) staat de Teamzuil. Beide hebben een ProximityPrompt (toets E);
+	de client opent dan het scherm (ShopController / LoadoutController).
+	Attributen op de prompt: BoxId (kist) of Kiosk = "Team".
 	Ook het licht (Lighting: zon, waas, bloom) en de wolken worden hier ingesteld.
 
 	Waarom terrain in code: terrain kan niet in een model in ServerStorage bewaard worden.
@@ -29,6 +33,7 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
+local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local LOG_PREFIX = "[MapService]"
@@ -461,6 +466,103 @@ end
 -- Bouwt Prism Haven, de lobby. Eén keer aanroepen bij het opstarten.
 -- Voor iedere wereld staat er een tegel voor het portaal. De MatchService kijkt wie
 -- erop staat en start na een aftelling het potje (zie GetQueuePads en SetPadText).
+-- Een naambordje dat boven een onderdeel zweeft.
+local function addLabel(part: BasePart, text: string, offsetY: number, width: number?, color: Color3?)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(width or 200, 44)
+	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.MaxDistance = 60
+	gui.Adornee = part
+	gui.Parent = part
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextColor3 = color or Color3.fromRGB(255, 255, 255)
+	label.TextStrokeTransparency = 0.3
+	label.Text = text
+	label.Parent = gui
+	return label
+end
+
+local function addPrompt(part: BasePart, actionText: string, objectText: string): ProximityPrompt
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = actionText
+	prompt.ObjectText = objectText
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = part
+	return prompt
+end
+
+-- Kistenhoek: een rond plein met een kist per soort (ShopConfig.BoxOrder).
+local function buildShopArea(folder: Instance, center: Vector3, floorY: number, stone: Color3, gold: Color3)
+	local areaCenter = center + Vector3.new(25, 0, 0)
+	local area = Instance.new("Model")
+	area.Name = "ShopArea"
+	area.Parent = folder
+	local plaza = makePart(area, "Plaza", Vector3.new(0.4, 16, 16), CFrame.new(areaCenter.X, floorY + 0.15, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
+	plaza.Shape = Enum.PartType.Cylinder
+	local rim = makePart(area, "PlazaRim", Vector3.new(0.3, 17, 17), CFrame.new(areaCenter.X, floorY + 0.05, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), gold, Enum.Material.Neon, false)
+	rim.Shape = Enum.PartType.Cylinder
+	makeStrip(folder, "Path", center + Vector3.new(12.5, 0, 0), areaCenter - Vector3.new(8, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
+
+	local sign = makePart(area, "Sign", Vector3.new(0.6, 0.6, 0.6), CFrame.new(areaCenter + Vector3.new(4, 9, 0)), gold, Enum.Material.Neon, false)
+	sign.Transparency = 1
+	sign.CanCollide = false
+	addLabel(sign, "Kistenhoek", 0, 260, gold)
+
+	local count = #ShopConfig.BoxOrder
+	for index, boxId in ipairs(ShopConfig.BoxOrder) do
+		local box = ShopConfig.Boxes[boxId]
+		local offsetZ = (index - (count + 1) / 2) * 7
+		local base = areaCenter + Vector3.new(1, 0, offsetZ)
+		local look = CFrame.lookAt(base, base - Vector3.new(1, 0, 0)) -- kijkt naar het midden van de lobby
+		local chest = Instance.new("Model")
+		chest.Name = "ShopChest_" .. boxId
+		chest.Parent = area
+		makePart(chest, "Pedestal", Vector3.new(4, 1.6, 4), look * CFrame.new(0, floorY - base.Y + 1.1, 0), stone, Enum.Material.Marble)
+		local body = makePart(chest, "Body", Vector3.new(3, 1.8, 2.2), look * CFrame.new(0, floorY - base.Y + 2.8, 0), Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
+		makePart(chest, "Lid", Vector3.new(3.2, 0.7, 2.4), look * CFrame.new(0, floorY - base.Y + 4.05, 0), box.Color, Enum.Material.Glass)
+		makePart(chest, "Band", Vector3.new(0.4, 2.6, 2.5), look * CFrame.new(0, floorY - base.Y + 3.1, 0), gold, Enum.Material.Metal)
+		local glow = makePart(chest, "Glow", Vector3.new(1.2, 1.2, 1.2), look * CFrame.new(0, floorY - base.Y + 5.4, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), box.Color, Enum.Material.Neon, false)
+		glow.CanCollide = false
+		local light = Instance.new("PointLight")
+		light.Color = box.Color
+		light.Range = 12
+		light.Brightness = 2
+		light.Parent = glow
+		local priceText = if box.CoinPrice then string.format("%d Coins", box.CoinPrice) else string.format("%d Robux", box.RobuxPrice or 0)
+		addLabel(glow, box.DisplayName .. "\n" .. priceText, 2.6, 200, box.Color)
+		local prompt = addPrompt(body, "Bekijken", box.DisplayName)
+		prompt:SetAttribute("BoxId", boxId)
+	end
+end
+
+-- Teamzuil: hier stel je je team samen (kan ook met de knop "Team" in beeld).
+local function buildTeamKiosk(folder: Instance, center: Vector3, floorY: number, stone: Color3, jade: Color3)
+	local kioskCenter = center + Vector3.new(-24, 0, 0)
+	local kiosk = Instance.new("Model")
+	kiosk.Name = "TeamKiosk"
+	kiosk.Parent = folder
+	local plaza = makePart(kiosk, "Plaza", Vector3.new(0.4, 11, 11), CFrame.new(kioskCenter.X, floorY + 0.15, kioskCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
+	plaza.Shape = Enum.PartType.Cylinder
+	makeStrip(folder, "Path", center - Vector3.new(12.5, 0, 0), kioskCenter + Vector3.new(5.5, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
+	local pillar = makePart(kiosk, "Pillar", Vector3.new(2.4, 4, 2.4), CFrame.new(kioskCenter.X, floorY + 2.2, kioskCenter.Z), stone, Enum.Material.Marble)
+	local crystal = makePart(kiosk, "Crystal", Vector3.new(1.6, 3.2, 1.6), CFrame.new(kioskCenter.X, floorY + 6, kioskCenter.Z) * CFrame.Angles(0, math.rad(45), 0), jade, Enum.Material.Neon, false)
+	crystal.CanCollide = false
+	local light = Instance.new("PointLight")
+	light.Color = jade
+	light.Range = 12
+	light.Brightness = 2
+	light.Parent = crystal
+	addLabel(crystal, "Teamzuil", 3, 220, jade)
+	local prompt = addPrompt(pillar, "Team kiezen", "Teamzuil")
+	prompt:SetAttribute("Kiosk", "Team")
+end
+
 function MapService.BuildLobby()
 	if lobbyFolder then
 		return
@@ -625,16 +727,20 @@ function MapService.BuildLobby()
 		table.insert(queuePads, { WorldId = worldId, Part = pad, Label = padLabel })
 	end
 
-	-- Lanternroot-bomen langs de rand, aan de kant zonder portalen.
+	-- Kistenhoek (oost) en Teamzuil (west).
+	buildShopArea(folder, center, floorY, stone, gold)
+	buildTeamKiosk(folder, center, floorY, stone, jade)
+
+	-- Lanternroot-bomen langs de rand, aan de kant zonder portalen (en niet bij de kisten).
 	for index = 1, 9 do
-		local angle = math.rad(15 + (index - 1) * 18.75 + random:NextNumber(-4, 4))
+		local angle = math.rad(40 + (index - 1) * 12.5 + random:NextNumber(-3, 3))
 		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(36, 41)
 		local toSpawn = position - spawnPosition
 		if Vector3.new(toSpawn.X, 0, toSpawn.Z).Magnitude > 9 then
 			buildTree(folder, position, random, gold, floorY)
 		end
 	end
-	-- Twee bomen tussen de portalen.
+	-- Twee bomen tussen de portalen en de pleintjes.
 	for _, degrees in ipairs({ -165, -15 }) do
 		local angle = math.rad(degrees)
 		buildTree(folder, center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 38, random, gold, floorY)
@@ -644,7 +750,7 @@ function MapService.BuildLobby()
 	local flowerColors = { Color3.fromRGB(255, 220, 120), Color3.fromRGB(255, 160, 200), Color3.fromRGB(190, 160, 255) }
 	for _ = 1, 26 do
 		-- Alleen aan de kant zonder portalen, en niet op het pad naar de spawn.
-		local angle = math.rad(random:NextNumber(10, 170))
+		local angle = math.rad(random:NextNumber(32, 148))
 		if math.abs(angle - math.rad(90)) < math.rad(12) then
 			angle += math.rad(25)
 		end

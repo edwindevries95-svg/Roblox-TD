@@ -9,11 +9,11 @@
 	   "ik wil Guardian X op deze plek".
 	2. De server controleert alles zelf:
 	   - is het verzoek geldig (juiste types, geen NaN, niet te vaak)?
-	   - is er een potje bezig?
-	   - bestaat de Guardian en zijn model?
+	   - is er een potje bezig, en is de speler in de arena?
+	   - bestaat de Guardian en zijn model, en zit hij in het team van de speler (DataService)?
 	   - is de plek grond (en ligt hij op een PlacementZone, als die map bestaat)?
 	   - ligt de plek niet op het pad en niet te dicht bij een andere Guardian?
-	   - is de limiet niet bereikt?
+	   - is de limiet niet bereikt? (per speler, en per Guardian volgens zijn rarity)
 	   - heeft de speler genoeg Essence?
 	3. Pas als alles klopt, betaalt de speler en zet de server de Guardian neer.
 	   De client krijgt terug: gelukt (true/false) en een bericht.
@@ -42,6 +42,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 
@@ -199,6 +200,11 @@ end
 local function refreshRecord(record)
 	record.Stats = GuardianConfig.GetStats(record.GuardianId, record.Level, record.Path)
 	local model = record.Model
+	-- De cirkel van een aura-Guardian groeit mee met zijn range.
+	local ring = model:FindFirstChild("AuraRing")
+	if ring then
+		ring.Size = Vector3.new(0.15, record.Stats.Range * 2, record.Stats.Range * 2)
+	end
 	model:SetAttribute("Level", record.Level)
 	model:SetAttribute("Path", record.Path or "")
 	model:SetAttribute("TargetMode", record.TargetMode)
@@ -245,6 +251,9 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	if not stats then
 		return false, "Deze Guardian bestaat niet."
 	end
+	if not DataService.IsInLoadout(player, guardianId) then
+		return false, "Deze Guardian zit niet in je team."
+	end
 	local template = templatesFolder:FindFirstChild(stats.ModelName)
 	if not template or not template:IsA("Model") then
 		warn(LOG_PREFIX, "Geen model gevonden in ReplicatedStorage > GuardianTemplates voor:", stats.ModelName)
@@ -269,8 +278,9 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	if countGuardians(player, nil) >= maxTotal then
 		return false, string.format("Je hebt al %d Guardians op het veld.", maxTotal)
 	end
-	if countGuardians(player, guardianId) >= stats.MaxOnField then
-		return false, string.format("Je hebt al %d %s op het veld.", stats.MaxOnField, stats.DisplayName)
+	local maxOnField = GuardianConfig.GetMaxOnField(guardianId)
+	if countGuardians(player, guardianId) >= maxOnField then
+		return false, string.format("Je hebt al %d %s op het veld.", maxOnField, stats.DisplayName)
 	end
 
 	-- 6. Betalen. Pas als alles klopt.
@@ -285,6 +295,24 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	model:SetAttribute("GuardianId", guardianId)
 	model:SetAttribute("OwnerUserId", player.UserId)
 
+	-- Aura-Guardians (Seraphine, Sylvaran, Kael) krijgen een zichtbare cirkel op de grond.
+	if stats.ShowAura then
+		local ring = Instance.new("Part")
+		ring.Name = "AuraRing"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.15, stats.Range * 2, stats.Range * 2)
+		ring.CFrame = CFrame.new(groundPosition + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Color = stats.EffectColor or Color3.fromRGB(255, 255, 255)
+		ring.Material = Enum.Material.Neon
+		ring.Transparency = 0.85
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.CanTouch = false
+		ring.CastShadow = false
+		ring.Parent = model
+	end
+
 	local muzzle = model:FindFirstChild("Muzzle", true)
 	local record = {
 		Uid = nextUid,
@@ -294,7 +322,7 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 		GuardianId = guardianId,
 		Level = 0,
 		Path = nil,
-		TargetMode = GuardianConfig.TargetModes[1],
+		TargetMode = stats.DefaultTargetMode or GuardianConfig.TargetModes[1],
 		Invested = stats.Cost,
 		PlacedWave = WaveService.GetCurrentWave(),
 		Stats = nil,

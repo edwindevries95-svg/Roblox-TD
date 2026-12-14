@@ -1,5 +1,7 @@
 # Shattered Realms: Tower Defense – Game Design Document v1.0
 
+Versie 1.2 – 14 december 2026 (kisten in de lobby met Coins, gratis en Robux; team van 5 kiezen; 14 Guardians in het prototype)
+
 Versie 1.1 – 14 december 2026 (Gems te koop met Robux; Guardians zijn personages)
 
 ## Leeswijzer en kernbeslissingen
@@ -456,6 +458,23 @@ Pity-tellers gelden per banner-type: standaard en limited. Ze worden opgeslagen 
 - **Eerste Legendary:** bij de eerste Legendary uit pity krijg je er een die je nog niet hebt, als die bestaat.
 - **Duplicates worden Echoes.** Een dubbele Guardian wordt een Echo van die Guardian. Echoes geven "sterren" (maximaal 5). Elke ster geeft +2% stats en een cosmetisch frame. Het maximale voordeel is dus +10%: merkbaar, maar nooit beslissend.
 - **Na 5 sterren** wordt een duplicate omgezet in Shards: Common 5, Uncommon 10, Rare 25, Epic 60, Legendary 150, Mythic 400. Legendary en Mythic geven ook 20 of 60 Rift Sparks.
+
+### Kisten in de lobby (prototype, besluit eigenaar 14-12-2026)
+
+Op verzoek van de eigenaar is er al vóór de Summoning Portal en Gems een eenvoudige manier om Guardians te krijgen: de **Kistenhoek** in Prism Haven. Dit is een tussenstap. Als de Summoning Portal uit dit hoofdstuk gebouwd wordt (Fase 4), besluiten we samen of de kisten blijven, opgaan in de banners of verdwijnen.
+
+| Kist | Betalen | Kansen | Opmerking |
+| --- | --- | --- | --- |
+| Kristalkist | 300 Coins, of 5 keer per dag gratis (telt per UTC-dag, niet opsparen) | Common 40% · Uncommon 35% · Rare 18% · Epic 6% · Legendary 0,9% · Mythic 0,1% | Alles is ook zonder Robux te halen |
+| Prismakist | 99 Robux (Developer Product) | Rare 50% · Epic 35% · Legendary 12% · Mythic 3% | Alleen Rare of beter |
+
+- Eerst wordt een rarity getrokken volgens de tabel, daarna een willekeurige Guardian van die rarity. Server en scherm gebruiken dezelfde getallen (`ShopConfig`).
+- Heb je de Guardian al, dan krijg je Coins: Common 40, Uncommon 80, Rare 150, Epic 300, Legendary 800, Mythic 2.000. (Echoes en sterren uit dit hoofdstuk komen later.)
+- Roblox-regels: de Prismakist is verborgen waar PolicyService betaalde willekeurige items verbiedt. Lukt die controle niet, dan is hij ook verborgen. Kansen staan altijd in beeld. Iedere Robux-aankoop wordt via het PurchaseId maar één keer gegeven.
+- Coins verdien je in potjes: 30 per gehaalde wave, plus 100 bij een overwinning. Nieuwe spelers beginnen met 500 Coins en de 4 starters (Boogschutter, Kristalmagiër, Lavahamer, Gehoornde Ridder).
+- Afwijking van de GDD: Sylvaran (Legendary) komt nu ook uit kisten. Volgens "Gratis manieren om Guardians te krijgen" hieronder krijg je hem via Purification (Thornmaw 10x verslaan). Dat bouwen we pas met de bosses.
+- **Team (loadout):** je kiest maximaal 5 Guardians die je hebt, bij de Teamzuil of met de knop Team in de lobby. In een potje kun je alleen die Guardians plaatsen. De server controleert dit.
+- Opslag: een eenvoudige DataStore met UpdateAsync (`DataService`). ProfileStore met sessie-locking (hoofdstuk 16) komt vóór trading.
 
 ### Banners
 

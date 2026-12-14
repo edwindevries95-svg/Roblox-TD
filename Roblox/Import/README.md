@@ -7,7 +7,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
-| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig` en `MapConfig` |
+| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig`, `MapConfig`, `ProfileConfig` en `ShopConfig` |
 | `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met alle services, en het Script `WaveManager` |
 | `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain` en map `Controllers` |
 
@@ -16,7 +16,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
 | `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met drie tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot) |
-| `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met tijdelijke blokmodellen: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder` |
+| `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met tijdelijke blokmodellen van alle 14 Guardians: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder`, `Sparkwright`, `MossbackTender`, `Brakka`, `Lyra`, `Hexa`, `Seraphine`, `Ignar`, `Vesper`, `Sylvaran`, `Kael`. **Altijd nodig**: zonder model kun je een Guardian niet plaatsen. |
 | `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate. **Alleen nodig als `WaveConfig.Match.AutoStart = true`.** Normaal bouwt de MapService het pad zelf; een oude map `Waypoints` wordt dan vervangen. |
 
 De blokvijanden en de blok-Guardians worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.

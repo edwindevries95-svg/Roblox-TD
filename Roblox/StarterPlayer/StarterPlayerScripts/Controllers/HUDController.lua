@@ -11,7 +11,8 @@
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
 	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
-	- de attributen Essence, Location, QueueWorld en QueueEndsAt op je eigen Player
+	- de attributen Essence, Coins, LastReward, Location, QueueWorld en QueueEndsAt op je eigen Player
+	Rechtsboven staan altijd je Coins (bewaard tussen potjes, voor kisten in de lobby).
 
 	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
 ]]
@@ -115,6 +116,28 @@ function HUDController.Init()
 	updateHealth()
 	updateWave()
 	updateEssence()
+
+	-- Coins rechtsboven (altijd zichtbaar).
+	local coinsLabel = Instance.new("TextLabel")
+	coinsLabel.Name = "Coins"
+	coinsLabel.AnchorPoint = Vector2.new(1, 0)
+	coinsLabel.Position = UDim2.new(1, -16, 0, 60)
+	coinsLabel.Size = UDim2.fromOffset(170, 34)
+	coinsLabel.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
+	coinsLabel.BackgroundTransparency = 0.35
+	coinsLabel.Font = Enum.Font.GothamBold
+	coinsLabel.TextSize = 18
+	coinsLabel.TextColor3 = Color3.fromRGB(255, 215, 90)
+	coinsLabel.Parent = screenGui
+	local coinsCorner = Instance.new("UICorner")
+	coinsCorner.CornerRadius = UDim.new(0, 8)
+	coinsCorner.Parent = coinsLabel
+	local function updateCoins()
+		local coins = player:GetAttribute("Coins")
+		coinsLabel.Text = if type(coins) == "number" then string.format("Coins: %d", coins) else "Coins: ..."
+	end
+	player:GetAttributeChangedSignal("Coins"):Connect(updateCoins)
+	updateCoins()
 
 	----------------------------------------------------------------------------
 	-- Banner bovenin het midden
@@ -230,7 +253,7 @@ function HUDController.Init()
 				if state == "Starting" or state == "Running" or state == "Intermission" then
 					subLabel.Text = "Er is een potje bezig. Ga op de groene tegel voor het portaal staan om mee te doen."
 				else
-					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen."
+					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen. Kisten staan in het oosten, je team kies je bij de Teamzuil of met de knop Team."
 				end
 			else
 				banner.Visible = false
@@ -261,7 +284,9 @@ function HUDController.Init()
 			banner.Visible = true
 			startButton.Visible = false
 			titleLabel.Text = RESULT_TEXT[state]
-			subLabel.Text = string.format("Terug naar Prism Haven over %d s", math.max(0, math.ceil(returnAt - now)))
+			local reward = player:GetAttribute("LastReward")
+			local rewardText = if type(reward) == "number" and reward > 0 then string.format("+%d Coins. ", reward) else ""
+			subLabel.Text = string.format("%sTerug naar Prism Haven over %d s", rewardText, math.max(0, math.ceil(returnAt - now)))
 			return
 		end
 

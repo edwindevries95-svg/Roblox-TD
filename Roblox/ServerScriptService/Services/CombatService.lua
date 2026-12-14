@@ -2,22 +2,22 @@
 	CombatService
 	Plek in Studio: ServerScriptService > Services > CombatService (ModuleScript)
 
-	Taak: Guardians laten aanvallen (GDD hoofdstuk 16).
+	Taak: Guardians laten aanvallen (GDD hoofdstuk 4, 5 en 16).
 
-	- Eén Heartbeat-lus voor alle Guardians.
-	- Iedere Guardian wacht AttackInterval seconden tussen twee aanvallen.
-	- Doelen volgens de doelkeuze van de Guardian (Eerste, Laatste, Sterkste, Zwakste,
-	  Dichtstbij). Met upgradepad "Dubbel schot" schiet hij op meerdere vijanden tegelijk.
-	- Stats (schade, range, snelheid) komen uit de GuardianService, inclusief upgrades.
-	- Splash (Lavahamer): schade aan iedere vijand binnen SplashRadius rond het doel.
-	- Slow (Kristalmagiër): iedere geraakte vijand loopt een tijdje langzamer.
-	  Iedere vijand wordt per aanval maar één keer geraakt.
-	- De server doet de schade direct (Humanoid:TakeDamage). Er is geen echte pijl op de server.
-	- Daarna stuurt de server ReplicatedStorage > Remotes > GuardianFired naar alle clients.
-	  De client tekent een pijl (alleen voor het oog, zie VFXController).
-	- De Guardian draait naar zijn doel.
-
-	Een dode vijand levert Essence op via EnemyService.EnemyKilled (zie WaveService).
+	- Eén Heartbeat-lus voor alle Guardians. Iedere Guardian wacht AttackInterval seconden.
+	- Alle schade loopt via EnemyService.DealDamage (telt Hexa's Fracture mee, Vesper maakt af).
+	- Soorten Guardians (Kind in GuardianConfig):
+	  * Projectile (standaard): schiet op 1 of meer doelen volgens de doelkeuze. Met extra's:
+	    Splash (rond het doel), Slow, Chain (springt door, Sparkwright), Stun (iedere Ne klap,
+	    Brakka), Fracture (Hexa), extra schade tegen vertraagde vijanden (Lyra), lava die blijft
+	    liggen (Ignar), minimale range (Ignar), afmaken onder x% HP (Vesper).
+	  * Aura: constante schade aan iedereen in de cirkel, plus vertraging (Sylvaran).
+	  * Hybrid: één vijand = zware treffer, een groep = lichtgolf op iedereen (Kael).
+	  * Support: valt niet aan; Guardians in de cirkel doen meer schade en krijgen meer range
+	    (Seraphine). De sterkste Support telt, ze stapelen niet.
+	  * Farm: valt niet aan; geeft de eigenaar na iedere wave Essence (Mossback Tender).
+	- Na iedere aanval stuurt de server Remotes > GuardianFired(model, van, naar) naar alle
+	  clients. De client tekent het effect (zie VFXController). Alleen voor het oog.
 
 	Controle in de Output: bij de eerste aanval van een potje en na iedere wave schrijft
 	deze service een regel, bijvoorbeeld "[CombatService] Wave 1: 34 aanvallen door 2 Guardians".
@@ -31,9 +31,11 @@ local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
+local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
-local MAX_SPLASH_TARGETS = 100
+local MAX_AREA_TARGETS = 100
+local LAVA_TICK = 0.5 -- seconden tussen twee keer lavaschade
 local LOG_PREFIX = "[CombatService]"
 
 local CombatService = {}
@@ -42,6 +44,13 @@ local initialized = false
 local firedRemote: RemoteEvent
 local attacksThisWave = 0
 local firstAttackLogged = false
+
+-- Lavaplassen van Ignar: { Position, Radius, Dps, TimeLeft, TickTimer }
+local lavaPools = {}
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
 
 -- Draai de Guardian om zijn eigen as, zodat hij naar het doel kijkt.
 local function faceTarget(record, targetPosition: Vector3)
@@ -61,56 +70,226 @@ local function getMuzzlePosition(record): Vector3
 	return record.Position + Vector3.new(0, MUZZLE_FALLBACK_HEIGHT, 0)
 end
 
-local function step(deltaTime: number)
-	if not WaveService.IsMatchActive() then
-		return
+local function horizontalDistance(a: Vector3, b: Vector3): number
+	local dx, dz = a.X - b.X, a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- De sterkste Support (Seraphine) die deze Guardian in haar cirkel heeft.
+-- Geeft (schade-factor, range-factor) terug, bijvoorbeeld (1.15, 1.10).
+local function getSupportBuff(record, guardians): (number, number)
+	local bestDamage, bestRange = 0, 0
+	for _, other in ipairs(guardians) do
+		local stats = other.Stats
+		if other ~= record and stats.Kind == "Support" and horizontalDistance(other.Position, record.Position) <= stats.Range then
+			bestDamage = math.max(bestDamage, stats.BuffDamage)
+			bestRange = math.max(bestRange, stats.BuffRange)
+		end
+	end
+	return 1 + bestDamage, 1 + bestRange
+end
+
+local function fire(record, from: Vector3, to: Vector3)
+	firedRemote:FireAllClients(record.Model, from, to)
+end
+
+local function countAttack(record, targetName: string)
+	attacksThisWave += 1
+	if not firstAttackLogged then
+		firstAttackLogged = true
+		print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targetName))
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Aanvallen
+--------------------------------------------------------------------------------
+
+-- Een gewone aanval op één of meer doelen, met alle extra's.
+local function attackProjectile(record, stats, damageFactor: number, range: number): boolean
+	local targets = EnemyService.FindTargets(record.Position, range, record.TargetMode, stats.Targets, stats.MinRange)
+	if #targets == 0 then
+		return false
 	end
 
-	for _, record in ipairs(GuardianService.GetGuardians()) do
-		record.Cooldown -= deltaTime
-		if record.Cooldown <= 0 then
-			local stats = record.Stats
-			local targets = EnemyService.FindTargets(record.Position, stats.Range, record.TargetMode, stats.Targets)
-			if #targets > 0 then
-				record.Cooldown = stats.AttackInterval
-				attacksThisWave += 1
-				if not firstAttackLogged then
-					firstAttackLogged = true
-					print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targets[1].Model.Name))
-				end
-				faceTarget(record, targets[1].Root.Position)
-				local muzzlePosition = getMuzzlePosition(record)
-				local alreadyHit = {}
+	record.AttackCount = (record.AttackCount or 0) + 1
+	countAttack(record, targets[1].Model.Name)
+	faceTarget(record, targets[1].Root.Position)
+	local muzzlePosition = getMuzzlePosition(record)
+	local stunNow = stats.StunEvery > 0 and record.AttackCount % stats.StunEvery == 0
+	local alreadyHit = {}
 
-				local function hit(enemy)
-					if alreadyHit[enemy.Humanoid] then
-						return
-					end
-					alreadyHit[enemy.Humanoid] = true
-					if stats.SlowPercent > 0 then
-						EnemyService.ApplySlow(enemy.Model, stats.SlowPercent, stats.SlowDuration)
-					end
-					enemy.Humanoid:TakeDamage(stats.Damage)
-				end
+	local function hit(enemy, amount: number)
+		if alreadyHit[enemy.Model] then
+			return
+		end
+		alreadyHit[enemy.Model] = true
+		local damage = amount
+		if stats.BonusVsSlowed > 0 and EnemyService.IsSlowed(enemy.Model) then
+			damage *= 1 + stats.BonusVsSlowed
+		end
+		if stats.FractureStep > 0 then
+			EnemyService.ApplyFracture(enemy.Model, stats.FractureStep, stats.FractureMax, stats.FractureDuration)
+		end
+		if stats.SlowPercent > 0 then
+			EnemyService.ApplySlow(enemy.Model, stats.SlowPercent, stats.SlowDuration)
+		end
+		if stunNow then
+			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
+		end
+		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow)
+	end
 
-				for _, target in ipairs(targets) do
-					local targetPosition = target.Root.Position
-					if stats.SplashRadius > 0 then
-						for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_SPLASH_TARGETS)) do
-							hit(nearby)
-						end
-					else
-						hit(target)
+	local damage = stats.Damage * damageFactor
+	for _, target in ipairs(targets) do
+		local targetPosition = target.Root.Position
+		if stats.SplashRadius > 0 then
+			for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_AREA_TARGETS)) do
+				hit(nearby, damage)
+			end
+		else
+			hit(target, damage)
+		end
+		fire(record, muzzlePosition, targetPosition)
+
+		-- Lava blijft liggen op de plek van de inslag.
+		if stats.LavaDps > 0 and stats.LavaDuration > 0 then
+			table.insert(lavaPools, {
+				Position = targetPosition,
+				Radius = math.max(stats.SplashRadius, 3),
+				Dps = stats.LavaDps * damageFactor,
+				TimeLeft = stats.LavaDuration,
+				TickTimer = LAVA_TICK,
+			})
+		end
+
+		-- Kettingbliksem: spring naar de dichtstbijzijnde vijand die nog niet geraakt is.
+		if stats.ChainCount > 1 then
+			local from = targetPosition
+			local chainDamage = damage
+			for _ = 2, stats.ChainCount do
+				local nextTarget = nil
+				for _, candidate in ipairs(EnemyService.FindTargets(from, stats.ChainRange, "Closest", 10)) do
+					if not alreadyHit[candidate.Model] then
+						nextTarget = candidate
+						break
 					end
-					firedRemote:FireAllClients(record.Model, muzzlePosition, targetPosition)
 				end
-			else
-				-- Niemand in range: klaar om meteen te schieten zodra er iemand komt.
-				record.Cooldown = 0
+				if not nextTarget then
+					break
+				end
+				chainDamage *= 1 - stats.ChainFalloff
+				hit(nextTarget, chainDamage)
+				local nextPosition = nextTarget.Root.Position
+				fire(record, from, nextPosition)
+				from = nextPosition
 			end
 		end
 	end
+	return true
 end
+
+-- Schade aan iedereen in de cirkel (Sylvaran, en de lichtgolf van Kael).
+local function attackArea(record, amount: number, range: number, slowPercent: number, slowDuration: number): boolean
+	local targets = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
+	if #targets == 0 then
+		return false
+	end
+	countAttack(record, targets[1].Model.Name)
+	for _, target in ipairs(targets) do
+		if slowPercent > 0 then
+			EnemyService.ApplySlow(target.Model, slowPercent, slowDuration)
+		end
+		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow)
+	end
+	-- "van" en "naar" zijn allebei het midden: de client tekent een golf rond de Guardian.
+	fire(record, record.Position, record.Position)
+	return true
+end
+
+local function stepGuardian(record, deltaTime: number, guardians)
+	local stats = record.Stats
+	local kind = stats.Kind
+	if kind == "Support" or kind == "Farm" then
+		return
+	end
+
+	record.Cooldown -= deltaTime
+	if record.Cooldown > 0 then
+		return
+	end
+
+	local damageFactor, rangeFactor = getSupportBuff(record, guardians)
+	local range = stats.Range * rangeFactor
+	local attacked = false
+	local interval = stats.AttackInterval
+
+	if kind == "Aura" then
+		attacked = attackArea(record, stats.Damage * damageFactor, range, stats.AuraSlow, stats.AttackInterval + 0.3)
+	elseif kind == "Hybrid" then
+		local nearby = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
+		if stats.PulseMinEnemies > 0 and #nearby >= stats.PulseMinEnemies then
+			attacked = attackArea(record, stats.PulseDamage * damageFactor, range, 0, 0)
+			interval = stats.PulseInterval
+		elseif #nearby > 0 then
+			attacked = attackProjectile(record, stats, damageFactor, range)
+		end
+	else
+		attacked = attackProjectile(record, stats, damageFactor, range)
+	end
+
+	-- Niemand in range: klaar om meteen aan te vallen zodra er iemand komt.
+	record.Cooldown = if attacked then interval else 0
+end
+
+local function stepLava(deltaTime: number)
+	local index = 1
+	while index <= #lavaPools do
+		local pool = lavaPools[index]
+		pool.TimeLeft -= deltaTime
+		pool.TickTimer -= deltaTime
+		if pool.TickTimer <= 0 then
+			pool.TickTimer += LAVA_TICK
+			for _, target in ipairs(EnemyService.FindTargets(pool.Position, pool.Radius, "First", MAX_AREA_TARGETS)) do
+				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK)
+			end
+		end
+		if pool.TimeLeft <= 0 then
+			table.remove(lavaPools, index)
+		else
+			index += 1
+		end
+	end
+end
+
+local function step(deltaTime: number)
+	if not WaveService.IsMatchActive() then
+		if #lavaPools > 0 then
+			table.clear(lavaPools)
+		end
+		return
+	end
+	local guardians = GuardianService.GetGuardians()
+	for _, record in ipairs(guardians) do
+		stepGuardian(record, deltaTime, guardians)
+	end
+	stepLava(deltaTime)
+end
+
+-- Farm-Guardians (Mossback Tender) betalen hun eigenaar na iedere wave.
+local function payFarms()
+	for _, record in ipairs(GuardianService.GetGuardians()) do
+		local stats = record.Stats
+		if stats.Kind == "Farm" and stats.Income > 0 and record.Owner and record.Owner.Parent then
+			EssenceService.Add(record.Owner, stats.Income, "oogst " .. record.GuardianId)
+			fire(record, record.Position, record.Position)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
 
 -- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
 function CombatService.Init()
@@ -134,8 +313,10 @@ function CombatService.Init()
 	WaveService.MatchStarted:Connect(function()
 		attacksThisWave = 0
 		firstAttackLogged = false
+		table.clear(lavaPools)
 	end)
 	WaveService.WaveCompleted:Connect(function(waveNumber)
+		payFarms()
 		print(string.format("%s Wave %d: %d aanvallen door %d Guardians", LOG_PREFIX, waveNumber, attacksThisWave, #GuardianService.GetGuardians()))
 		attacksThisWave = 0
 	end)

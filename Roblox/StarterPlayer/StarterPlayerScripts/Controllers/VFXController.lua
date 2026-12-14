@@ -10,12 +10,20 @@
 	- "Arrow": een pijl die naar het doel vliegt (Boogschutter)
 	- "Bolt":  een gloeiende bol die naar het doel vliegt (Kristalmagiër)
 	- "Slam":  een vuurring op de grond, zo groot als de splash-straal (Lavahamer)
-	- "Slash": een korte flits bij het doel (Gehoornde Ridder)
+	- "Slash": een korte flits bij het doel (Gehoornde Ridder, Vesper)
+	- "Chain": een bliksemflits van doel naar doel (Sparkwright)
+	- "Mortar": een kogel in een boog, een ontploffing en een lavaplas die even blijft liggen (Ignar)
+	- "Pulse": een golf rond de Guardian, zo groot als zijn range (Sylvaran)
+	- "Harvest": gouden vonkjes boven de Guardian na een wave (Mossback Tender)
+	- "None": niets (Seraphine: haar aura-ring staat al op het model)
+	Zijn "van" en "naar" hetzelfde punt, dan is het een golf rond de Guardian
+	(bijvoorbeeld de lichtgolf van Kael).
 
 	Vertraagde vijanden (attribuut SlowPercent) kleuren blauw, alleen op dit scherm.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -120,6 +128,102 @@ local function slash(from: Vector3, to: Vector3, color: Color3)
 	destroyAfter(flash, duration)
 end
 
+-- De stats van een geplaatste Guardian (level en pad staan als attribuut op het model).
+local function statsFor(model: Instance, guardianId: string)
+	local level = model:GetAttribute("Level") or 0
+	local path = model:GetAttribute("Path")
+	return GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+end
+
+-- Een bliksemflits: een paar korte, schuine stukjes tussen twee punten.
+local function lightning(from: Vector3, to: Vector3, color: Color3)
+	local segments = 4
+	local previous = from
+	local random = Random.new()
+	for index = 1, segments do
+		local point = from:Lerp(to, index / segments)
+		if index < segments then
+			point += Vector3.new(random:NextNumber(-0.8, 0.8), random:NextNumber(-0.8, 0.8), random:NextNumber(-0.8, 0.8))
+		end
+		local length = (point - previous).Magnitude
+		if length > 0.05 then
+			local bolt = makeEffectPart("Lightning", Vector3.new(0.25, 0.25, length), color)
+			bolt.CFrame = CFrame.lookAt(previous:Lerp(point, 0.5), point)
+			bolt.Parent = Workspace
+			TweenService:Create(bolt, TweenInfo.new(0.2), { Transparency = 1 }):Play()
+			destroyAfter(bolt, 0.2)
+		end
+		previous = point
+	end
+end
+
+-- Een golf rond de Guardian die uitdijt tot zijn range.
+local function pulse(center: Vector3, radius: number, color: Color3)
+	local diameter = math.max(radius * 2, 1)
+	local ring = makeEffectPart("Pulse", Vector3.new(0.2, 2, 2), color)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Transparency = 0.5
+	ring.CFrame = CFrame.new(center.X, center.Y - 1.8, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = Workspace
+	local duration = 0.4
+	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.2, diameter, diameter),
+		Transparency = 1,
+	}):Play()
+	destroyAfter(ring, duration)
+end
+
+-- Gouden vonkjes die omhoog zweven (oogst).
+local function harvest(center: Vector3, color: Color3)
+	local random = Random.new()
+	for _ = 1, 6 do
+		local spark = makeEffectPart("Harvest", Vector3.new(0.5, 0.5, 0.5), color)
+		spark.Shape = Enum.PartType.Ball
+		local start = center + Vector3.new(random:NextNumber(-1.5, 1.5), random:NextNumber(0, 1.5), random:NextNumber(-1.5, 1.5))
+		spark.CFrame = CFrame.new(start)
+		spark.Parent = Workspace
+		TweenService:Create(spark, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(start + Vector3.new(0, 4, 0)),
+			Transparency = 1,
+		}):Play()
+		destroyAfter(spark, 1)
+	end
+end
+
+-- Een kogel in een boog, dan een ontploffing en (als de Guardian dat heeft) een lavaplas.
+local function mortar(from: Vector3, to: Vector3, color: Color3, stats)
+	local shell = makeEffectPart("MortarShell", Vector3.new(1.2, 1.2, 1.2), color)
+	shell.Shape = Enum.PartType.Ball
+	shell.CFrame = CFrame.new(from)
+	shell.Parent = Workspace
+	local duration = 0.6
+	local height = math.max(6, (to - from).Magnitude * 0.35)
+	local started = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local alpha = math.min(1, (os.clock() - started) / duration)
+		local position = from:Lerp(to, alpha) + Vector3.new(0, math.sin(alpha * math.pi) * height, 0)
+		shell.CFrame = CFrame.new(position)
+		if alpha >= 1 then
+			connection:Disconnect()
+			shell:Destroy()
+			local radius = if stats then stats.SplashRadius else 4
+			slam(to, radius, color)
+			local lavaDuration = if stats then stats.LavaDuration else 0
+			if lavaDuration > 0 then
+				local diameter = math.max(radius, 3) * 2
+				local pool = makeEffectPart("LavaPool", Vector3.new(0.2, diameter, diameter), Color3.fromRGB(255, 80, 10))
+				pool.Shape = Enum.PartType.Cylinder
+				pool.Transparency = 0.35
+				pool.CFrame = CFrame.new(to.X, to.Y - 1.9, to.Z) * CFrame.Angles(0, 0, math.rad(90))
+				pool.Parent = Workspace
+				TweenService:Create(pool, TweenInfo.new(lavaDuration, Enum.EasingStyle.Linear), { Transparency = 1 }):Play()
+				destroyAfter(pool, lavaDuration)
+			end
+		end
+	end)
+end
+
 local function onGuardianFired(model, from, to)
 	if not isFiniteVector(from) or not isFiniteVector(to) then
 		return
@@ -130,13 +234,24 @@ local function onGuardianFired(model, from, to)
 	local effect = base and base.Effect or "Arrow"
 	local color = base and base.EffectColor or DEFAULT_COLOR
 
-	if effect == "Slam" then
-		local level = model:GetAttribute("Level") or 0
-		local path = model:GetAttribute("Path")
-		local stats = GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+	if effect == "None" then
+		return
+	end
+	local stats = if guardianId then statsFor(model, guardianId) else nil
+
+	if effect == "Harvest" then
+		harvest(from, color)
+	elseif (to - from).Magnitude < 0.1 then
+		-- Golf rond de Guardian (Sylvaran, lichtgolf van Kael).
+		pulse(from, if stats then stats.Range else 10, color)
+	elseif effect == "Slam" then
 		slam(to, stats and stats.SplashRadius or 4, color)
 	elseif effect == "Slash" then
 		slash(from, to, color)
+	elseif effect == "Chain" then
+		lightning(from, to, color)
+	elseif effect == "Mortar" then
+		mortar(from, to, color, stats)
 	else
 		flyProjectile(from, to, color, effect == "Bolt")
 	end

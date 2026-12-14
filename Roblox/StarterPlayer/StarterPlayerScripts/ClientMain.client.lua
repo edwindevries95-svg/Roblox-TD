@@ -8,7 +8,16 @@
 
 local ControllersFolder = script.Parent:WaitForChild("Controllers")
 
-local CONTROLLERS = { "HUDController", "PlacementController", "SelectionController", "VFXController" }
+-- ProfileController eerst: de andere controllers gebruiken je profiel (Coins, team).
+local CONTROLLERS = {
+	"ProfileController",
+	"HUDController",
+	"PlacementController",
+	"SelectionController",
+	"VFXController",
+	"LoadoutController",
+	"ShopController",
+}
 
 for _, name in ipairs(CONTROLLERS) do
 	local ok, err = pcall(function()

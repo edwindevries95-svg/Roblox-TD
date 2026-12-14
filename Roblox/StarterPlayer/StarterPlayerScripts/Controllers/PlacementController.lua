@@ -4,7 +4,8 @@
 
 	Guardians plaatsen vanaf de client (GDD hoofdstuk 15 en 16).
 
-	1. Onderin staat per Guardian een knop met naam en prijs.
+	1. Onderin staat per Guardian uit je team een knop met naam en prijs (rand in de kleur
+	   van de rarity). Je team stel je samen in de lobby (LoadoutController).
 	2. Klik je op een knop, dan volgt een doorzichtig voorbeeld met range-cirkel je muis.
 	   Groen = de plek lijkt goed, rood = de plek is niet goed of je hebt te weinig Essence.
 	3. Klik op de grond: de client vraagt de server om te plaatsen (Remotes > PlaceGuardian).
@@ -26,6 +27,8 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
+local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local player = Players.LocalPlayer
@@ -281,6 +284,57 @@ end
 -- Scherm opbouwen
 --------------------------------------------------------------------------------
 
+-- Maakt de knoppen opnieuw voor de Guardians in je team (ProfileController).
+-- Zolang je profiel nog laadt, staan de starters er.
+local function rebuildButtons(loadout: { string })
+	for _, button in pairs(buttons) do
+		button:Destroy()
+	end
+	table.clear(buttons)
+	if selectedId and not table.find(loadout, selectedId) then
+		stopPlacing()
+	end
+	for order, guardianId in ipairs(loadout) do
+		local stats = GuardianConfig.Guardians[guardianId]
+		if stats then
+			local button = Instance.new("TextButton")
+			button.Name = guardianId
+			button.LayoutOrder = order
+			button.Size = UDim2.fromOffset(140, 70)
+			button.BackgroundColor3 = BUTTON_COLOR
+			button.Font = Enum.Font.GothamBold
+			button.TextSize = 16
+			button.TextColor3 = TEXT_COLOR
+			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
+			button.TextWrapped = true
+			button.AutoButtonColor = true
+			button.Parent = guardianBar
+
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 8)
+			corner.Parent = button
+			local rarity = GuardianConfig.Rarities[stats.Rarity]
+			if rarity then
+				local stroke = Instance.new("UIStroke")
+				stroke.Color = rarity.Color
+				stroke.Thickness = 2
+				stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+				stroke.Parent = button
+			end
+
+			button.Activated:Connect(function()
+				if selectedId == guardianId then
+					stopPlacing()
+				else
+					startPlacing(guardianId)
+				end
+			end)
+			buttons[guardianId] = button
+		end
+	end
+	refreshButtons()
+end
+
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "Placement"
@@ -302,38 +356,6 @@ local function buildGui()
 	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = bar
-
-	for order, guardianId in ipairs(GuardianConfig.ButtonOrder) do
-		local stats = GuardianConfig.Guardians[guardianId]
-		if stats then
-			local button = Instance.new("TextButton")
-			button.Name = guardianId
-			button.LayoutOrder = order
-			button.Size = UDim2.fromOffset(140, 70)
-			button.BackgroundColor3 = BUTTON_COLOR
-			button.Font = Enum.Font.GothamBold
-			button.TextSize = 16
-			button.TextColor3 = TEXT_COLOR
-			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
-			button.AutoButtonColor = true
-			button.Parent = bar
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 8)
-			corner.Parent = button
-
-			button.Activated:Connect(function()
-				if selectedId == guardianId then
-					stopPlacing()
-				else
-					startPlacing(guardianId)
-				end
-			end)
-			buttons[guardianId] = button
-		else
-			warn("[PlacementController] Onbekende Guardian in ButtonOrder:", guardianId)
-		end
-	end
 
 	hintLabel = Instance.new("TextLabel")
 	hintLabel.Name = "Hint"
@@ -387,7 +409,11 @@ function PlacementController.Init()
 	placeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlaceGuardian")
 
 	buildGui()
-	refreshButtons()
+	local profile = ProfileController.Get()
+	rebuildButtons(if profile then profile.Loadout else ProfileConfig.StarterGuardians)
+	ProfileController.Changed:Connect(function(snapshot)
+		rebuildButtons(snapshot.Loadout)
+	end)
 	player:GetAttributeChangedSignal("Essence"):Connect(refreshButtons)
 	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
 	refreshLocation()

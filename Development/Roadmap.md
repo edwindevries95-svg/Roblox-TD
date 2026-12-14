@@ -7,7 +7,7 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | 1 | Game Design Document | 1 | De kernkeuzes zijn goedgekeurd | In review |
 | 2 | Technische architectuur | 2-3 | Studio start zonder fouten en elke service meldt zich in de Output | Nog niet gestart |
 | 3 | Basis Tower Defense | 4-8 | Solo een volledig potje zonder fouten, met 4 Guardians en 4 vijandtypes | Prototype aanwezig |
-| 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Nog niet gestart |
+| 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Eerste versie (kisten, team, opslag) vervroegd op verzoek eigenaar |
 | 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Nog niet gestart |
 | 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
 | 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Nog niet gestart |
@@ -47,3 +47,8 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Lobby Prism Haven, wereld kiezen, terug naar lobby | `MatchService.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
 | Map Lanternroot Glade met terrain, zichtbaar pad | `MapConfig.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
 | 30 s voorbereiding en "Start nu" | `WaveService.lua`, `HUDController.lua` | Fase 3 stap F (wacht op Studio-test) |
+| Opslag spelersdata (Coins, Guardians, team) | `Roblox/ServerScriptService/Services/DataService.lua` | Kisten en team (wacht op Studio-test) |
+| Kistenhoek: Coins, 5 gratis per dag, Robux | `ShopService.lua`, `ShopConfig.lua`, `ShopController.lua` | Kisten en team (wacht op Studio-test) |
+| Team van 5 kiezen | `DataService.lua`, `LoadoutController.lua`, `PlacementController.lua` | Kisten en team (wacht op Studio-test) |
+| 10 nieuwe Guardians (ketting, stun, fracture, lava, executie, aura, support, farm, hybride) | `GuardianConfig.lua`, `CombatService.lua`, `EnemyService.lua` | Kisten en team (wacht op Studio-test) |
+| Coins na een potje | `MatchService.lua` | Kisten en team (wacht op Studio-test) |

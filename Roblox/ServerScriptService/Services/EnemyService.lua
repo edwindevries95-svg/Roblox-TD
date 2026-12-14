@@ -24,6 +24,10 @@
 	- ApplySlow() vertraagt een vijand een tijdje. Slows stapelen niet: de sterkste telt.
 	  Het attribuut SlowPercent op het model laat zien hoeveel (0 = niet vertraagd).
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
+	- ApplyStun() laat een vijand even stilstaan (Brakka). Attribuut Stunned op het model.
+	- ApplyFracture() maakt een vijand kwetsbaarder (Hexa): iedere stapel = meer schade van alles.
+	  Attribuut Fracture op het model (aantal stapels).
+	- DealDamage() is de manier om schade te doen: telt Fracture mee en kan afmaken (Vesper).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -241,6 +245,21 @@ local function step(deltaTime: number)
 			removeActiveEnemyAt(index)
 		else
 			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			if enemy.FractureStacks > 0 then
+				enemy.FractureTimeLeft -= deltaTime
+				if enemy.FractureTimeLeft <= 0 then
+					enemy.FractureStacks = 0
+					enemy.Model:SetAttribute("Fracture", 0)
+				end
+			end
+			if enemy.StunTimeLeft > 0 then
+				enemy.StunTimeLeft -= deltaTime
+				if enemy.StunTimeLeft <= 0 then
+					enemy.Model:SetAttribute("Stunned", false)
+				else
+					speed = 0
+				end
+			end
 			if enemy.SlowPercent > 0 then
 				enemy.SlowTimeLeft -= deltaTime
 				if enemy.SlowTimeLeft <= 0 then
@@ -345,10 +364,11 @@ local TARGET_SCORES = {
 -- "First" (verst langs het pad), "Last", "Strongest", "Weakest" of "Closest".
 -- Range wordt in de breedte gemeten (X en Z), vanaf position. count = maximaal aantal doelen.
 -- Geeft een lijst { { Model, Humanoid, Root }, ... } terug, de beste eerst. Leeg als niemand in range is.
-function EnemyService.FindTargets(position: Vector3, range: number, mode: string?, count: number?)
+function EnemyService.FindTargets(position: Vector3, range: number, mode: string?, count: number?, minRange: number?)
 	local scoreOf = TARGET_SCORES[mode or "First"] or TARGET_SCORES.First
 	local wanted = math.max(1, math.floor(count or 1))
 	local rangeSquared = range * range
+	local minSquared = (minRange or 0) * (minRange or 0)
 
 	local candidates = {}
 	for _, enemy in ipairs(activeEnemies) do
@@ -357,7 +377,7 @@ function EnemyService.FindTargets(position: Vector3, range: number, mode: string
 			local dx = enemyPosition.X - position.X
 			local dz = enemyPosition.Z - position.Z
 			local distanceSquared = dx * dx + dz * dz
-			if distanceSquared <= rangeSquared then
+			if distanceSquared <= rangeSquared and distanceSquared >= minSquared then
 				table.insert(candidates, { Enemy = enemy, Score = scoreOf(enemy, distanceSquared) })
 			end
 		end
@@ -377,6 +397,61 @@ end
 
 -- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.
 -- Slows stapelen niet. Een sterkere slow vervangt een zwakkere; een gelijke slow verlengt de tijd.
+local function isFinitePositive(value): boolean
+	return type(value) == "number" and value == value and value > 0 and value ~= math.huge
+end
+
+-- Laat een vijand `duration` seconden stilstaan. Een langere stun telt, kortere niet.
+function EnemyService.ApplyStun(model: Model, duration: number)
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(duration) then
+		return
+	end
+	if duration > enemy.StunTimeLeft then
+		enemy.StunTimeLeft = duration
+		model:SetAttribute("Stunned", true)
+	end
+end
+
+-- Hexa: een stapel erbij (tot maxStacks). Iedere stapel = `step` meer schade (0,04 = 4%).
+-- De stapels verdwijnen na `duration` seconden zonder nieuwe treffer.
+function EnemyService.ApplyFracture(model: Model, step: number, maxStacks: number, duration: number)
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(step) or not isFinitePositive(maxStacks) or not isFinitePositive(duration) then
+		return
+	end
+	enemy.FractureStacks = math.min(enemy.FractureStacks + 1, math.floor(maxStacks))
+	enemy.FractureStep = math.max(enemy.FractureStep, step)
+	enemy.FractureTimeLeft = duration
+	model:SetAttribute("Fracture", enemy.FractureStacks)
+end
+
+-- Doet schade aan een vijand. Telt Fracture mee. executeBelow (0-1): zakt de vijand daarna
+-- onder dit deel van zijn max HP, dan gaat hij direct dood. Geeft de gedane schade terug.
+function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?): number
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(amount) then
+		return 0
+	end
+	local humanoid = enemy.Humanoid
+	if humanoid.Health <= 0 then
+		return 0
+	end
+	local total = amount * (1 + enemy.FractureStacks * enemy.FractureStep)
+	local before = humanoid.Health
+	humanoid:TakeDamage(total)
+	if executeBelow and executeBelow > 0 and humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth * executeBelow then
+		humanoid:TakeDamage(humanoid.Health)
+	end
+	return before - humanoid.Health
+end
+
+-- Is deze vijand nu vertraagd? (voor Lyra: extra schade tegen vertraagde vijanden)
+function EnemyService.IsSlowed(model: Model): boolean
+	local enemy = enemyByModel[model]
+	return enemy ~= nil and enemy.SlowPercent > 0
+end
+
 function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
 	local enemy = enemyByModel[model]
 	if not enemy or not enemy.Alive then
@@ -484,6 +559,10 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		Alive = true,
 		SlowPercent = 0,
 		SlowTimeLeft = 0,
+		StunTimeLeft = 0,
+		FractureStacks = 0,
+		FractureStep = 0,
+		FractureTimeLeft = 0,
 	}
 	enemyByModel[model] = enemy
 

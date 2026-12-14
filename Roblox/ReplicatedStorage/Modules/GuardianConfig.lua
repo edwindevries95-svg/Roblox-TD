@@ -35,6 +35,9 @@ GuardianConfig.Guardians = {
 	Boogschutter = {
 		DisplayName = "Boogschutter",
 		ModelName = "Boogschutter",
+		Rarity = "Common",
+		Role = "Schade op één doel",
+		Description = "Goedkoop en betrouwbaar. De ruggengraat van ieder team.",
 		Cost = 200,
 		Damage = 15, -- was 12 (playtest 14-12-2026)
 		AttackInterval = 1.0,
@@ -63,6 +66,9 @@ GuardianConfig.Guardians = {
 	Lavahamer = {
 		DisplayName = "Lavahamer",
 		ModelName = "Lavahamer",
+		Rarity = "Common",
+		Role = "Splash",
+		Description = "Slaat op de grond en raakt iedereen rond het doel.",
 		Cost = 350,
 		Damage = 20,
 		AttackInterval = 2.0,
@@ -92,6 +98,9 @@ GuardianConfig.Guardians = {
 	Kristalmagier = {
 		DisplayName = "Kristalmagiër",
 		ModelName = "Kristalmagier",
+		Rarity = "Common",
+		Role = "Vertragen",
+		Description = "Magische schoten die vijanden 30% langzamer maken.",
 		Cost = 250,
 		Damage = 5,
 		AttackInterval = 1.2,
@@ -122,6 +131,9 @@ GuardianConfig.Guardians = {
 	GehoorndeRidder = {
 		DisplayName = "Gehoornde Ridder",
 		ModelName = "GehoorndeRidder",
+		Rarity = "Uncommon",
+		Role = "Sterk van dichtbij",
+		Description = "Veel schade op één doel, kort bereik. Goed tegen tanks.",
 		Cost = 400,
 		Damage = 38,
 		AttackInterval = 1.6,
@@ -142,6 +154,330 @@ GuardianConfig.Guardians = {
 				Description = "Raakt 2 vijanden tegelijk, +2 range. Upgrade 4: 3 vijanden.",
 				[3] = { Targets = 2, RangeAdd = 2 },
 				[4] = { Targets = 3, DamageMult = 1.2 },
+			},
+		},
+	},
+	----------------------------------------------------------------------------
+	-- Tien nieuwe Guardians (GDD hoofdstuk 5). Te krijgen uit kisten.
+	----------------------------------------------------------------------------
+
+	-- Chain: bliksem springt van vijand naar vijand.
+	Sparkwright = {
+		DisplayName = "Sparkwright",
+		ModelName = "Sparkwright",
+		Rarity = "Uncommon",
+		Role = "Kettingbliksem",
+		Description = "Bliksem springt naar 3 vijanden (-15% schade per sprong).",
+		Cost = 400,
+		Damage = 10,
+		AttackInterval = 1.3,
+		Range = 12,
+		ChainCount = 3,
+		ChainFalloff = 0.15,
+		ChainRange = 9,
+		Effect = "Chain",
+		EffectColor = Color3.fromRGB(120, 200, 255),
+		Paths = {
+			A = {
+				DisplayName = "Overcharge",
+				Description = "Springt naar 5 vijanden. Upgrade 4: 6 vijanden en +20% schade.",
+				[3] = { ChainCount = 5 },
+				[4] = { ChainCount = 6, DamageMult = 1.2 },
+			},
+			B = {
+				DisplayName = "Ion Lance",
+				Description = "Eén doel voor 250% schade. Upgrade 4: +40% schade.",
+				[3] = { ChainCount = 1, DamageMult = 2.5 },
+				[4] = { DamageMult = 1.4 },
+			},
+		},
+	},
+
+	-- Farm: valt niet aan, maar geeft na iedere wave extra Essence.
+	MossbackTender = {
+		DisplayName = "Mossback Tender",
+		ModelName = "MossbackTender",
+		Rarity = "Uncommon",
+		Role = "Essence verdienen",
+		Description = "Valt niet aan. Geeft na iedere wave Essence: 40 / 80 / 130 / 190 / 260 per upgrade.",
+		Kind = "Farm",
+		Cost = 350,
+		Damage = 0,
+		AttackInterval = 1,
+		Range = 6,
+		MaxOnField = 3,
+		IncomeByLevel = { [0] = 40, [1] = 80, [2] = 130, [3] = 190, [4] = 260 },
+		Effect = "Harvest",
+		EffectColor = Color3.fromRGB(255, 210, 90),
+		Paths = {
+			A = {
+				DisplayName = "Rijke oogst",
+				Description = "+15% Essence. Upgrade 4: +30%.",
+				[3] = { IncomeMult = 1.15 },
+				[4] = { IncomeMult = 1.13 },
+			},
+			B = {
+				DisplayName = "Kristalfruit",
+				Description = "+25% Essence. Upgrade 4: +40%.",
+				[3] = { IncomeMult = 1.25 },
+				[4] = { IncomeMult = 1.12 },
+			},
+		},
+	},
+
+	-- Crowd control: zware splash, iedere 3e klap stunt.
+	Brakka = {
+		DisplayName = "Brakka",
+		ModelName = "Brakka",
+		Rarity = "Rare",
+		Role = "Stunnen en splash",
+		Description = "Stenen golem. Splash rond het doel; iedere 3e klap staan vijanden 1 seconde stil.",
+		Cost = 550,
+		Damage = 30,
+		AttackInterval = 2.5,
+		Range = 8,
+		SplashRadius = 6,
+		StunEvery = 3,
+		StunDuration = 1,
+		Effect = "Slam",
+		EffectColor = Color3.fromRGB(140, 220, 120),
+		Paths = {
+			A = {
+				DisplayName = "Earthshaker",
+				Description = "Stun duurt 1,5 seconde. Upgrade 4: iedere 2e klap stunt.",
+				[3] = { StunDurationAdd = 0.5 },
+				[4] = { StunEvery = 2 },
+			},
+			B = {
+				DisplayName = "Kristalvuist",
+				Description = "+60% schade. Upgrade 4: +30% schade en +2 splash.",
+				[3] = { DamageMult = 1.6 },
+				[4] = { DamageMult = 1.3, RadiusAdd = 2 },
+			},
+		},
+	},
+
+	-- Sniper: heel ver, zware schoten, mikt standaard op de sterkste.
+	Lyra = {
+		DisplayName = "Lyra Coldwhisper",
+		ModelName = "Lyra",
+		Rarity = "Rare",
+		Role = "Sluipschutter",
+		Description = "Zeer lange range en zware schoten. +25% schade tegen vertraagde vijanden.",
+		Cost = 650,
+		Damage = 60,
+		AttackInterval = 2.8,
+		Range = 30,
+		DefaultTargetMode = "Strongest",
+		BonusVsSlowed = 0.25,
+		Effect = "Arrow",
+		EffectColor = Color3.fromRGB(170, 230, 255),
+		Paths = {
+			A = {
+				DisplayName = "Piercing Cold",
+				Description = "Het schot gaat door 3 vijanden. Upgrade 4: 5 vijanden.",
+				[3] = { Targets = 3 },
+				[4] = { Targets = 5 },
+			},
+			B = {
+				DisplayName = "Deadeye",
+				Description = "+80% schade, iets trager. Upgrade 4: +40% schade.",
+				[3] = { DamageMult = 1.8, IntervalMult = 1.14 },
+				[4] = { DamageMult = 1.4 },
+			},
+		},
+	},
+
+	-- Debuffer: elke treffer maakt een vijand kwetsbaarder voor iedereen.
+	Hexa = {
+		DisplayName = "Hexa",
+		ModelName = "Hexa",
+		Rarity = "Rare",
+		Role = "Vijanden verzwakken",
+		Description = "Elke treffer: vijand krijgt 4% meer schade van alles (max 5 keer, 4 seconden).",
+		Cost = 500,
+		Damage = 6,
+		AttackInterval = 1.0,
+		Range = 13,
+		FractureStep = 0.04,
+		FractureMax = 5,
+		FractureDuration = 4,
+		Effect = "Bolt",
+		EffectColor = Color3.fromRGB(170, 80, 255),
+		Paths = {
+			A = {
+				DisplayName = "Shatterpoint",
+				Description = "Maximaal 8 keer. Upgrade 4: 6% per keer.",
+				[3] = { FractureMaxAdd = 3 },
+				[4] = { FractureStepAdd = 0.02 },
+			},
+			B = {
+				DisplayName = "Hex Field",
+				Description = "Raakt 3 vijanden tegelijk. Upgrade 4: 4 vijanden.",
+				[3] = { Targets = 3 },
+				[4] = { Targets = 4 },
+			},
+		},
+	},
+
+	-- Buffer: valt niet aan, maakt Guardians in de buurt sterker.
+	Seraphine = {
+		DisplayName = "Seraphine",
+		ModelName = "Seraphine",
+		Rarity = "Epic",
+		Role = "Team versterken",
+		Description = "Valt niet aan. Guardians binnen haar gouden cirkel doen +15% schade en krijgen +10% range.",
+		Kind = "Support",
+		Cost = 850,
+		Damage = 0,
+		AttackInterval = 1,
+		Range = 12,
+		BuffDamage = 0.15,
+		BuffRange = 0.10,
+		ShowAura = true,
+		Effect = "None",
+		EffectColor = Color3.fromRGB(255, 215, 110),
+		Paths = {
+			A = {
+				DisplayName = "Choir",
+				Description = "Cirkel +4 studs. Upgrade 4: nog +2.",
+				[3] = { RangeAdd = 4 },
+				[4] = { RangeAdd = 2, BuffDamageAdd = 0.05 },
+			},
+			B = {
+				DisplayName = "Radiant Edict",
+				Description = "+15% extra schade in de cirkel. Upgrade 4: nog +10%.",
+				[3] = { BuffDamageAdd = 0.15 },
+				[4] = { BuffDamageAdd = 0.10 },
+			},
+		},
+	},
+
+	-- Zware splash plus lava: inslagen laten een plas achter die schade blijft doen.
+	Ignar = {
+		DisplayName = "Ignar Cindermaw",
+		ModelName = "Ignar",
+		Rarity = "Epic",
+		Role = "Splash + lava",
+		Description = "Mortier met splash. De inslag laat 4 seconden lava achter: 10 schade per seconde. Schiet niet dichterbij dan 8 studs.",
+		Cost = 1000,
+		Damage = 55,
+		AttackInterval = 3.0,
+		Range = 26,
+		MinRange = 8,
+		SplashRadius = 6,
+		LavaDps = 10,
+		LavaDuration = 4,
+		Effect = "Mortar",
+		EffectColor = Color3.fromRGB(255, 90, 20),
+		Paths = {
+			A = {
+				DisplayName = "Twin Bore",
+				Description = "2 granaten per salvo. Upgrade 4: +25% schade.",
+				[3] = { Targets = 2 },
+				[4] = { DamageMult = 1.25 },
+			},
+			B = {
+				DisplayName = "Magma Core",
+				Description = "+70% schade, lava duurt 7 seconden. Upgrade 4: +30% schade.",
+				[3] = { DamageMult = 1.7, LavaDurationAdd = 3 },
+				[4] = { DamageMult = 1.3 },
+			},
+		},
+	},
+
+	-- Boss-killer: snel en hard, maakt zwakke vijanden direct af.
+	Vesper = {
+		DisplayName = "Vesper",
+		ModelName = "Vesper",
+		Rarity = "Legendary",
+		Role = "Afmaken",
+		Description = "Snelle zware slagen. Vijanden onder 12% HP worden direct gedood.",
+		Cost = 1400,
+		Damage = 45,
+		AttackInterval = 0.9,
+		Range = 16,
+		ExecuteBelow = 0.12,
+		Effect = "Slash",
+		EffectColor = Color3.fromRGB(200, 120, 255),
+		Paths = {
+			A = {
+				DisplayName = "Crescent",
+				Description = "Raakt 2 vijanden tegelijk. Upgrade 4: 3 vijanden.",
+				[3] = { Targets = 2 },
+				[4] = { Targets = 3 },
+			},
+			B = {
+				DisplayName = "Hunter's Oath",
+				Description = "Doodt onder 20% HP, +30% schade. Upgrade 4: +30% schade.",
+				[3] = { ExecuteAdd = 0.08, DamageMult = 1.3 },
+				[4] = { DamageMult = 1.3 },
+			},
+		},
+	},
+
+	-- Constante AOE: wortels rond hem doen schade aan iedereen in de cirkel en vertragen.
+	Sylvaran = {
+		DisplayName = "Sylvaran",
+		ModelName = "Sylvaran",
+		Rarity = "Legendary",
+		Role = "Schadeveld (constant)",
+		Description = "Wortelveld: alle vijanden in de cirkel krijgen 18 schade per seconde en lopen 40% langzamer.",
+		Kind = "Aura",
+		Cost = 1300,
+		Damage = 9, -- per 0,5 seconde = 18 per seconde
+		AttackInterval = 0.5,
+		Range = 14,
+		AuraSlow = 40,
+		ShowAura = true,
+		Effect = "Pulse",
+		EffectColor = Color3.fromRGB(90, 220, 110),
+		Paths = {
+			A = {
+				DisplayName = "Deep Roots",
+				Description = "Cirkel +4 studs. Upgrade 4: nog +3.",
+				[3] = { RangeAdd = 4 },
+				[4] = { RangeAdd = 3 },
+			},
+			B = {
+				DisplayName = "Thorn Bloom",
+				Description = "+60% schade. Upgrade 4: +40% schade.",
+				[3] = { DamageMult = 1.6 },
+				[4] = { DamageMult = 1.4 },
+			},
+		},
+	},
+
+	-- Mythic hybride: zware treffer op één doel, of een lichtgolf op iedereen als er een groep is.
+	Kael = {
+		DisplayName = "Kael",
+		ModelName = "Kael",
+		Rarity = "Mythic",
+		Role = "Hybride",
+		Description = "Twee kronen. Eén vijand: 140 schade per 1,6 s. Drie of meer: een lichtgolf van 30 schade per 0,5 s op iedereen in range.",
+		Kind = "Hybrid",
+		Cost = 2200,
+		Damage = 140,
+		AttackInterval = 1.6,
+		Range = 18,
+		PulseDamage = 30,
+		PulseInterval = 0.5,
+		PulseMinEnemies = 3,
+		ShowAura = true,
+		Effect = "Bolt",
+		EffectColor = Color3.fromRGB(255, 220, 120),
+		Paths = {
+			A = {
+				DisplayName = "Sovereign Light",
+				Description = "Lichtgolf +50% schade. Upgrade 4: al vanaf 2 vijanden.",
+				[3] = { PulseDamageMult = 1.5 },
+				[4] = { PulseMinEnemies = 2 },
+			},
+			B = {
+				DisplayName = "Voidbrand",
+				Description = "Treffer op één doel +50%. Upgrade 4: +30% en sneller.",
+				[3] = { SingleDamageMult = 1.5 },
+				[4] = { SingleDamageMult = 1.3, IntervalMult = 0.85 },
 			},
 		},
 	},
@@ -172,8 +508,36 @@ GuardianConfig.TargetModeNames = {
 	Closest = "Dichtstbij",
 }
 
--- Volgorde van de knoppen onderin het scherm.
-GuardianConfig.ButtonOrder = { "Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder" }
+-- Rarities (GDD hoofdstuk 6): kleur en hoeveel er per speler op het veld mogen.
+-- Een Guardian met een eigen MaxOnField gebruikt die waarde.
+GuardianConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
+GuardianConfig.Rarities = {
+	Common = { DisplayName = "Common", Color = Color3.fromRGB(200, 200, 205), MaxOnField = 6 },
+	Uncommon = { DisplayName = "Uncommon", Color = Color3.fromRGB(90, 210, 110), MaxOnField = 5 },
+	Rare = { DisplayName = "Rare", Color = Color3.fromRGB(80, 150, 255), MaxOnField = 4 },
+	Epic = { DisplayName = "Epic", Color = Color3.fromRGB(180, 90, 255), MaxOnField = 3 },
+	Legendary = { DisplayName = "Legendary", Color = Color3.fromRGB(255, 200, 60), MaxOnField = 2 },
+	Mythic = { DisplayName = "Mythic", Color = Color3.fromRGB(255, 80, 150), MaxOnField = 1 },
+}
+
+-- Volgorde in lijsten (team kiezen, knoppen). Ook de volgorde van de knoppen onderin.
+GuardianConfig.ButtonOrder = {
+	"Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder", "Sparkwright", "MossbackTender",
+	"Brakka", "Lyra", "Hexa", "Seraphine", "Ignar", "Vesper", "Sylvaran", "Kael",
+}
+
+-- Hoeveel per speler op het veld mag: eigen MaxOnField, anders die van de rarity.
+function GuardianConfig.GetMaxOnField(guardianId: string): number
+	local base = GuardianConfig.Guardians[guardianId]
+	if not base then
+		return 0
+	end
+	if base.MaxOnField then
+		return base.MaxOnField
+	end
+	local rarity = GuardianConfig.Rarities[base.Rarity or "Common"]
+	return if rarity then rarity.MaxOnField else 6
+end
 
 -- Regels voor plaatsen (GDD hoofdstuk 3 en 16).
 GuardianConfig.Placement = {
@@ -190,8 +554,9 @@ GuardianConfig.Placement = {
 --------------------------------------------------------------------------------
 
 -- De stats van een Guardian op een bepaald upgrade-niveau (0-4) met pad "A", "B" of nil.
--- Geeft { Damage, Range, AttackInterval, Targets, SplashRadius, SlowPercent, SlowDuration } terug,
--- of nil als de Guardian niet bestaat. SplashRadius en SlowPercent zijn 0 als hij dat niet heeft.
+-- Geeft een tabel met alle stats terug (Damage, Range, AttackInterval, Targets, SplashRadius,
+-- SlowPercent, SlowDuration, en de speciale stats van de nieuwe Guardians), of nil als de
+-- Guardian niet bestaat. Een stat die een Guardian niet heeft is 0.
 function GuardianConfig.GetStats(guardianId: string, level: number, path: string?)
 	local base = GuardianConfig.Guardians[guardianId]
 	if not base then
@@ -205,6 +570,27 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 		SplashRadius = base.SplashRadius or 0,
 		SlowPercent = base.SlowPercent or 0,
 		SlowDuration = base.SlowDuration or 0,
+		Kind = base.Kind or "Projectile",
+		ChainCount = base.ChainCount or 0,
+		ChainFalloff = base.ChainFalloff or 0,
+		ChainRange = base.ChainRange or 0,
+		StunEvery = base.StunEvery or 0,
+		StunDuration = base.StunDuration or 0,
+		BonusVsSlowed = base.BonusVsSlowed or 0,
+		FractureStep = base.FractureStep or 0,
+		FractureMax = base.FractureMax or 0,
+		FractureDuration = base.FractureDuration or 0,
+		LavaDps = base.LavaDps or 0,
+		LavaDuration = base.LavaDuration or 0,
+		MinRange = base.MinRange or 0,
+		ExecuteBelow = base.ExecuteBelow or 0,
+		AuraSlow = base.AuraSlow or 0,
+		BuffDamage = base.BuffDamage or 0,
+		BuffRange = base.BuffRange or 0,
+		Income = if base.IncomeByLevel then (base.IncomeByLevel[math.clamp(level, 0, GuardianConfig.MaxUpgrade)] or 0) else 0,
+		PulseDamage = base.PulseDamage or 0,
+		PulseInterval = base.PulseInterval or 0,
+		PulseMinEnemies = base.PulseMinEnemies or 0,
 	}
 	for upgradeLevel = 1, math.min(level, GuardianConfig.MaxUpgrade) do
 		local changes = { GuardianConfig.Upgrades[upgradeLevel] }
@@ -219,12 +605,29 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 			stats.SplashRadius += change.RadiusAdd or 0
 			stats.SlowPercent += change.SlowAdd or 0
 			stats.SlowDuration += change.SlowDurationAdd or 0
+			-- Lava en de lichtgolf groeien mee met de schade.
+			stats.LavaDps *= change.DamageMult or 1
+			stats.PulseDamage *= (change.DamageMult or 1) * (change.PulseDamageMult or 1)
+			stats.Damage *= change.SingleDamageMult or 1
+			stats.ChainCount = change.ChainCount or stats.ChainCount
+			stats.StunEvery = change.StunEvery or stats.StunEvery
+			stats.StunDuration += change.StunDurationAdd or 0
+			stats.FractureMax += change.FractureMaxAdd or 0
+			stats.FractureStep += change.FractureStepAdd or 0
+			stats.LavaDuration += change.LavaDurationAdd or 0
+			stats.ExecuteBelow += change.ExecuteAdd or 0
+			stats.BuffDamage += change.BuffDamageAdd or 0
+			stats.Income *= change.IncomeMult or 1
+			stats.PulseMinEnemies = change.PulseMinEnemies or stats.PulseMinEnemies
 		end
 	end
 	stats.Damage = math.floor(stats.Damage * 10 + 0.5) / 10
 	stats.Range = math.floor(stats.Range * 10 + 0.5) / 10
 	stats.AttackInterval = math.floor(stats.AttackInterval * 100 + 0.5) / 100
 	stats.SlowPercent = math.clamp(stats.SlowPercent, 0, 90)
+	stats.LavaDps = math.floor(stats.LavaDps * 10 + 0.5) / 10
+	stats.PulseDamage = math.floor(stats.PulseDamage * 10 + 0.5) / 10
+	stats.Income = math.floor(stats.Income + 0.5)
 	return stats
 end
 

@@ -30,12 +30,14 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local MapService = require(ServicesFolder:WaitForChild("MapService"))
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
 
 local LOG_PREFIX = "[MatchService]"
 local REQUEST_COOLDOWN = 0.5 -- seconden tussen twee verzoeken van dezelfde speler
@@ -239,6 +241,26 @@ local function updateQueues(deltaTime: number)
 	end
 end
 
+-- Coins voor iedereen in de arena: per gehaalde wave, plus een bonus bij Victory.
+local function awardCoins(result: string, lastWave: number?)
+	local wavesCleared = lastWave or 0
+	if result ~= "Victory" then
+		wavesCleared = math.max(0, wavesCleared - 1)
+	end
+	local coins = wavesCleared * ProfileConfig.CoinRewards.PerWave
+	if result == "Victory" then
+		coins += ProfileConfig.CoinRewards.VictoryBase
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if testMode or player:GetAttribute("Location") == ARENA then
+			if coins > 0 then
+				DataService.AddCoins(player, coins, result)
+			end
+			player:SetAttribute("LastReward", coins)
+		end
+	end
+end
+
 local function onMatchEnded(result: string)
 	returnToken += 1
 	local myToken = returnToken
@@ -302,6 +324,9 @@ function MatchService.Init(isTestMode: boolean?)
 	end
 	initialized = true
 	testMode = isTestMode == true
+
+	-- Coins na ieder potje, ook in testmodus.
+	WaveService.MatchEnded:Connect(awardCoins)
 
 	if not testMode then
 		MapService.BuildLobby()

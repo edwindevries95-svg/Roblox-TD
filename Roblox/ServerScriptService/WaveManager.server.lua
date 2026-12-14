@@ -5,10 +5,12 @@
 	Opstartscript: zet alle services klaar.
 
 	Volgorde:
-	1. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
-	2. GuardianService (plaatsen; maakt ReplicatedStorage > Remotes)
-	3. CombatService   (Guardians laten aanvallen)
-	4. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	1. DataService     (Coins, je Guardians en je team laden en opslaan)
+	2. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
+	3. GuardianService (plaatsen; alleen Guardians uit je team)
+	4. CombatService   (Guardians laten aanvallen)
+	5. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	6. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -25,14 +27,18 @@
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
+local ShopService = require(ServicesFolder:WaitForChild("ShopService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 
+DataService.Init()
 local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
+ShopService.Init()
 
 if WaveService.ShouldAutoStart() then
 	MatchService.Init(true)
@@ -43,5 +49,5 @@ if WaveService.ShouldAutoStart() then
 	end
 else
 	MatchService.Init(false)
-	print("[WaveManager] Klaar. Kies een wereld bij een portaal in de lobby.")
+	print("[WaveManager] Klaar. Stap op een tegel bij een portaal om een wereld te kiezen.")
 end

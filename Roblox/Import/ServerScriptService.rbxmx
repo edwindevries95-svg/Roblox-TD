@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000009"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
 	BaseService
 	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
 
@@ -96,22 +96,22 @@ return BaseService
 	CombatService
 	Plek in Studio: ServerScriptService > Services > CombatService (ModuleScript)
 
-	Taak: Guardians laten aanvallen (GDD hoofdstuk 16).
+	Taak: Guardians laten aanvallen (GDD hoofdstuk 4, 5 en 16).
 
-	- Eén Heartbeat-lus voor alle Guardians.
-	- Iedere Guardian wacht AttackInterval seconden tussen twee aanvallen.
-	- Doelen volgens de doelkeuze van de Guardian (Eerste, Laatste, Sterkste, Zwakste,
-	  Dichtstbij). Met upgradepad "Dubbel schot" schiet hij op meerdere vijanden tegelijk.
-	- Stats (schade, range, snelheid) komen uit de GuardianService, inclusief upgrades.
-	- Splash (Lavahamer): schade aan iedere vijand binnen SplashRadius rond het doel.
-	- Slow (Kristalmagiër): iedere geraakte vijand loopt een tijdje langzamer.
-	  Iedere vijand wordt per aanval maar één keer geraakt.
-	- De server doet de schade direct (Humanoid:TakeDamage). Er is geen echte pijl op de server.
-	- Daarna stuurt de server ReplicatedStorage > Remotes > GuardianFired naar alle clients.
-	  De client tekent een pijl (alleen voor het oog, zie VFXController).
-	- De Guardian draait naar zijn doel.
-
-	Een dode vijand levert Essence op via EnemyService.EnemyKilled (zie WaveService).
+	- Eén Heartbeat-lus voor alle Guardians. Iedere Guardian wacht AttackInterval seconden.
+	- Alle schade loopt via EnemyService.DealDamage (telt Hexa's Fracture mee, Vesper maakt af).
+	- Soorten Guardians (Kind in GuardianConfig):
+	  * Projectile (standaard): schiet op 1 of meer doelen volgens de doelkeuze. Met extra's:
+	    Splash (rond het doel), Slow, Chain (springt door, Sparkwright), Stun (iedere Ne klap,
+	    Brakka), Fracture (Hexa), extra schade tegen vertraagde vijanden (Lyra), lava die blijft
+	    liggen (Ignar), minimale range (Ignar), afmaken onder x% HP (Vesper).
+	  * Aura: constante schade aan iedereen in de cirkel, plus vertraging (Sylvaran).
+	  * Hybrid: één vijand = zware treffer, een groep = lichtgolf op iedereen (Kael).
+	  * Support: valt niet aan; Guardians in de cirkel doen meer schade en krijgen meer range
+	    (Seraphine). De sterkste Support telt, ze stapelen niet.
+	  * Farm: valt niet aan; geeft de eigenaar na iedere wave Essence (Mossback Tender).
+	- Na iedere aanval stuurt de server Remotes > GuardianFired(model, van, naar) naar alle
+	  clients. De client tekent het effect (zie VFXController). Alleen voor het oog.
 
 	Controle in de Output: bij de eerste aanval van een potje en na iedere wave schrijft
 	deze service een regel, bijvoorbeeld "[CombatService] Wave 1: 34 aanvallen door 2 Guardians".
@@ -125,9 +125,11 @@ local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
+local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
-local MAX_SPLASH_TARGETS = 100
+local MAX_AREA_TARGETS = 100
+local LAVA_TICK = 0.5 -- seconden tussen twee keer lavaschade
 local LOG_PREFIX = "[CombatService]"
 
 local CombatService = {}
@@ -136,6 +138,13 @@ local initialized = false
 local firedRemote: RemoteEvent
 local attacksThisWave = 0
 local firstAttackLogged = false
+
+-- Lavaplassen van Ignar: { Position, Radius, Dps, TimeLeft, TickTimer }
+local lavaPools = {}
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
 
 -- Draai de Guardian om zijn eigen as, zodat hij naar het doel kijkt.
 local function faceTarget(record, targetPosition: Vector3)
@@ -155,56 +164,226 @@ local function getMuzzlePosition(record): Vector3
 	return record.Position + Vector3.new(0, MUZZLE_FALLBACK_HEIGHT, 0)
 end
 
-local function step(deltaTime: number)
-	if not WaveService.IsMatchActive() then
-		return
+local function horizontalDistance(a: Vector3, b: Vector3): number
+	local dx, dz = a.X - b.X, a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- De sterkste Support (Seraphine) die deze Guardian in haar cirkel heeft.
+-- Geeft (schade-factor, range-factor) terug, bijvoorbeeld (1.15, 1.10).
+local function getSupportBuff(record, guardians): (number, number)
+	local bestDamage, bestRange = 0, 0
+	for _, other in ipairs(guardians) do
+		local stats = other.Stats
+		if other ~= record and stats.Kind == "Support" and horizontalDistance(other.Position, record.Position) <= stats.Range then
+			bestDamage = math.max(bestDamage, stats.BuffDamage)
+			bestRange = math.max(bestRange, stats.BuffRange)
+		end
+	end
+	return 1 + bestDamage, 1 + bestRange
+end
+
+local function fire(record, from: Vector3, to: Vector3)
+	firedRemote:FireAllClients(record.Model, from, to)
+end
+
+local function countAttack(record, targetName: string)
+	attacksThisWave += 1
+	if not firstAttackLogged then
+		firstAttackLogged = true
+		print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targetName))
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Aanvallen
+--------------------------------------------------------------------------------
+
+-- Een gewone aanval op één of meer doelen, met alle extra's.
+local function attackProjectile(record, stats, damageFactor: number, range: number): boolean
+	local targets = EnemyService.FindTargets(record.Position, range, record.TargetMode, stats.Targets, stats.MinRange)
+	if #targets == 0 then
+		return false
 	end
 
-	for _, record in ipairs(GuardianService.GetGuardians()) do
-		record.Cooldown -= deltaTime
-		if record.Cooldown <= 0 then
-			local stats = record.Stats
-			local targets = EnemyService.FindTargets(record.Position, stats.Range, record.TargetMode, stats.Targets)
-			if #targets > 0 then
-				record.Cooldown = stats.AttackInterval
-				attacksThisWave += 1
-				if not firstAttackLogged then
-					firstAttackLogged = true
-					print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targets[1].Model.Name))
-				end
-				faceTarget(record, targets[1].Root.Position)
-				local muzzlePosition = getMuzzlePosition(record)
-				local alreadyHit = {}
+	record.AttackCount = (record.AttackCount or 0) + 1
+	countAttack(record, targets[1].Model.Name)
+	faceTarget(record, targets[1].Root.Position)
+	local muzzlePosition = getMuzzlePosition(record)
+	local stunNow = stats.StunEvery > 0 and record.AttackCount % stats.StunEvery == 0
+	local alreadyHit = {}
 
-				local function hit(enemy)
-					if alreadyHit[enemy.Humanoid] then
-						return
-					end
-					alreadyHit[enemy.Humanoid] = true
-					if stats.SlowPercent > 0 then
-						EnemyService.ApplySlow(enemy.Model, stats.SlowPercent, stats.SlowDuration)
-					end
-					enemy.Humanoid:TakeDamage(stats.Damage)
-				end
+	local function hit(enemy, amount: number)
+		if alreadyHit[enemy.Model] then
+			return
+		end
+		alreadyHit[enemy.Model] = true
+		local damage = amount
+		if stats.BonusVsSlowed > 0 and EnemyService.IsSlowed(enemy.Model) then
+			damage *= 1 + stats.BonusVsSlowed
+		end
+		if stats.FractureStep > 0 then
+			EnemyService.ApplyFracture(enemy.Model, stats.FractureStep, stats.FractureMax, stats.FractureDuration)
+		end
+		if stats.SlowPercent > 0 then
+			EnemyService.ApplySlow(enemy.Model, stats.SlowPercent, stats.SlowDuration)
+		end
+		if stunNow then
+			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
+		end
+		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow)
+	end
 
-				for _, target in ipairs(targets) do
-					local targetPosition = target.Root.Position
-					if stats.SplashRadius > 0 then
-						for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_SPLASH_TARGETS)) do
-							hit(nearby)
-						end
-					else
-						hit(target)
+	local damage = stats.Damage * damageFactor
+	for _, target in ipairs(targets) do
+		local targetPosition = target.Root.Position
+		if stats.SplashRadius > 0 then
+			for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_AREA_TARGETS)) do
+				hit(nearby, damage)
+			end
+		else
+			hit(target, damage)
+		end
+		fire(record, muzzlePosition, targetPosition)
+
+		-- Lava blijft liggen op de plek van de inslag.
+		if stats.LavaDps > 0 and stats.LavaDuration > 0 then
+			table.insert(lavaPools, {
+				Position = targetPosition,
+				Radius = math.max(stats.SplashRadius, 3),
+				Dps = stats.LavaDps * damageFactor,
+				TimeLeft = stats.LavaDuration,
+				TickTimer = LAVA_TICK,
+			})
+		end
+
+		-- Kettingbliksem: spring naar de dichtstbijzijnde vijand die nog niet geraakt is.
+		if stats.ChainCount > 1 then
+			local from = targetPosition
+			local chainDamage = damage
+			for _ = 2, stats.ChainCount do
+				local nextTarget = nil
+				for _, candidate in ipairs(EnemyService.FindTargets(from, stats.ChainRange, "Closest", 10)) do
+					if not alreadyHit[candidate.Model] then
+						nextTarget = candidate
+						break
 					end
-					firedRemote:FireAllClients(record.Model, muzzlePosition, targetPosition)
 				end
-			else
-				-- Niemand in range: klaar om meteen te schieten zodra er iemand komt.
-				record.Cooldown = 0
+				if not nextTarget then
+					break
+				end
+				chainDamage *= 1 - stats.ChainFalloff
+				hit(nextTarget, chainDamage)
+				local nextPosition = nextTarget.Root.Position
+				fire(record, from, nextPosition)
+				from = nextPosition
 			end
 		end
 	end
+	return true
 end
+
+-- Schade aan iedereen in de cirkel (Sylvaran, en de lichtgolf van Kael).
+local function attackArea(record, amount: number, range: number, slowPercent: number, slowDuration: number): boolean
+	local targets = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
+	if #targets == 0 then
+		return false
+	end
+	countAttack(record, targets[1].Model.Name)
+	for _, target in ipairs(targets) do
+		if slowPercent > 0 then
+			EnemyService.ApplySlow(target.Model, slowPercent, slowDuration)
+		end
+		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow)
+	end
+	-- "van" en "naar" zijn allebei het midden: de client tekent een golf rond de Guardian.
+	fire(record, record.Position, record.Position)
+	return true
+end
+
+local function stepGuardian(record, deltaTime: number, guardians)
+	local stats = record.Stats
+	local kind = stats.Kind
+	if kind == "Support" or kind == "Farm" then
+		return
+	end
+
+	record.Cooldown -= deltaTime
+	if record.Cooldown > 0 then
+		return
+	end
+
+	local damageFactor, rangeFactor = getSupportBuff(record, guardians)
+	local range = stats.Range * rangeFactor
+	local attacked = false
+	local interval = stats.AttackInterval
+
+	if kind == "Aura" then
+		attacked = attackArea(record, stats.Damage * damageFactor, range, stats.AuraSlow, stats.AttackInterval + 0.3)
+	elseif kind == "Hybrid" then
+		local nearby = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
+		if stats.PulseMinEnemies > 0 and #nearby >= stats.PulseMinEnemies then
+			attacked = attackArea(record, stats.PulseDamage * damageFactor, range, 0, 0)
+			interval = stats.PulseInterval
+		elseif #nearby > 0 then
+			attacked = attackProjectile(record, stats, damageFactor, range)
+		end
+	else
+		attacked = attackProjectile(record, stats, damageFactor, range)
+	end
+
+	-- Niemand in range: klaar om meteen aan te vallen zodra er iemand komt.
+	record.Cooldown = if attacked then interval else 0
+end
+
+local function stepLava(deltaTime: number)
+	local index = 1
+	while index <= #lavaPools do
+		local pool = lavaPools[index]
+		pool.TimeLeft -= deltaTime
+		pool.TickTimer -= deltaTime
+		if pool.TickTimer <= 0 then
+			pool.TickTimer += LAVA_TICK
+			for _, target in ipairs(EnemyService.FindTargets(pool.Position, pool.Radius, "First", MAX_AREA_TARGETS)) do
+				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK)
+			end
+		end
+		if pool.TimeLeft <= 0 then
+			table.remove(lavaPools, index)
+		else
+			index += 1
+		end
+	end
+end
+
+local function step(deltaTime: number)
+	if not WaveService.IsMatchActive() then
+		if #lavaPools > 0 then
+			table.clear(lavaPools)
+		end
+		return
+	end
+	local guardians = GuardianService.GetGuardians()
+	for _, record in ipairs(guardians) do
+		stepGuardian(record, deltaTime, guardians)
+	end
+	stepLava(deltaTime)
+end
+
+-- Farm-Guardians (Mossback Tender) betalen hun eigenaar na iedere wave.
+local function payFarms()
+	for _, record in ipairs(GuardianService.GetGuardians()) do
+		local stats = record.Stats
+		if stats.Kind == "Farm" and stats.Income > 0 and record.Owner and record.Owner.Parent then
+			EssenceService.Add(record.Owner, stats.Income, "oogst " .. record.GuardianId)
+			fire(record, record.Position, record.Position)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
 
 -- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
 function CombatService.Init()
@@ -228,8 +407,10 @@ function CombatService.Init()
 	WaveService.MatchStarted:Connect(function()
 		attacksThisWave = 0
 		firstAttackLogged = false
+		table.clear(lavaPools)
 	end)
 	WaveService.WaveCompleted:Connect(function(waveNumber)
+		payFarms()
 		print(string.format("%s Wave %d: %d aanvallen door %d Guardians", LOG_PREFIX, waveNumber, attacksThisWave, #GuardianService.GetGuardians()))
 		attacksThisWave = 0
 	end)
@@ -237,7 +418,472 @@ function CombatService.Init()
 end
 
 return CombatService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--[[
+	DataService
+	Plek in Studio: ServerScriptService > Services > DataService (ModuleScript)
+
+	Taak: bewaren wat een speler houdt tussen potjes (GDD hoofdstuk 12 en 16):
+	- Coins
+	- welke Guardians je hebt (Owned)
+	- je team voor het volgende potje (Loadout, maximaal ProfileConfig.LoadoutSize)
+	- hoeveel gratis kisten je vandaag al opende
+	- welke Robux-aankopen al verwerkt zijn (zodat niemand iets twee keer krijgt)
+
+	Opslag: DataStore ProfileConfig.DataStoreName, sleutel "Player_<UserId>".
+	Laden bij binnenkomen, opslaan bij weggaan, bij het afsluiten van de server, iedere
+	ProfileConfig.AutosaveInterval seconden en direct na een aankoop.
+
+	Werkt opslaan niet (bijvoorbeeld in Studio zonder "Enable Studio Access to API Services"),
+	dan speel je gewoon verder met een tijdelijk profiel. In de Output staat dan een waarschuwing.
+	Kon een bestaand profiel niet geladen worden, dan wordt het tijdelijke profiel NOOIT
+	opgeslagen, zodat je echte gegevens niet overschreven worden.
+
+	Remotes:
+	- ProfileRequest (RemoteFunction): de client vraagt "Get" (alles ophalen) of
+	  "SetLoadout" (nieuw team, alleen in de lobby).
+	- ProfileChanged (RemoteEvent, server -> client): stuurt het nieuwe overzicht na iedere wijziging.
+	Het speler-attribuut Coins staat altijd gelijk aan je Coins (voor de HUD).
+
+	Nog niet gebouwd (GDD): sessie-locking (ProfileStore). Dat is pas nodig voor trading.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
+
+local LOG_PREFIX = "[DataService]"
+local LOAD_RETRIES = 3
+local REQUEST_COOLDOWN = 0.3
+local MAX_ID_LENGTH = 50
+local MAX_PURCHASES_KEPT = 100
+
+local DataService = {}
+
+-- Vuurt als het profiel van een speler geladen is. Argument: player
+DataService.ProfileLoaded = Signal.new()
+
+local initialized = false
+local dataStore: DataStore? = nil
+local profiles: { [Player]: any } = {}
+local lastRequest: { [Player]: number } = {}
+local changedRemote: RemoteEvent
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
+
+local function today(): string
+	return os.date("!%Y-%m-%d") :: string
+end
+
+-- Aantal seconden (Unix-tijd) van de volgende UTC-middernacht: dan komen de gratis kisten terug.
+local function nextDayStart(): number
+	local now = os.time()
+	return now - now % 86400 + 86400
+end
+
+local function newProfile()
+	local owned = {}
+	for _, id in ipairs(ProfileConfig.StarterGuardians) do
+		owned[id] = true
+	end
+	return {
+		Version = ProfileConfig.Version,
+		Coins = ProfileConfig.StartCoins,
+		Owned = owned,
+		Loadout = table.clone(ProfileConfig.StarterGuardians),
+		FreeBoxes = { Day = today(), Used = {} },
+		Purchases = {},
+		Stats = { BoxesOpened = 0, MatchesPlayed = 0 },
+	}
+end
+
+-- Vult ontbrekende velden aan (bijvoorbeeld na een nieuwe versie) en haalt onzin weg.
+local function reconcile(data)
+	local fresh = newProfile()
+	if type(data) ~= "table" then
+		return fresh
+	end
+	for key, value in pairs(fresh) do
+		if type(data[key]) ~= type(value) then
+			data[key] = value
+		end
+	end
+	if data.Coins ~= data.Coins or data.Coins < 0 then
+		data.Coins = 0
+	end
+	data.Coins = math.floor(data.Coins)
+	-- Starters heb je altijd.
+	for _, id in ipairs(ProfileConfig.StarterGuardians) do
+		data.Owned[id] = true
+	end
+	-- Guardians die niet (meer) bestaan uit het team halen.
+	local cleanLoadout = {}
+	local seen = {}
+	for _, id in ipairs(data.Loadout) do
+		if type(id) == "string" and GuardianConfig.Guardians[id] and data.Owned[id] and not seen[id] and #cleanLoadout < ProfileConfig.LoadoutSize then
+			seen[id] = true
+			table.insert(cleanLoadout, id)
+		end
+	end
+	if #cleanLoadout == 0 then
+		cleanLoadout = table.clone(ProfileConfig.StarterGuardians)
+	end
+	data.Loadout = cleanLoadout
+	data.Version = ProfileConfig.Version
+	return data
+end
+
+local function resetFreeBoxesIfNewDay(data)
+	if data.FreeBoxes.Day ~= today() then
+		data.FreeBoxes = { Day = today(), Used = {} }
+	end
+end
+
+local function publishCoins(player: Player, data)
+	player:SetAttribute("Coins", data.Coins)
+end
+
+local function makeSnapshot(player: Player, data)
+	resetFreeBoxesIfNewDay(data)
+	local owned = {}
+	for id in pairs(data.Owned) do
+		if GuardianConfig.Guardians[id] then
+			table.insert(owned, id)
+		end
+	end
+	return {
+		Coins = data.Coins,
+		Owned = owned,
+		Loadout = table.clone(data.Loadout),
+		LoadoutSize = ProfileConfig.LoadoutSize,
+		FreeUsed = table.clone(data.FreeBoxes.Used),
+		NextFreeReset = nextDayStart(),
+		Saving = dataStore ~= nil and not data._NoSave,
+	}
+end
+
+local function serialize(data)
+	local copy = {}
+	for key, value in pairs(data) do
+		if string.sub(key, 1, 1) ~= "_" then
+			copy[key] = value
+		end
+	end
+	return copy
+end
+
+local function load(player: Player)
+	local data = nil
+	local noSave = false
+	if dataStore then
+		local key = "Player_" .. player.UserId
+		local loaded = false
+		for attempt = 1, LOAD_RETRIES do
+			local ok, result = pcall(function()
+				return (dataStore :: DataStore):GetAsync(key)
+			end)
+			if ok then
+				data = result
+				loaded = true
+				break
+			end
+			warn(LOG_PREFIX, string.format("Laden mislukt voor %s (poging %d): %s", player.Name, attempt, tostring(result)))
+			task.wait(attempt)
+		end
+		if not loaded then
+			noSave = true
+			warn(LOG_PREFIX, player.Name, "speelt met een tijdelijk profiel. Er wordt niets opgeslagen om je echte gegevens te beschermen.")
+		end
+	end
+	if player.Parent == nil then
+		return
+	end
+	local profile = reconcile(data)
+	profile._NoSave = noSave
+	profiles[player] = profile
+	publishCoins(player, profile)
+	DataService.ProfileLoaded:Fire(player)
+	DataService.PushSnapshot(player)
+	print(string.format("%s Profiel van %s geladen: %d Coins, %d Guardians", LOG_PREFIX, player.Name, profile.Coins, #makeSnapshot(player, profile).Owned))
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Slaat het profiel op. Geeft true als het gelukt is (of als opslaan uit staat in Studio).
+-- Geeft false als opslaan echt mislukte; gebruik dat bij aankopen.
+function DataService.Save(player: Player): boolean
+	local profile = profiles[player]
+	if not profile then
+		return false
+	end
+	if not dataStore then
+		return true
+	end
+	if profile._NoSave then
+		return false
+	end
+	local snapshot = serialize(profile)
+	local ok, err = pcall(function()
+		(dataStore :: DataStore):UpdateAsync("Player_" .. player.UserId, function()
+			return snapshot
+		end)
+	end)
+	if not ok then
+		warn(LOG_PREFIX, "Opslaan mislukt voor", player.Name, err)
+	end
+	return ok
+end
+
+function DataService.GetProfile(player: Player)
+	return profiles[player]
+end
+
+-- Stuurt het actuele overzicht naar de client.
+function DataService.PushSnapshot(player: Player)
+	local profile = profiles[player]
+	if profile and changedRemote then
+		changedRemote:FireClient(player, makeSnapshot(player, profile))
+	end
+end
+
+function DataService.GetCoins(player: Player): number
+	local profile = profiles[player]
+	return if profile then profile.Coins else 0
+end
+
+function DataService.AddCoins(player: Player, amount: number, reason: string?)
+	local profile = profiles[player]
+	if not profile or type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
+		return
+	end
+	profile.Coins += math.floor(amount)
+	publishCoins(player, profile)
+	DataService.PushSnapshot(player)
+	print(string.format("%s %s: +%d Coins (%s), totaal %d", LOG_PREFIX, player.Name, math.floor(amount), reason or "?", profile.Coins))
+end
+
+-- Betaalt Coins als de speler genoeg heeft. Geeft true als het gelukt is.
+function DataService.TrySpendCoins(player: Player, amount: number, reason: string?): boolean
+	local profile = profiles[player]
+	if not profile or type(amount) ~= "number" or amount ~= amount or amount < 0 or profile.Coins < amount then
+		return false
+	end
+	profile.Coins -= amount
+	publishCoins(player, profile)
+	DataService.PushSnapshot(player)
+	print(string.format("%s %s: -%d Coins (%s), totaal %d", LOG_PREFIX, player.Name, amount, reason or "?", profile.Coins))
+	return true
+end
+
+function DataService.Owns(player: Player, guardianId: string): boolean
+	local profile = profiles[player]
+	return profile ~= nil and profile.Owned[guardianId] == true
+end
+
+-- Geeft een Guardian. Geeft true als hij nieuw is, false als de speler hem al had.
+function DataService.GrantGuardian(player: Player, guardianId: string): boolean
+	local profile = profiles[player]
+	if not profile or not GuardianConfig.Guardians[guardianId] then
+		return false
+	end
+	if profile.Owned[guardianId] then
+		return false
+	end
+	profile.Owned[guardianId] = true
+	-- Nog plek in het team? Zet hem er meteen in.
+	if #profile.Loadout < ProfileConfig.LoadoutSize then
+		table.insert(profile.Loadout, guardianId)
+	end
+	DataService.PushSnapshot(player)
+	return true
+end
+
+-- Zit deze Guardian in het team van de speler? Zonder profiel (nog niet geladen) tellen de starters.
+function DataService.IsInLoadout(player: Player, guardianId: string): boolean
+	local profile = profiles[player]
+	local loadout = if profile then profile.Loadout else ProfileConfig.StarterGuardians
+	return table.find(loadout, guardianId) ~= nil
+end
+
+function DataService.GetLoadout(player: Player): { string }
+	local profile = profiles[player]
+	return table.clone(if profile then profile.Loadout else ProfileConfig.StarterGuardians)
+end
+
+-- Nieuw team. Geeft (gelukt, bericht).
+function DataService.SetLoadout(player: Player, list: any): (boolean, string)
+	local profile = profiles[player]
+	if not profile then
+		return false, "Je gegevens worden nog geladen."
+	end
+	if type(list) ~= "table" or #list < 1 or #list > ProfileConfig.LoadoutSize then
+		return false, string.format("Kies 1 tot %d Guardians.", ProfileConfig.LoadoutSize)
+	end
+	local clean = {}
+	for index = 1, #list do
+		local id = list[index]
+		if type(id) ~= "string" or #id > MAX_ID_LENGTH or not GuardianConfig.Guardians[id] then
+			return false, "Ongeldig verzoek."
+		end
+		if not profile.Owned[id] then
+			return false, "Die Guardian heb je nog niet."
+		end
+		if table.find(clean, id) then
+			return false, "Iedere Guardian maar één keer."
+		end
+		table.insert(clean, id)
+	end
+	profile.Loadout = clean
+	DataService.PushSnapshot(player)
+	return true, "Team opgeslagen."
+end
+
+-- Gratis kisten: hoeveel heeft de speler vandaag nog over?
+function DataService.GetFreeLeft(player: Player, boxId: string, perDay: number): number
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	resetFreeBoxesIfNewDay(profile)
+	return math.max(0, perDay - (profile.FreeBoxes.Used[boxId] or 0))
+end
+
+function DataService.UseFree(player: Player, boxId: string, perDay: number): boolean
+	if DataService.GetFreeLeft(player, boxId, perDay) <= 0 then
+		return false
+	end
+	local profile = profiles[player]
+	profile.FreeBoxes.Used[boxId] = (profile.FreeBoxes.Used[boxId] or 0) + 1
+	return true
+end
+
+-- Robux-aankopen: is dit PurchaseId al verwerkt?
+function DataService.HasPurchase(player: Player, purchaseId: string): boolean
+	local profile = profiles[player]
+	return profile ~= nil and table.find(profile.Purchases, purchaseId) ~= nil
+end
+
+function DataService.RecordPurchase(player: Player, purchaseId: string)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	table.insert(profile.Purchases, purchaseId)
+	while #profile.Purchases > MAX_PURCHASES_KEPT do
+		table.remove(profile.Purchases, 1)
+	end
+end
+
+function DataService.CountBoxOpened(player: Player)
+	local profile = profiles[player]
+	if profile then
+		profile.Stats.BoxesOpened = (profile.Stats.BoxesOpened or 0) + 1
+	end
+end
+
+-- Wacht tot het profiel geladen is (maximaal `timeout` seconden).
+function DataService.WaitForProfile(player: Player, timeout: number?)
+	local waited = 0
+	while not profiles[player] and player.Parent and waited < (timeout or 15) do
+		waited += task.wait(0.1)
+	end
+	return profiles[player]
+end
+
+-- True als opslaan werkt (DataStore bereikbaar).
+function DataService.IsSaving(): boolean
+	return dataStore ~= nil
+end
+
+-- Eén keer aanroepen bij het opstarten van de server, vóór GuardianService.Init.
+function DataService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(ProfileConfig.DataStoreName)
+	end)
+	if ok and result then
+		dataStore = result
+	else
+		warn(LOG_PREFIX, "Opslaan staat uit (geen DataStore):", tostring(result), "- In Studio: Game Settings > Security > Enable Studio Access to API Services, en publiceer de game eerst.")
+	end
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "Remotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	changedRemote = Instance.new("RemoteEvent")
+	changedRemote.Name = "ProfileChanged"
+	changedRemote.Parent = remotes
+	local requestRemote = Instance.new("RemoteFunction")
+	requestRemote.Name = "ProfileRequest"
+	requestRemote.Parent = remotes
+
+	requestRemote.OnServerInvoke = function(player: Player, action, payload)
+		local now = os.clock()
+		if lastRequest[player] and now - lastRequest[player] < REQUEST_COOLDOWN then
+			return false, "Even wachten."
+		end
+		lastRequest[player] = now
+		local profile = DataService.WaitForProfile(player, 10)
+		if not profile then
+			return false, "Je gegevens worden nog geladen."
+		end
+		if action == "Get" then
+			return true, makeSnapshot(player, profile)
+		elseif action == "SetLoadout" then
+			if player:GetAttribute("Location") == "Arena" then
+				return false, "Je team kies je in de lobby."
+			end
+			local success, message = DataService.SetLoadout(player, payload)
+			return success, message
+		end
+		return false, "Ongeldig verzoek."
+	end
+
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(load, player)
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(load, player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		DataService.Save(player)
+		profiles[player] = nil
+		lastRequest[player] = nil
+	end)
+
+	game:BindToClose(function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			DataService.Save(player)
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(ProfileConfig.AutosaveInterval)
+			for _, player in ipairs(Players:GetPlayers()) do
+				task.spawn(DataService.Save, player)
+			end
+		end
+	end)
+end
+
+return DataService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--[[
 	EnemyService
 	Plek in Studio: ServerScriptService > Services > EnemyService (ModuleScript)
 
@@ -263,6 +909,10 @@ return CombatService
 	- ApplySlow() vertraagt een vijand een tijdje. Slows stapelen niet: de sterkste telt.
 	  Het attribuut SlowPercent op het model laat zien hoeveel (0 = niet vertraagd).
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
+	- ApplyStun() laat een vijand even stilstaan (Brakka). Attribuut Stunned op het model.
+	- ApplyFracture() maakt een vijand kwetsbaarder (Hexa): iedere stapel = meer schade van alles.
+	  Attribuut Fracture op het model (aantal stapels).
+	- DealDamage() is de manier om schade te doen: telt Fracture mee en kan afmaken (Vesper).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -480,6 +1130,21 @@ local function step(deltaTime: number)
 			removeActiveEnemyAt(index)
 		else
 			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			if enemy.FractureStacks > 0 then
+				enemy.FractureTimeLeft -= deltaTime
+				if enemy.FractureTimeLeft <= 0 then
+					enemy.FractureStacks = 0
+					enemy.Model:SetAttribute("Fracture", 0)
+				end
+			end
+			if enemy.StunTimeLeft > 0 then
+				enemy.StunTimeLeft -= deltaTime
+				if enemy.StunTimeLeft <= 0 then
+					enemy.Model:SetAttribute("Stunned", false)
+				else
+					speed = 0
+				end
+			end
 			if enemy.SlowPercent > 0 then
 				enemy.SlowTimeLeft -= deltaTime
 				if enemy.SlowTimeLeft <= 0 then
@@ -584,10 +1249,11 @@ local TARGET_SCORES = {
 -- "First" (verst langs het pad), "Last", "Strongest", "Weakest" of "Closest".
 -- Range wordt in de breedte gemeten (X en Z), vanaf position. count = maximaal aantal doelen.
 -- Geeft een lijst { { Model, Humanoid, Root }, ... } terug, de beste eerst. Leeg als niemand in range is.
-function EnemyService.FindTargets(position: Vector3, range: number, mode: string?, count: number?)
+function EnemyService.FindTargets(position: Vector3, range: number, mode: string?, count: number?, minRange: number?)
 	local scoreOf = TARGET_SCORES[mode or "First"] or TARGET_SCORES.First
 	local wanted = math.max(1, math.floor(count or 1))
 	local rangeSquared = range * range
+	local minSquared = (minRange or 0) * (minRange or 0)
 
 	local candidates = {}
 	for _, enemy in ipairs(activeEnemies) do
@@ -596,7 +1262,7 @@ function EnemyService.FindTargets(position: Vector3, range: number, mode: string
 			local dx = enemyPosition.X - position.X
 			local dz = enemyPosition.Z - position.Z
 			local distanceSquared = dx * dx + dz * dz
-			if distanceSquared <= rangeSquared then
+			if distanceSquared <= rangeSquared and distanceSquared >= minSquared then
 				table.insert(candidates, { Enemy = enemy, Score = scoreOf(enemy, distanceSquared) })
 			end
 		end
@@ -616,6 +1282,61 @@ end
 
 -- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.
 -- Slows stapelen niet. Een sterkere slow vervangt een zwakkere; een gelijke slow verlengt de tijd.
+local function isFinitePositive(value): boolean
+	return type(value) == "number" and value == value and value > 0 and value ~= math.huge
+end
+
+-- Laat een vijand `duration` seconden stilstaan. Een langere stun telt, kortere niet.
+function EnemyService.ApplyStun(model: Model, duration: number)
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(duration) then
+		return
+	end
+	if duration > enemy.StunTimeLeft then
+		enemy.StunTimeLeft = duration
+		model:SetAttribute("Stunned", true)
+	end
+end
+
+-- Hexa: een stapel erbij (tot maxStacks). Iedere stapel = `step` meer schade (0,04 = 4%).
+-- De stapels verdwijnen na `duration` seconden zonder nieuwe treffer.
+function EnemyService.ApplyFracture(model: Model, step: number, maxStacks: number, duration: number)
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(step) or not isFinitePositive(maxStacks) or not isFinitePositive(duration) then
+		return
+	end
+	enemy.FractureStacks = math.min(enemy.FractureStacks + 1, math.floor(maxStacks))
+	enemy.FractureStep = math.max(enemy.FractureStep, step)
+	enemy.FractureTimeLeft = duration
+	model:SetAttribute("Fracture", enemy.FractureStacks)
+end
+
+-- Doet schade aan een vijand. Telt Fracture mee. executeBelow (0-1): zakt de vijand daarna
+-- onder dit deel van zijn max HP, dan gaat hij direct dood. Geeft de gedane schade terug.
+function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?): number
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive or not isFinitePositive(amount) then
+		return 0
+	end
+	local humanoid = enemy.Humanoid
+	if humanoid.Health <= 0 then
+		return 0
+	end
+	local total = amount * (1 + enemy.FractureStacks * enemy.FractureStep)
+	local before = humanoid.Health
+	humanoid:TakeDamage(total)
+	if executeBelow and executeBelow > 0 and humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth * executeBelow then
+		humanoid:TakeDamage(humanoid.Health)
+	end
+	return before - humanoid.Health
+end
+
+-- Is deze vijand nu vertraagd? (voor Lyra: extra schade tegen vertraagde vijanden)
+function EnemyService.IsSlowed(model: Model): boolean
+	local enemy = enemyByModel[model]
+	return enemy ~= nil and enemy.SlowPercent > 0
+end
+
 function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
 	local enemy = enemyByModel[model]
 	if not enemy or not enemy.Alive then
@@ -723,6 +1444,10 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		Alive = true,
 		SlowPercent = 0,
 		SlowTimeLeft = 0,
+		StunTimeLeft = 0,
+		FractureStacks = 0,
+		FractureStep = 0,
+		FractureTimeLeft = 0,
 	}
 	enemyByModel[model] = enemy
 
@@ -758,7 +1483,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 end
 
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">EssenceService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">EssenceService</string><ProtectedString name="Source"><![CDATA[--[[
 	EssenceService
 	Plek in Studio: ServerScriptService > Services > EssenceService (ModuleScript)
 
@@ -969,7 +1694,7 @@ function EssenceService.AwardWaveBonus(waveNumber: number)
 end
 
 return EssenceService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
 	GuardianService
 	Plek in Studio: ServerScriptService > Services > GuardianService (ModuleScript)
 
@@ -980,11 +1705,11 @@ return EssenceService
 	   "ik wil Guardian X op deze plek".
 	2. De server controleert alles zelf:
 	   - is het verzoek geldig (juiste types, geen NaN, niet te vaak)?
-	   - is er een potje bezig?
-	   - bestaat de Guardian en zijn model?
+	   - is er een potje bezig, en is de speler in de arena?
+	   - bestaat de Guardian en zijn model, en zit hij in het team van de speler (DataService)?
 	   - is de plek grond (en ligt hij op een PlacementZone, als die map bestaat)?
 	   - ligt de plek niet op het pad en niet te dicht bij een andere Guardian?
-	   - is de limiet niet bereikt?
+	   - is de limiet niet bereikt? (per speler, en per Guardian volgens zijn rarity)
 	   - heeft de speler genoeg Essence?
 	3. Pas als alles klopt, betaalt de speler en zet de server de Guardian neer.
 	   De client krijgt terug: gelukt (true/false) en een bericht.
@@ -1013,6 +1738,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 
@@ -1170,6 +1896,11 @@ end
 local function refreshRecord(record)
 	record.Stats = GuardianConfig.GetStats(record.GuardianId, record.Level, record.Path)
 	local model = record.Model
+	-- De cirkel van een aura-Guardian groeit mee met zijn range.
+	local ring = model:FindFirstChild("AuraRing")
+	if ring then
+		ring.Size = Vector3.new(0.15, record.Stats.Range * 2, record.Stats.Range * 2)
+	end
 	model:SetAttribute("Level", record.Level)
 	model:SetAttribute("Path", record.Path or "")
 	model:SetAttribute("TargetMode", record.TargetMode)
@@ -1216,6 +1947,9 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	if not stats then
 		return false, "Deze Guardian bestaat niet."
 	end
+	if not DataService.IsInLoadout(player, guardianId) then
+		return false, "Deze Guardian zit niet in je team."
+	end
 	local template = templatesFolder:FindFirstChild(stats.ModelName)
 	if not template or not template:IsA("Model") then
 		warn(LOG_PREFIX, "Geen model gevonden in ReplicatedStorage > GuardianTemplates voor:", stats.ModelName)
@@ -1240,8 +1974,9 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	if countGuardians(player, nil) >= maxTotal then
 		return false, string.format("Je hebt al %d Guardians op het veld.", maxTotal)
 	end
-	if countGuardians(player, guardianId) >= stats.MaxOnField then
-		return false, string.format("Je hebt al %d %s op het veld.", stats.MaxOnField, stats.DisplayName)
+	local maxOnField = GuardianConfig.GetMaxOnField(guardianId)
+	if countGuardians(player, guardianId) >= maxOnField then
+		return false, string.format("Je hebt al %d %s op het veld.", maxOnField, stats.DisplayName)
 	end
 
 	-- 6. Betalen. Pas als alles klopt.
@@ -1256,6 +1991,24 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	model:SetAttribute("GuardianId", guardianId)
 	model:SetAttribute("OwnerUserId", player.UserId)
 
+	-- Aura-Guardians (Seraphine, Sylvaran, Kael) krijgen een zichtbare cirkel op de grond.
+	if stats.ShowAura then
+		local ring = Instance.new("Part")
+		ring.Name = "AuraRing"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.15, stats.Range * 2, stats.Range * 2)
+		ring.CFrame = CFrame.new(groundPosition + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Color = stats.EffectColor or Color3.fromRGB(255, 255, 255)
+		ring.Material = Enum.Material.Neon
+		ring.Transparency = 0.85
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.CanTouch = false
+		ring.CastShadow = false
+		ring.Parent = model
+	end
+
 	local muzzle = model:FindFirstChild("Muzzle", true)
 	local record = {
 		Uid = nextUid,
@@ -1265,7 +2018,7 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 		GuardianId = guardianId,
 		Level = 0,
 		Path = nil,
-		TargetMode = GuardianConfig.TargetModes[1],
+		TargetMode = stats.DefaultTargetMode or GuardianConfig.TargetModes[1],
 		Invested = stats.Cost,
 		PlacedWave = WaveService.GetCurrentWave(),
 		Stats = nil,
@@ -1479,7 +2232,7 @@ function GuardianService.ClearAll()
 end
 
 return GuardianService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
 	MapService
 	Plek in Studio: ServerScriptService > Services > MapService (ModuleScript)
 
@@ -1498,6 +2251,10 @@ return GuardianService
 	Heartshard in het midden en een portaal per wereld. Voor ieder portaal ligt een
 	tegel. Wie erop staat, regelt de MatchService (aftelling en dan naar de arena).
 	Een wereld op slot heeft een grijze tegel met "Binnenkort".
+	Aan de oostkant (+X) staat de Kistenhoek: een kist per ShopConfig-kist op een sokkel.
+	Aan de westkant (-X) staat de Teamzuil. Beide hebben een ProximityPrompt (toets E);
+	de client opent dan het scherm (ShopController / LoadoutController).
+	Attributen op de prompt: BoxId (kist) of Kiosk = "Team".
 	Ook het licht (Lighting: zon, waas, bloom) en de wolken worden hier ingesteld.
 
 	Waarom terrain in code: terrain kan niet in een model in ServerStorage bewaard worden.
@@ -1510,6 +2267,7 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
+local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local LOG_PREFIX = "[MapService]"
@@ -1942,6 +2700,103 @@ end
 -- Bouwt Prism Haven, de lobby. Eén keer aanroepen bij het opstarten.
 -- Voor iedere wereld staat er een tegel voor het portaal. De MatchService kijkt wie
 -- erop staat en start na een aftelling het potje (zie GetQueuePads en SetPadText).
+-- Een naambordje dat boven een onderdeel zweeft.
+local function addLabel(part: BasePart, text: string, offsetY: number, width: number?, color: Color3?)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(width or 200, 44)
+	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.MaxDistance = 60
+	gui.Adornee = part
+	gui.Parent = part
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextColor3 = color or Color3.fromRGB(255, 255, 255)
+	label.TextStrokeTransparency = 0.3
+	label.Text = text
+	label.Parent = gui
+	return label
+end
+
+local function addPrompt(part: BasePart, actionText: string, objectText: string): ProximityPrompt
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = actionText
+	prompt.ObjectText = objectText
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = part
+	return prompt
+end
+
+-- Kistenhoek: een rond plein met een kist per soort (ShopConfig.BoxOrder).
+local function buildShopArea(folder: Instance, center: Vector3, floorY: number, stone: Color3, gold: Color3)
+	local areaCenter = center + Vector3.new(25, 0, 0)
+	local area = Instance.new("Model")
+	area.Name = "ShopArea"
+	area.Parent = folder
+	local plaza = makePart(area, "Plaza", Vector3.new(0.4, 16, 16), CFrame.new(areaCenter.X, floorY + 0.15, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
+	plaza.Shape = Enum.PartType.Cylinder
+	local rim = makePart(area, "PlazaRim", Vector3.new(0.3, 17, 17), CFrame.new(areaCenter.X, floorY + 0.05, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), gold, Enum.Material.Neon, false)
+	rim.Shape = Enum.PartType.Cylinder
+	makeStrip(folder, "Path", center + Vector3.new(12.5, 0, 0), areaCenter - Vector3.new(8, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
+
+	local sign = makePart(area, "Sign", Vector3.new(0.6, 0.6, 0.6), CFrame.new(areaCenter + Vector3.new(4, 9, 0)), gold, Enum.Material.Neon, false)
+	sign.Transparency = 1
+	sign.CanCollide = false
+	addLabel(sign, "Kistenhoek", 0, 260, gold)
+
+	local count = #ShopConfig.BoxOrder
+	for index, boxId in ipairs(ShopConfig.BoxOrder) do
+		local box = ShopConfig.Boxes[boxId]
+		local offsetZ = (index - (count + 1) / 2) * 7
+		local base = areaCenter + Vector3.new(1, 0, offsetZ)
+		local look = CFrame.lookAt(base, base - Vector3.new(1, 0, 0)) -- kijkt naar het midden van de lobby
+		local chest = Instance.new("Model")
+		chest.Name = "ShopChest_" .. boxId
+		chest.Parent = area
+		makePart(chest, "Pedestal", Vector3.new(4, 1.6, 4), look * CFrame.new(0, floorY - base.Y + 1.1, 0), stone, Enum.Material.Marble)
+		local body = makePart(chest, "Body", Vector3.new(3, 1.8, 2.2), look * CFrame.new(0, floorY - base.Y + 2.8, 0), Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
+		makePart(chest, "Lid", Vector3.new(3.2, 0.7, 2.4), look * CFrame.new(0, floorY - base.Y + 4.05, 0), box.Color, Enum.Material.Glass)
+		makePart(chest, "Band", Vector3.new(0.4, 2.6, 2.5), look * CFrame.new(0, floorY - base.Y + 3.1, 0), gold, Enum.Material.Metal)
+		local glow = makePart(chest, "Glow", Vector3.new(1.2, 1.2, 1.2), look * CFrame.new(0, floorY - base.Y + 5.4, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), box.Color, Enum.Material.Neon, false)
+		glow.CanCollide = false
+		local light = Instance.new("PointLight")
+		light.Color = box.Color
+		light.Range = 12
+		light.Brightness = 2
+		light.Parent = glow
+		local priceText = if box.CoinPrice then string.format("%d Coins", box.CoinPrice) else string.format("%d Robux", box.RobuxPrice or 0)
+		addLabel(glow, box.DisplayName .. "\n" .. priceText, 2.6, 200, box.Color)
+		local prompt = addPrompt(body, "Bekijken", box.DisplayName)
+		prompt:SetAttribute("BoxId", boxId)
+	end
+end
+
+-- Teamzuil: hier stel je je team samen (kan ook met de knop "Team" in beeld).
+local function buildTeamKiosk(folder: Instance, center: Vector3, floorY: number, stone: Color3, jade: Color3)
+	local kioskCenter = center + Vector3.new(-24, 0, 0)
+	local kiosk = Instance.new("Model")
+	kiosk.Name = "TeamKiosk"
+	kiosk.Parent = folder
+	local plaza = makePart(kiosk, "Plaza", Vector3.new(0.4, 11, 11), CFrame.new(kioskCenter.X, floorY + 0.15, kioskCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
+	plaza.Shape = Enum.PartType.Cylinder
+	makeStrip(folder, "Path", center - Vector3.new(12.5, 0, 0), kioskCenter + Vector3.new(5.5, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
+	local pillar = makePart(kiosk, "Pillar", Vector3.new(2.4, 4, 2.4), CFrame.new(kioskCenter.X, floorY + 2.2, kioskCenter.Z), stone, Enum.Material.Marble)
+	local crystal = makePart(kiosk, "Crystal", Vector3.new(1.6, 3.2, 1.6), CFrame.new(kioskCenter.X, floorY + 6, kioskCenter.Z) * CFrame.Angles(0, math.rad(45), 0), jade, Enum.Material.Neon, false)
+	crystal.CanCollide = false
+	local light = Instance.new("PointLight")
+	light.Color = jade
+	light.Range = 12
+	light.Brightness = 2
+	light.Parent = crystal
+	addLabel(crystal, "Teamzuil", 3, 220, jade)
+	local prompt = addPrompt(pillar, "Team kiezen", "Teamzuil")
+	prompt:SetAttribute("Kiosk", "Team")
+end
+
 function MapService.BuildLobby()
 	if lobbyFolder then
 		return
@@ -2106,16 +2961,20 @@ function MapService.BuildLobby()
 		table.insert(queuePads, { WorldId = worldId, Part = pad, Label = padLabel })
 	end
 
-	-- Lanternroot-bomen langs de rand, aan de kant zonder portalen.
+	-- Kistenhoek (oost) en Teamzuil (west).
+	buildShopArea(folder, center, floorY, stone, gold)
+	buildTeamKiosk(folder, center, floorY, stone, jade)
+
+	-- Lanternroot-bomen langs de rand, aan de kant zonder portalen (en niet bij de kisten).
 	for index = 1, 9 do
-		local angle = math.rad(15 + (index - 1) * 18.75 + random:NextNumber(-4, 4))
+		local angle = math.rad(40 + (index - 1) * 12.5 + random:NextNumber(-3, 3))
 		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(36, 41)
 		local toSpawn = position - spawnPosition
 		if Vector3.new(toSpawn.X, 0, toSpawn.Z).Magnitude > 9 then
 			buildTree(folder, position, random, gold, floorY)
 		end
 	end
-	-- Twee bomen tussen de portalen.
+	-- Twee bomen tussen de portalen en de pleintjes.
 	for _, degrees in ipairs({ -165, -15 }) do
 		local angle = math.rad(degrees)
 		buildTree(folder, center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 38, random, gold, floorY)
@@ -2125,7 +2984,7 @@ function MapService.BuildLobby()
 	local flowerColors = { Color3.fromRGB(255, 220, 120), Color3.fromRGB(255, 160, 200), Color3.fromRGB(190, 160, 255) }
 	for _ = 1, 26 do
 		-- Alleen aan de kant zonder portalen, en niet op het pad naar de spawn.
-		local angle = math.rad(random:NextNumber(10, 170))
+		local angle = math.rad(random:NextNumber(32, 148))
 		if math.abs(angle - math.rad(90)) < math.rad(12) then
 			angle += math.rad(25)
 		end
@@ -2197,7 +3056,7 @@ function MapService.GetCurrentMapId(): string?
 end
 
 return MapService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
 	MatchService
 	Plek in Studio: ServerScriptService > Services > MatchService (ModuleScript)
 
@@ -2229,12 +3088,14 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local MapService = require(ServicesFolder:WaitForChild("MapService"))
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
 
 local LOG_PREFIX = "[MatchService]"
 local REQUEST_COOLDOWN = 0.5 -- seconden tussen twee verzoeken van dezelfde speler
@@ -2438,6 +3299,26 @@ local function updateQueues(deltaTime: number)
 	end
 end
 
+-- Coins voor iedereen in de arena: per gehaalde wave, plus een bonus bij Victory.
+local function awardCoins(result: string, lastWave: number?)
+	local wavesCleared = lastWave or 0
+	if result ~= "Victory" then
+		wavesCleared = math.max(0, wavesCleared - 1)
+	end
+	local coins = wavesCleared * ProfileConfig.CoinRewards.PerWave
+	if result == "Victory" then
+		coins += ProfileConfig.CoinRewards.VictoryBase
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if testMode or player:GetAttribute("Location") == ARENA then
+			if coins > 0 then
+				DataService.AddCoins(player, coins, result)
+			end
+			player:SetAttribute("LastReward", coins)
+		end
+	end
+end
+
 local function onMatchEnded(result: string)
 	returnToken += 1
 	local myToken = returnToken
@@ -2502,6 +3383,9 @@ function MatchService.Init(isTestMode: boolean?)
 	initialized = true
 	testMode = isTestMode == true
 
+	-- Coins na ieder potje, ook in testmodus.
+	WaveService.MatchEnded:Connect(awardCoins)
+
 	if not testMode then
 		MapService.BuildLobby()
 		WaveService.MatchEnded:Connect(onMatchEnded)
@@ -2553,7 +3437,286 @@ function MatchService.StartTestMatch(): boolean
 end
 
 return MatchService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
+	ShopService
+	Plek in Studio: ServerScriptService > Services > ShopService (ModuleScript)
+
+	Taak: kisten openen in de lobby (GDD hoofdstuk 6 en 12).
+	- Kristalkist: met Coins, of gratis (ShopConfig: FreePerDay per UTC-dag).
+	- Prismakist: met Robux (Developer Product), betere kansen op zeldzame Guardians.
+
+	Alles gebeurt op de server: de client vraagt alleen "open deze kist". De server
+	controleert prijs, gratis kisten, Roblox-regels en trekt de Guardian.
+
+	Trekken: eerst een rarity volgens ShopConfig.Odds (dezelfde getallen als in beeld),
+	daarna een willekeurige Guardian van die rarity. Heb je hem al, dan krijg je
+	ShopConfig.DuplicateCoins in plaats daarvan.
+
+	Robux (Roblox-regels):
+	- PolicyService: in landen waar betaalde willekeurige items niet mogen, staat
+	  PaidBoxesAllowed op false en weigert de server de Prismakist.
+	- ProcessReceipt bewaart het PurchaseId. Komt dezelfde aankoop nog een keer binnen,
+	  dan krijg je niets dubbel. PurchaseGranted pas nadat het opslaan gelukt is.
+
+	Remotes:
+	- ShopRequest (RemoteFunction): "OpenCoins" / "OpenFree" met een kist-id.
+	  Antwoord: (gelukt, resultaat of foutmelding).
+	- BoxOpened (RemoteEvent, server -> client): het resultaat, ook voor Robux-kisten.
+]]
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+
+local DataService = require(ServerScriptService:WaitForChild("Services"):WaitForChild("DataService"))
+
+local LOG_PREFIX = "[ShopService]"
+
+local ShopService = {}
+
+local initialized = false
+local random = Random.new()
+local lastRequest: { [Player]: number } = {}
+local openedRemote: RemoteEvent
+
+--------------------------------------------------------------------------------
+-- Trekken
+--------------------------------------------------------------------------------
+
+local function guardiansOfRarity(rarity: string): { string }
+	local list = {}
+	for _, id in ipairs(GuardianConfig.ButtonOrder) do
+		local config = GuardianConfig.Guardians[id]
+		if config and config.Rarity == rarity then
+			table.insert(list, id)
+		end
+	end
+	return list
+end
+
+-- Kiest een rarity volgens de kansen van de kist. `roll` (0..100) kan meegegeven worden voor tests.
+function ShopService.RollRarity(boxId: string, roll: number?): string?
+	local box = ShopConfig.Boxes[boxId]
+	if not box then
+		return nil
+	end
+	local total = 0
+	for _, rarity in ipairs(GuardianConfig.RarityOrder) do
+		total += box.Odds[rarity] or 0
+	end
+	local value = (roll or random:NextNumber() * 100) * total / 100
+	local last = nil
+	for _, rarity in ipairs(GuardianConfig.RarityOrder) do
+		local chance = box.Odds[rarity] or 0
+		if chance > 0 then
+			last = rarity
+			if value < chance then
+				return rarity
+			end
+			value -= chance
+		end
+	end
+	return last
+end
+
+-- Trekt een Guardian-id uit een kist.
+function ShopService.Roll(boxId: string): string?
+	local rarity = ShopService.RollRarity(boxId)
+	if not rarity then
+		return nil
+	end
+	-- Bestaat er (nog) geen Guardian van deze rarity, ga dan een rarity omlaag.
+	local index = table.find(GuardianConfig.RarityOrder, rarity) or 1
+	for i = index, 1, -1 do
+		local list = guardiansOfRarity(GuardianConfig.RarityOrder[i])
+		if #list > 0 then
+			return list[random:NextInteger(1, #list)]
+		end
+	end
+	return nil
+end
+
+-- Geeft het resultaat van een kist aan de speler. Geeft een tabel voor de client.
+local function grantRoll(player: Player, boxId: string)
+	local guardianId = ShopService.Roll(boxId)
+	if not guardianId then
+		return nil
+	end
+	local config = GuardianConfig.Guardians[guardianId]
+	local isNew = DataService.GrantGuardian(player, guardianId)
+	local refund = 0
+	if not isNew then
+		refund = ShopConfig.DuplicateCoins[config.Rarity] or 0
+		if refund > 0 then
+			DataService.AddCoins(player, refund, "dubbele " .. guardianId)
+		end
+	end
+	DataService.CountBoxOpened(player)
+	local result = {
+		BoxId = boxId,
+		GuardianId = guardianId,
+		Rarity = config.Rarity,
+		IsNew = isNew,
+		RefundCoins = refund,
+	}
+	print(string.format("%s %s opende %s: %s (%s)%s", LOG_PREFIX, player.Name, boxId, guardianId, config.Rarity,
+		if isNew then " NIEUW" else string.format(", al in bezit: +%d Coins", refund)))
+	openedRemote:FireClient(player, result)
+	DataService.PushSnapshot(player)
+	return result
+end
+
+--------------------------------------------------------------------------------
+-- Roblox-regels voor betaalde kisten
+--------------------------------------------------------------------------------
+
+local function checkPolicy(player: Player)
+	local ok, info = pcall(function()
+		return PolicyService:GetPolicyInfoForPlayerAsync(player)
+	end)
+	-- Lukt de controle niet, dan gaan we uit van "niet toegestaan" (veilig).
+	local allowed = ok and type(info) == "table" and info.ArePaidRandomItemsRestricted == false
+	if player.Parent then
+		player:SetAttribute("PaidBoxesAllowed", allowed)
+	end
+end
+
+local function robuxBoxFor(productId: number): string?
+	for _, boxId in ipairs(ShopConfig.BoxOrder) do
+		local box = ShopConfig.Boxes[boxId]
+		if box.ProductId and box.ProductId ~= 0 and box.ProductId == productId then
+			return boxId
+		end
+	end
+	return nil
+end
+
+-- Wordt door Roblox aangeroepen bij iedere Robux-aankoop (ook opnieuw na een fout).
+function ShopService.ProcessReceipt(receipt)
+	local player = Players:GetPlayerByUserId(receipt.PlayerId)
+	if not player then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local boxId = robuxBoxFor(receipt.ProductId)
+	if not boxId then
+		warn(LOG_PREFIX, "Onbekend product", receipt.ProductId)
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if not DataService.WaitForProfile(player, 15) then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local purchaseId = tostring(receipt.PurchaseId)
+	if not DataService.HasPurchase(player, purchaseId) then
+		DataService.RecordPurchase(player, purchaseId)
+		grantRoll(player, boxId)
+	end
+	-- Pas "gelukt" zeggen als het ook echt opgeslagen is. Anders probeert Roblox het later
+	-- opnieuw; dankzij het PurchaseId krijgt de speler dan niets dubbel.
+	if DataService.Save(player) then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
+end
+
+--------------------------------------------------------------------------------
+-- Verzoeken van de client
+--------------------------------------------------------------------------------
+
+local function handleRequest(player: Player, action, boxId)
+	local now = os.clock()
+	if lastRequest[player] and now - lastRequest[player] < ShopConfig.RequestCooldown then
+		return false, "Even wachten."
+	end
+	lastRequest[player] = now
+
+	if type(boxId) ~= "string" or not ShopConfig.Boxes[boxId] then
+		return false, "Ongeldig verzoek."
+	end
+	if player:GetAttribute("Location") == "Arena" then
+		return false, "Kisten open je in de lobby."
+	end
+	if not DataService.GetProfile(player) then
+		return false, "Je gegevens worden nog geladen."
+	end
+	local box = ShopConfig.Boxes[boxId]
+
+	if action == "OpenCoins" then
+		if not box.CoinPrice then
+			return false, "Deze kist is niet te koop met Coins."
+		end
+		if not DataService.TrySpendCoins(player, box.CoinPrice, boxId) then
+			return false, string.format("Je hebt %d Coins nodig.", box.CoinPrice)
+		end
+		local result = grantRoll(player, boxId)
+		DataService.Save(player)
+		return true, result
+	elseif action == "OpenFree" then
+		if not box.FreePerDay then
+			return false, "Deze kist is niet gratis."
+		end
+		if not DataService.UseFree(player, boxId, box.FreePerDay) then
+			return false, "Je gratis kisten zijn op. Morgen weer nieuwe!"
+		end
+		local result = grantRoll(player, boxId)
+		DataService.Save(player)
+		return true, result
+	elseif action == "CanBuyRobux" then
+		if not box.ProductId then
+			return false, "Deze kist is niet te koop met Robux."
+		end
+		if box.ProductId == 0 then
+			return false, "Deze kist is nog niet te koop (product nog niet ingesteld)."
+		end
+		if player:GetAttribute("PaidBoxesAllowed") ~= true then
+			return false, "Betaalde kisten zijn in jouw land niet beschikbaar."
+		end
+		return true, box.ProductId
+	end
+	return false, "Ongeldig verzoek."
+end
+
+-- Eén keer aanroepen bij het opstarten van de server, na DataService.Init.
+function ShopService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "Remotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	openedRemote = Instance.new("RemoteEvent")
+	openedRemote.Name = "BoxOpened"
+	openedRemote.Parent = remotes
+	local requestRemote = Instance.new("RemoteFunction")
+	requestRemote.Name = "ShopRequest"
+	requestRemote.Parent = remotes
+	requestRemote.OnServerInvoke = handleRequest
+
+	MarketplaceService.ProcessReceipt = ShopService.ProcessReceipt
+
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(checkPolicy, player)
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(checkPolicy, player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastRequest[player] = nil
+	end)
+end
+
+return ShopService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveService
 	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
 
@@ -2950,17 +4113,19 @@ function WaveService.IsMatchActive(): boolean
 end
 
 return WaveService
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000010"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000012"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveManager
 	Plek in Studio: ServerScriptService > WaveManager (Script)
 
 	Opstartscript: zet alle services klaar.
 
 	Volgorde:
-	1. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
-	2. GuardianService (plaatsen; maakt ReplicatedStorage > Remotes)
-	3. CombatService   (Guardians laten aanvallen)
-	4. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	1. DataService     (Coins, je Guardians en je team laden en opslaan)
+	2. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
+	3. GuardianService (plaatsen; alleen Guardians uit je team)
+	4. CombatService   (Guardians laten aanvallen)
+	5. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	6. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -2977,14 +4142,18 @@ return WaveService
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local DataService = require(ServicesFolder:WaitForChild("DataService"))
+local ShopService = require(ServicesFolder:WaitForChild("ShopService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 
+DataService.Init()
 local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
+ShopService.Init()
 
 if WaveService.ShouldAutoStart() then
 	MatchService.Init(true)
@@ -2995,6 +4164,6 @@ if WaveService.ShouldAutoStart() then
 	end
 else
 	MatchService.Init(false)
-	print("[WaveManager] Klaar. Kies een wereld bij een portaal in de lobby.")
+	print("[WaveManager] Klaar. Stap op een tegel bij een portaal om een wereld te kiezen.")
 end
 ]]></ProtectedString></Properties></Item></roblox>

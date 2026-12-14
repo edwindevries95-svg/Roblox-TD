@@ -15,6 +15,12 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- `GuardianService`: je kunt alleen Guardians uit je team plaatsen; het maximum per Guardian hangt af van de rarity; aura-Guardians krijgen een cirkel.
+- `CombatService` opnieuw opgebouwd voor de nieuwe soorten aanvallen (ketting, stun, fracture, lava, MinRange, executie, aura, hybride, support, farm). De oude 4 Guardians werken hetzelfde als eerst.
+- `EnemyService`: nieuwe functies `ApplyStun`, `ApplyFracture`, `DealDamage` en `IsSlowed`. `FindTargets` kent nu ook een minimale afstand.
+- `PlacementController`: de knoppen onderin komen uit je team, met een rand in de kleur van de rarity.
+- `MapService`: Kistenhoek (oost) en Teamzuil (west) in de lobby; bomen en struiken iets verschoven om plek te maken.
+- `WaveManager` start nu ook de DataService (eerst) en de ShopService.
 - `EnemyService`: nieuwe functie `FindTargets()` met doelkeuze en meerdere doelen. `FindFirstInRange()` gebruikt die nu.
 - `CombatService` gebruikt de doelkeuze en het aantal doelen van iedere Guardian.
 - `GuardianConfig`: upgrades, paden, verkoopwaarde, doelkeuzes en de rekenfuncties `GetStats`, `GetUpgradeCost`, `GetSellValue`.
@@ -36,6 +42,31 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Team, kisten en 10 nieuwe Guardians** (verzoek eigenaar 14-12-2026). Gebouwd terwijl de lobby-update (tegels en sfeer) nog niet in Studio getest is; de eigenaar vroeg hier zelf om.
+  - **Opslag** (`DataService`, nieuw): Coins, welke Guardians je hebt, je team en je gratis kisten blijven bewaard in een DataStore. Opslaan bij weggaan, bij het afsluiten van de server, iedere 60 seconden en na iedere kist. Lukt laden niet, dan speel je met een tijdelijk profiel dat nooit wordt opgeslagen (zo raak je je echte gegevens niet kwijt). Nieuwe spelers: 500 Coins en de 4 starters. Instellingen in `ProfileConfig` (nieuw).
+  - **Team kiezen** (`LoadoutController`, nieuw): knop **Team** linksboven in de lobby, of E bij de **Teamzuil** (west). Kies maximaal 5 Guardians die je hebt. In het potje staan alleen die onderin, en de server weigert andere Guardians.
+  - **Kistenhoek** (`ShopService`, `ShopController`, `ShopConfig`, nieuw) aan de oostkant van de lobby, met E bij een kist:
+    - Kristalkist: 300 Coins of 5 keer per dag gratis. Kansen: Common 40%, Uncommon 35%, Rare 18%, Epic 6%, Legendary 0,9%, Mythic 0,1%.
+    - Prismakist: 99 Robux, alleen Rare of beter (Rare 50%, Epic 35%, Legendary 12%, Mythic 3%). Verborgen waar Roblox betaalde kisten niet toestaat (PolicyService). Iedere aankoop wordt maar één keer gegeven (PurchaseId). Het Developer Product moet de eigenaar nog aanmaken (`ProductId = 0` betekent "Binnenkort te koop").
+    - Dubbele Guardian = Coins (Common 40 tot Mythic 2.000). Het resultaat verschijnt groot in beeld.
+  - **Coins na een potje**: 30 per gehaalde wave, +100 bij Victory. Rechtsboven staan je Coins; na het potje zie je "+X Coins".
+  - **10 nieuwe Guardians** (GDD hoofdstuk 5), elk met een eigen kracht en een tijdelijk blokmodel:
+    - Sparkwright (Uncommon): kettingbliksem naar 3 vijanden, 15% minder per sprong.
+    - Mossback Tender (Uncommon): valt niet aan, geeft Essence na iedere wave (40 tot 260). Max 3.
+    - Brakka (Rare): splash-slag, iedere 3e slag stunt 1 seconde.
+    - Lyra Coldwhisper (Rare): sluipschutter, lange range, kiest de sterkste, +25% tegen vertraagde vijanden.
+    - Hexa (Rare): snelle schoten, iedere treffer stapelt Fracture (+4% schade per stapel, max 5).
+    - Seraphine (Epic): support, +15% schade en +10% range voor Guardians in haar cirkel.
+    - Ignar Cindermaw (Epic): mortier met **splash**, laat een **lavaplas** achter (10 schade per seconde, 4 s). Kan niet dichtbij (MinRange 8).
+    - Vesper (Legendary): snelle slagen, maakt vijanden onder 12% HP direct af.
+    - Sylvaran (Legendary): **constante AOE**: een cirkel die iedere 0,5 s iedereen raakt en 40% vertraagt.
+    - Kael (Mythic): sterk enkel schot, maar met 3 of meer vijanden in range een lichtgolf (constante AOE) iedere 0,5 s. Max 1.
+    - Iedere Guardian heeft twee upgradepaden. Aura-Guardians hebben een zichtbare cirkel op de grond.
+    - Max op het veld per rarity (GDD hoofdstuk 6): Common 6, Uncommon 5, Rare 4, Epic 3, Legendary 2, Mythic 1.
+  - Nieuwe effecten (`VFXController`): bliksem, mortierkogel met ontploffing en lavaplas, golf rond de Guardian, gouden vonkjes bij de oogst.
+  - Nieuwe remotes: `ProfileRequest`, `ProfileChanged`, `ShopRequest`, `BoxOpened`.
+  - GDD v1.2: kisten, kansen, Coins en team vastgelegd in hoofdstuk 6.
+  - Getest in een nagebootste omgeving (19 tests, waaronder kisten, kansen over 20.000 trekkingen, opslag, dubbele Robux-bon, team-controle en alle nieuwe krachten) en met `luau-compile`. **Nog niet getest in Roblox Studio.**
 - **Lobby: tegels en sfeer** (verzoek eigenaar na de Studio-test):
   - Wereld kiezen gaat nu met een **tegel** voor ieder portaal in plaats van E indrukken. Sta je erop, dan telt hij 5 seconden af (`MapConfig.Lobby.QueueSeconds`). Iedereen die na de aftelling op de tegel staat, gaat samen naar de map. Stap eraf om te stoppen. Boven de tegel staat de aftelling, in beeld "Naar Verdant Isles over 3 s".
   - Wie in de lobby blijft, gaat niet meer mee naar de arena. Na het potje gaan alleen de spelers uit de arena terug naar de lobby.
