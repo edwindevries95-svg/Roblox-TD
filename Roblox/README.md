@@ -17,6 +17,7 @@ Huidige scripts:
 | `ReplicatedStorage/Modules/Util/Signal.lua` | ReplicatedStorage > Modules > Util > Signal | ModuleScript |
 | `ServerScriptService/Services/BaseService.lua` | ServerScriptService > Services > BaseService | ModuleScript |
 | `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |
+| `ServerScriptService/Services/EssenceService.lua` | ServerScriptService > Services > EssenceService | ModuleScript |
 | `ServerScriptService/Services/WaveService.lua` | ServerScriptService > Services > WaveService | ModuleScript |
 | `ServerScriptService/WaveManager.server.lua` | ServerScriptService > WaveManager | Script |
 
@@ -26,5 +27,5 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 
 ## Huidige objecten in Studio die geen script zijn
 
-- `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner` en `ObsidianBrute` (met Humanoid en HumanoidRootPart).
+- `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend` en `ObsidianBrute` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
 - `Workspace > Waypoints`: Parts met de namen `1`, `2`, `3`, ...

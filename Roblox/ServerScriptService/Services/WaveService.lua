@@ -6,6 +6,7 @@
 	- Leest alle instellingen uit WaveConfig.Match (aantal waves, pauzes, levens).
 	- Start(): begint een nieuw potje. Stop(): breekt het af.
 	- Koppelt de EnemyService aan de BaseService: een vijand aan het einde kost levens.
+	- Koppelt de EnemyService aan de EssenceService: een kill en een afgeronde wave leveren Essence op.
 	- Eindigt met Victory (alle waves gehaald), Defeat (basis vernietigd) of Stopped.
 	- Zet de attributen MatchState en CurrentWave op Workspace (voor de HUD later, en om te testen).
 
@@ -24,6 +25,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
+local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
 local LOG_PREFIX = "[WaveService]"
 local WAVE_END_CHECK_INTERVAL = 0.5 -- seconden; hetzelfde als in de oude WaveManager
@@ -198,6 +200,7 @@ local function runMatch(settings, myRun: number)
 		if not runWave(waveNumber, myRun) then
 			return
 		end
+		EssenceService.AwardWaveBonus(waveNumber)
 		WaveService.WaveCompleted:Fire(waveNumber)
 
 		if waveNumber < settings.TotalWaves then
@@ -223,10 +226,17 @@ function WaveService.Init(): boolean
 	initialized = true
 
 	pathOk = EnemyService.Init()
+	EssenceService.Init()
 
 	EnemyService.EnemyReachedEnd:Connect(function(enemyTypeKey, baseDamage)
 		if isMatchActive() then
 			BaseService.ApplyDamage(baseDamage, enemyTypeKey)
+		end
+	end)
+
+	EnemyService.EnemyKilled:Connect(function(enemyTypeKey, reward)
+		if isMatchActive() then
+			EssenceService.AwardKill(reward, enemyTypeKey)
 		end
 	end)
 
@@ -259,6 +269,7 @@ function WaveService.Start(): boolean
 	local settings = readSettings()
 	EnemyService.ClearAll()
 	BaseService.Reset(settings.BaseMaxHealth)
+	EssenceService.ResetAll()
 
 	runId += 1
 	local myRun = runId

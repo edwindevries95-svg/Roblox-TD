@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000004"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000005"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
 	BaseService
 	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
 
@@ -112,6 +112,8 @@ return BaseService
 	- Vijanden staan in Workspace > ActiveEnemies.
 	- Iedere vijand heeft een Humanoid (Health, MaxHealth, WalkSpeed, Died).
 	- De attributen EnemyType, RewardCash en BaseDamage.
+	- Het signaal EnemyKilled vuurt één keer als een vijand doodgaat (Health 0).
+	  Niet als hij het einde haalt of als het potje stopt.
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
 ]]
 
@@ -136,6 +138,10 @@ local EnemyService = {}
 -- Vuurt als een vijand het einde van het pad haalt.
 -- Argumenten: enemyTypeKey (string), baseDamage (number), model (Model, wordt direct daarna verwijderd)
 EnemyService.EnemyReachedEnd = Signal.new()
+
+-- Vuurt één keer als een vijand doodgaat (Health op 0).
+-- Argumenten: enemyTypeKey (string), reward (number, RewardCash uit WaveConfig), model (Model)
+EnemyService.EnemyKilled = Signal.new()
 
 local initialized = false
 local enemiesFolder: Folder
@@ -444,6 +450,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		Root = root,
 		TypeKey = enemyTypeKey,
 		BaseDamage = stats.BaseDamage,
+		Reward = stats.RewardCash,
 		HeightOffset = getHeightOffset(template, templateRoot),
 		Distance = 0,
 		Segment = 1,
@@ -463,7 +470,13 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 	end
 
 	humanoid.Died:Connect(function()
+		-- Alive is al false als de vijand het einde haalde of het potje stopte:
+		-- dan geen kill-beloning.
+		if not enemy.Alive then
+			return
+		end
 		enemy.Alive = false
+		EnemyService.EnemyKilled:Fire(enemy.TypeKey, enemy.Reward, model)
 		task.delay(DEATH_CLEANUP_DELAY, function()
 			if model.Parent then
 				model:Destroy()
@@ -476,7 +489,218 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 end
 
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">EssenceService</string><ProtectedString name="Source"><![CDATA[--[[
+	EssenceService
+	Plek in Studio: ServerScriptService > Services > EssenceService (ModuleScript)
+
+	Taak: de Essence van iedere speler tijdens een potje bijhouden (GDD hoofdstuk 3 en 14).
+
+	- Iedere speler begint met WaveConfig.Essence.Start (500).
+	- Een kill levert de RewardCash van die vijand op. Solo krijg je alles.
+	  In co-op wordt het gedeeld door het aantal spelers, maal 1,25, en krijgt iedereen dat deel.
+	- Na iedere wave krijgt iedere speler de volledige wave-bonus: 100 + 10 x wavenummer.
+	- Alleen de server verandert Essence. De speler ziet het in de spelerslijst
+	  (leaderstats > Essence) en als attribuut "Essence" op zijn Player.
+	- TrySpend() is er alvast voor het plaatsen van Guardians (stap C).
+
+	Essence wordt niet opgeslagen: na het potje is het weg.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
+
+local LOG_PREFIX = "[EssenceService]"
+
+local DEFAULT_SETTINGS = {
+	Start = 500,
+	WaveBonusBase = 100,
+	WaveBonusPerWave = 10,
+	CoopKillMultiplier = 1.25,
+}
+
+local EssenceService = {}
+
+-- Vuurt bij iedere verandering. Argumenten: player, nieuwe Essence (number)
+EssenceService.Changed = Signal.new()
+
+local initialized = false
+local settings = table.clone(DEFAULT_SETTINGS)
+local balances: { [Player]: number } = {}
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
+
+local function isValidNumber(value): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- Leest WaveConfig.Essence en vervangt ontbrekende of ongeldige waarden door de standaard.
+local function readSettings()
+	local source = WaveConfig.Essence
+	if type(source) ~= "table" then
+		warn(LOG_PREFIX, "WaveConfig.Essence ontbreekt. Standaardinstellingen worden gebruikt.")
+		source = {}
+	end
+	local result = {}
+	for key, default in pairs(DEFAULT_SETTINGS) do
+		local value = source[key]
+		if isValidNumber(value) and value >= 0 then
+			result[key] = value
+		else
+			if value ~= nil then
+				warn(LOG_PREFIX, string.format("Ongeldige waarde voor Essence.%s (%s). Standaard %s wordt gebruikt.", key, tostring(value), tostring(default)))
+			end
+			result[key] = default
+		end
+	end
+	return result
+end
+
+-- Zet het getal in de spelerslijst en op het attribuut, en vuurt Changed.
+local function publish(player: Player)
+	local amount = balances[player]
+	if amount == nil then
+		return
+	end
+	player:SetAttribute("Essence", amount)
+	local leaderstats = player:FindFirstChild("leaderstats")
+	local value = leaderstats and leaderstats:FindFirstChild("Essence")
+	if value then
+		value.Value = amount
+	end
+	EssenceService.Changed:Fire(player, amount)
+end
+
+local function setupPlayer(player: Player)
+	if balances[player] ~= nil then
+		return
+	end
+
+	local leaderstats = player:FindFirstChild("leaderstats")
+	if not leaderstats then
+		leaderstats = Instance.new("Folder")
+		leaderstats.Name = "leaderstats"
+		leaderstats.Parent = player
+	end
+	if not leaderstats:FindFirstChild("Essence") then
+		local value = Instance.new("IntValue")
+		value.Name = "Essence"
+		value.Parent = leaderstats
+	end
+
+	balances[player] = math.floor(settings.Start)
+	publish(player)
+end
+
+local function sanitizeAmount(amount, functionName: string): number?
+	if not isValidNumber(amount) or amount < 0 then
+		warn(LOG_PREFIX, functionName, "met ongeldig bedrag genegeerd:", amount)
+		return nil
+	end
+	return math.floor(amount)
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Eén keer aanroepen bij het opstarten van de server.
+function EssenceService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	settings = readSettings()
+
+	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		balances[player] = nil
+	end)
+	-- Spelers die er al waren voordat dit script startte.
+	for _, player in ipairs(Players:GetPlayers()) do
+		setupPlayer(player)
+	end
+end
+
+-- Zet iedere speler terug op het startbudget. Aanroepen aan het begin van ieder potje.
+function EssenceService.ResetAll()
+	settings = readSettings()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if balances[player] == nil then
+			setupPlayer(player)
+		else
+			balances[player] = math.floor(settings.Start)
+			publish(player)
+		end
+	end
+	print(string.format("%s Startbudget: %d Essence per speler", LOG_PREFIX, math.floor(settings.Start)))
+end
+
+function EssenceService.Get(player: Player): number
+	return balances[player] or 0
+end
+
+-- Geeft een speler Essence. reason is alleen voor de log.
+function EssenceService.Add(player: Player, amount: number, reason: string?)
+	local clean = sanitizeAmount(amount, "Add")
+	if clean == nil or balances[player] == nil then
+		return
+	end
+	balances[player] += clean
+	publish(player)
+end
+
+-- Haalt Essence af als de speler genoeg heeft. Geeft true als het gelukt is.
+function EssenceService.TrySpend(player: Player, amount: number, reason: string?): boolean
+	local clean = sanitizeAmount(amount, "TrySpend")
+	local current = balances[player]
+	if clean == nil or current == nil or current < clean then
+		return false
+	end
+	balances[player] = current - clean
+	publish(player)
+	return true
+end
+
+-- Deelt de Essence van een kill uit. Solo: alles. Co-op: gedeeld door het aantal spelers, maal CoopKillMultiplier.
+function EssenceService.AwardKill(reward: number, enemyTypeKey: string?)
+	local clean = sanitizeAmount(reward, "AwardKill")
+	if clean == nil or clean == 0 then
+		return
+	end
+	local players = Players:GetPlayers()
+	if #players == 0 then
+		return
+	end
+
+	local perPlayer = clean
+	if #players > 1 then
+		perPlayer = math.floor(clean * settings.CoopKillMultiplier / #players + 0.5)
+	end
+
+	for _, player in ipairs(players) do
+		EssenceService.Add(player, perPlayer, "kill")
+	end
+	print(string.format("%s Kill %s: +%d Essence voor %d speler(s)", LOG_PREFIX, tostring(enemyTypeKey), perPlayer, #players))
+end
+
+-- Geeft iedere speler de volledige wave-bonus.
+function EssenceService.AwardWaveBonus(waveNumber: number)
+	local bonus = math.floor(settings.WaveBonusBase + settings.WaveBonusPerWave * waveNumber)
+	for _, player in ipairs(Players:GetPlayers()) do
+		EssenceService.Add(player, bonus, "wave-bonus")
+	end
+	print(string.format("%s Wave-bonus wave %d: +%d Essence per speler", LOG_PREFIX, waveNumber, bonus))
+end
+
+return EssenceService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveService
 	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
 
@@ -484,6 +708,7 @@ return EnemyService
 	- Leest alle instellingen uit WaveConfig.Match (aantal waves, pauzes, levens).
 	- Start(): begint een nieuw potje. Stop(): breekt het af.
 	- Koppelt de EnemyService aan de BaseService: een vijand aan het einde kost levens.
+	- Koppelt de EnemyService aan de EssenceService: een kill en een afgeronde wave leveren Essence op.
 	- Eindigt met Victory (alle waves gehaald), Defeat (basis vernietigd) of Stopped.
 	- Zet de attributen MatchState en CurrentWave op Workspace (voor de HUD later, en om te testen).
 
@@ -502,6 +727,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
+local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
 local LOG_PREFIX = "[WaveService]"
 local WAVE_END_CHECK_INTERVAL = 0.5 -- seconden; hetzelfde als in de oude WaveManager
@@ -676,6 +902,7 @@ local function runMatch(settings, myRun: number)
 		if not runWave(waveNumber, myRun) then
 			return
 		end
+		EssenceService.AwardWaveBonus(waveNumber)
 		WaveService.WaveCompleted:Fire(waveNumber)
 
 		if waveNumber < settings.TotalWaves then
@@ -701,10 +928,17 @@ function WaveService.Init(): boolean
 	initialized = true
 
 	pathOk = EnemyService.Init()
+	EssenceService.Init()
 
 	EnemyService.EnemyReachedEnd:Connect(function(enemyTypeKey, baseDamage)
 		if isMatchActive() then
 			BaseService.ApplyDamage(baseDamage, enemyTypeKey)
+		end
+	end)
+
+	EnemyService.EnemyKilled:Connect(function(enemyTypeKey, reward)
+		if isMatchActive() then
+			EssenceService.AwardKill(reward, enemyTypeKey)
 		end
 	end)
 
@@ -737,6 +971,7 @@ function WaveService.Start(): boolean
 	local settings = readSettings()
 	EnemyService.ClearAll()
 	BaseService.Reset(settings.BaseMaxHealth)
+	EssenceService.ResetAll()
 
 	runId += 1
 	local myRun = runId
@@ -766,7 +1001,7 @@ function WaveService.GetCurrentWave(): number
 end
 
 return WaveService
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000005"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000006"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveManager
 	Plek in Studio: ServerScriptService > WaveManager (Script)
 

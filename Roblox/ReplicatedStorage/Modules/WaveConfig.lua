@@ -53,6 +53,15 @@ WaveConfig.Match = {
 	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)
 }
 
+-- Essence: het geld tijdens een potje (GDD hoofdstuk 3). Alleen de server deelt het uit.
+-- Een kill levert de RewardCash van het vijandtype op (zie EnemyTypes hierboven).
+WaveConfig.Essence = {
+	Start = 500, -- startbudget per speler
+	WaveBonusBase = 100, -- wave-bonus = WaveBonusBase + WaveBonusPerWave x wavenummer
+	WaveBonusPerWave = 10,
+	CoopKillMultiplier = 1.25, -- co-op: kill-Essence gedeeld door het aantal spelers, maal dit getal
+}
+
 -- Optionele scaling voor waves boven WaveConfig.Waves
 function WaveConfig.GetWaveGroups(waveNumber: number)
 	if WaveConfig.Waves[waveNumber] then

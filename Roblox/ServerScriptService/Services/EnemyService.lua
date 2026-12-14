@@ -18,6 +18,8 @@
 	- Vijanden staan in Workspace > ActiveEnemies.
 	- Iedere vijand heeft een Humanoid (Health, MaxHealth, WalkSpeed, Died).
 	- De attributen EnemyType, RewardCash en BaseDamage.
+	- Het signaal EnemyKilled vuurt één keer als een vijand doodgaat (Health 0).
+	  Niet als hij het einde haalt of als het potje stopt.
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
 ]]
 
@@ -42,6 +44,10 @@ local EnemyService = {}
 -- Vuurt als een vijand het einde van het pad haalt.
 -- Argumenten: enemyTypeKey (string), baseDamage (number), model (Model, wordt direct daarna verwijderd)
 EnemyService.EnemyReachedEnd = Signal.new()
+
+-- Vuurt één keer als een vijand doodgaat (Health op 0).
+-- Argumenten: enemyTypeKey (string), reward (number, RewardCash uit WaveConfig), model (Model)
+EnemyService.EnemyKilled = Signal.new()
 
 local initialized = false
 local enemiesFolder: Folder
@@ -350,6 +356,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		Root = root,
 		TypeKey = enemyTypeKey,
 		BaseDamage = stats.BaseDamage,
+		Reward = stats.RewardCash,
 		HeightOffset = getHeightOffset(template, templateRoot),
 		Distance = 0,
 		Segment = 1,
@@ -369,7 +376,13 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 	end
 
 	humanoid.Died:Connect(function()
+		-- Alive is al false als de vijand het einde haalde of het potje stopte:
+		-- dan geen kill-beloning.
+		if not enemy.Alive then
+			return
+		end
 		enemy.Alive = false
+		EnemyService.EnemyKilled:Fire(enemy.TypeKey, enemy.Reward, model)
 		task.delay(DEATH_CLEANUP_DELAY, function()
 			if model.Parent then
 				model:Destroy()
