@@ -1,0 +1,120 @@
+<roblox version="4"><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Util</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--[[
+	Signal
+	Plek in Studio: ReplicatedStorage > Modules > Util > Signal (ModuleScript)
+
+	Een eenvoudig signaal: andere scripts kunnen zich aanmelden (Connect) en worden
+	aangeroepen als het signaal vuurt (Fire). Zo kunnen services op elkaar reageren
+	zonder van elkaars binnenkant af te hangen.
+
+	Gebruik:
+		local Signal = require(path.to.Signal)
+		local onSomething = Signal.new()
+		local connection = onSomething:Connect(function(a, b) print(a, b) end)
+		onSomething:Fire(1, 2)
+		connection:Disconnect()
+]]
+
+local Signal = {}
+Signal.__index = Signal
+
+function Signal.new()
+	return setmetatable({ _listeners = {} }, Signal)
+end
+
+function Signal:Connect(callback)
+	assert(type(callback) == "function", "Signal:Connect verwacht een functie")
+	table.insert(self._listeners, callback)
+	local listeners = self._listeners
+	return {
+		Disconnect = function()
+			local index = table.find(listeners, callback)
+			if index then
+				table.remove(listeners, index)
+			end
+		end,
+	}
+end
+
+-- Iedere listener draait in een eigen thread: een fout in één listener
+-- stopt de andere listeners niet.
+function Signal:Fire(...)
+	for _, callback in ipairs(table.clone(self._listeners)) do
+		task.spawn(callback, ...)
+	end
+end
+
+return Signal
+]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">WaveConfig</string><ProtectedString name="Source"><![CDATA[local WaveConfig = {}
+
+WaveConfig.EnemyTypes = {
+	CinderRunner = {
+		DisplayName = "Cinder Runner",
+		ModelName = "CinderRunner",
+		MaxHealth = 65,
+		WalkSpeed = 16,
+		RewardCash = 12,
+		BaseDamage = 1,
+	},
+	ObsidianBrute = {
+		DisplayName = "Obsidian Brute",
+		ModelName = "ObsidianBrute",
+		MaxHealth = 260,
+		WalkSpeed = 8,
+		RewardCash = 28,
+		BaseDamage = 3,
+	},
+	EmberFiend = {
+		DisplayName = "Ember Fiend",
+		ModelName = "EmberFiend",
+		MaxHealth = 120,
+		WalkSpeed = 12,
+		RewardCash = 18,
+		BaseDamage = 2,
+	},
+}
+
+-- Elke wave bevat een lijst met groepen: { Type, Count, Interval, DelayAfter }
+WaveConfig.Waves = {
+	[1] = {
+		{ Type = "CinderRunner", Count = 6, Interval = 1.1, DelayAfter = 2.0 },
+	},
+	[2] = {
+		{ Type = "CinderRunner", Count = 8, Interval = 0.9, DelayAfter = 2.5 },
+		{ Type = "EmberFiend", Count = 3, Interval = 1.4, DelayAfter = 2.0 },
+	},
+	[3] = {
+		{ Type = "CinderRunner", Count = 10, Interval = 0.75, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 2, Interval = 2.2, DelayAfter = 3.0 },
+		{ Type = "EmberFiend", Count = 5, Interval = 1.1, DelayAfter = 0 },
+	},
+}
+
+-- Instellingen voor het verloop van een potje. Pas deze getallen aan in plaats van de code.
+-- Ongeldige waarden worden door de WaveService vervangen door de standaardwaarde (met een waarschuwing).
+WaveConfig.Match = {
+	AutoStart = true, -- true: het potje start vanzelf als de server opstart
+	StartDelay = 3, -- seconden voordat wave 1 begint
+	TotalWaves = 5, -- aantal waves in een potje (het GDD gaat uit van 30 per map)
+	Intermission = 5, -- seconden pauze tussen twee waves
+	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)
+}
+
+-- Optionele scaling voor waves boven WaveConfig.Waves
+function WaveConfig.GetWaveGroups(waveNumber: number)
+	if WaveConfig.Waves[waveNumber] then
+		return WaveConfig.Waves[waveNumber]
+	end
+
+	local extra = waveNumber - #WaveConfig.Waves
+	return {
+		{ Type = "CinderRunner", Count = 10 + extra * 3, Interval = 0.65, DelayAfter = 2.0 },
+		{ Type = "EmberFiend", Count = 5 + extra * 2, Interval = 1.0, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 2 + math.floor(extra * 1.5), Interval = 1.8, DelayAfter = 0 },
+	}
+end
+
+function WaveConfig.GetHealthMultiplier(waveNumber: number): number
+	return 1 + (waveNumber - 1) * 0.22
+end
+
+return WaveConfig]]></ProtectedString></Properties></Item></roblox>

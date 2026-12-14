@@ -21,3 +21,4 @@ Claude werkt in deze repository als hoofdontwikkelaar van Shattered Realms: Towe
 - Na het pushen van een wijziging: wacht op de testresultaten van de eigenaar voordat je verdergaat met nieuwe systemen.
 - Geef bij gewijzigde scripts altijd de volledige nieuwe versie, niet alleen een stukje.
 - Bestanden in `Roblox/` spiegelen de Explorer in Studio. Naamgeving: `Naam.lua` = ModuleScript, `Naam.server.lua` = Script, `Naam.client.lua` = LocalScript.
+- Na iedere wijziging aan een `.lua`-bestand: draai `python3 tools/build_import_files.py` zodat `Roblox/Import/` gelijk blijft aan de code.

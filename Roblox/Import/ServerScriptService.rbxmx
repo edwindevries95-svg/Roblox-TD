@@ -1,0 +1,796 @@
+<roblox version="4"><Item class="Folder" referent="RBX00000004"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+	BaseService
+	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
+
+	Taak: de levens van de basis (de Rift Anchor uit het GDD) bijhouden.
+
+	- De basis begint met MaxHealth levens (GDD: 100).
+	- Een vijand die het einde van het pad haalt, doet zijn BaseDamage als schade. (BUG-003)
+	- Bij 0 levens vuurt het signaal Destroyed: het potje is verloren.
+	- Alleen de server verandert de levens. Clients kunnen ze lezen via de attributen
+	  BaseHealth en BaseMaxHealth op Workspace (voor de HUD later, en om te testen).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Signal = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Util"):WaitForChild("Signal"))
+
+local LOG_PREFIX = "[BaseService]"
+local DEFAULT_MAX_HEALTH = 100
+
+local BaseService = {}
+
+-- Vuurt bij iedere verandering. Argumenten: health (number), maxHealth (number)
+BaseService.HealthChanged = Signal.new()
+
+-- Vuurt één keer als de levens op 0 komen. Geen argumenten.
+BaseService.Destroyed = Signal.new()
+
+local maxHealth = DEFAULT_MAX_HEALTH
+local health = DEFAULT_MAX_HEALTH
+local destroyed = false
+
+local function isValidNumber(value): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function publish()
+	Workspace:SetAttribute("BaseHealth", health)
+	Workspace:SetAttribute("BaseMaxHealth", maxHealth)
+	BaseService.HealthChanged:Fire(health, maxHealth)
+end
+
+-- Zet de basis terug op volle levens. Aanroepen aan het begin van ieder potje.
+function BaseService.Reset(newMaxHealth: number?)
+	if newMaxHealth ~= nil then
+		if isValidNumber(newMaxHealth) and newMaxHealth > 0 then
+			maxHealth = newMaxHealth
+		else
+			warn(LOG_PREFIX, "Ongeldige MaxHealth, gebruik", DEFAULT_MAX_HEALTH, "in plaats van:", newMaxHealth)
+			maxHealth = DEFAULT_MAX_HEALTH
+		end
+	end
+	health = maxHealth
+	destroyed = false
+	publish()
+end
+
+-- Doet schade aan de basis. Geeft de nieuwe levens terug.
+-- source is alleen voor de log, bijvoorbeeld het enemy-type.
+function BaseService.ApplyDamage(amount: number, source: string?): number
+	if destroyed then
+		return health
+	end
+	if not isValidNumber(amount) or amount <= 0 then
+		warn(LOG_PREFIX, "Ongeldige schade genegeerd:", amount, "van", source)
+		return health
+	end
+
+	health = math.max(health - amount, 0)
+	print(string.format("%s %s deed %s schade. Levens: %s/%s", LOG_PREFIX, tostring(source or "?"), tostring(amount), tostring(health), tostring(maxHealth)))
+	publish()
+
+	if health <= 0 then
+		destroyed = true
+		print(LOG_PREFIX, "De basis is vernietigd.")
+		BaseService.Destroyed:Fire()
+	end
+	return health
+end
+
+function BaseService.GetHealth(): number
+	return health
+end
+
+function BaseService.GetMaxHealth(): number
+	return maxHealth
+end
+
+function BaseService.IsDestroyed(): boolean
+	return destroyed
+end
+
+return BaseService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--[[
+	EnemyService
+	Plek in Studio: ServerScriptService > Services > EnemyService (ModuleScript)
+
+	Taak: vijanden spawnen en ze op de server over het pad bewegen.
+
+	Waarom zo:
+	- Het HumanoidRootPart van iedere vijand is Anchored. Anchored parts hebben geen
+	  physics, dus Roblox kan de netwerk-eigendom nooit aan een speler geven. Alleen
+	  de server bepaalt waar een vijand staat. (BUG-002)
+	- Vijanden lopen niet met Humanoid:MoveTo, maar de server houdt per vijand bij
+	  hoe ver hij langs het pad is. Er is dus geen time-out van 8 seconden, en bochten
+	  worden exact gevolgd. (BUG-001)
+	- Eén Heartbeat-lus beweegt alle vijanden tegelijk met Workspace:BulkMoveTo.
+	  Dat is veel lichter dan een aparte lus en physics per vijand.
+
+	Wat hetzelfde blijft (voor bestaande torenscripts):
+	- Vijanden staan in Workspace > ActiveEnemies.
+	- Iedere vijand heeft een Humanoid (Health, MaxHealth, WalkSpeed, Died).
+	- De attributen EnemyType, RewardCash en BaseDamage.
+	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
+
+local LOG_PREFIX = "[EnemyService]"
+local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
+local GROUND_RAY_LENGTH = 50 -- studs; hoe ver we onder een waypoint naar de grond zoeken
+
+--------------------------------------------------------------------------------
+-- Status
+--------------------------------------------------------------------------------
+
+local EnemyService = {}
+
+-- Vuurt als een vijand het einde van het pad haalt.
+-- Argumenten: enemyTypeKey (string), baseDamage (number), model (Model, wordt direct daarna verwijderd)
+EnemyService.EnemyReachedEnd = Signal.new()
+
+local initialized = false
+local enemiesFolder: Folder
+local enemyTemplates: Instance
+
+-- Het pad: punten op grondhoogte, de afstand vanaf de start tot ieder punt,
+-- en de kijkrichting per stuk pad.
+local pathPoints: { Vector3 } = {}
+local pathDistances: { number } = {}
+local pathDirections: { Vector3 } = {}
+local pathLength = 0
+
+-- Alle vijanden die nu lopen.
+local activeEnemies = {}
+
+-- Per template: hoe hoog het HumanoidRootPart boven de voeten zit.
+local heightOffsetCache: { [Instance]: number } = {}
+
+--------------------------------------------------------------------------------
+-- Pad opbouwen uit Workspace > Waypoints
+--------------------------------------------------------------------------------
+
+local function getOrderedWaypoints(waypointsFolder: Instance): { BasePart }
+	local list = {}
+	for _, child in ipairs(waypointsFolder:GetChildren()) do
+		if child:IsA("BasePart") then
+			if tonumber(child.Name) then
+				table.insert(list, child)
+			else
+				warn(LOG_PREFIX, "Waypoint met een naam die geen getal is, wordt overgeslagen:", child:GetFullName())
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return tonumber(a.Name) < tonumber(b.Name)
+	end)
+	return list
+end
+
+-- Zoekt de grond onder een waypoint. Zo maakt het niet uit of een waypoint
+-- op de grond ligt of een beetje zweeft.
+local function findGroundPosition(waypoint: BasePart, rayParams: RaycastParams): Vector3
+	local origin = waypoint.Position + Vector3.new(0, 2, 0)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -GROUND_RAY_LENGTH, 0), rayParams)
+	if result then
+		return result.Position
+	end
+	-- Geen grond gevonden: gebruik de onderkant van het waypoint zelf.
+	return waypoint.Position - Vector3.new(0, waypoint.Size.Y / 2, 0)
+end
+
+local function buildPath(waypointsFolder: Instance): boolean
+	local waypoints = getOrderedWaypoints(waypointsFolder)
+	if #waypoints < 2 then
+		warn(LOG_PREFIX, "Er zijn minstens 2 waypoints nodig in Workspace > Waypoints. Gevonden:", #waypoints)
+		return false
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { waypointsFolder, enemiesFolder }
+
+	table.clear(pathPoints)
+	table.clear(pathDistances)
+	table.clear(pathDirections)
+
+	for index, waypoint in ipairs(waypoints) do
+		pathPoints[index] = findGroundPosition(waypoint, rayParams)
+	end
+
+	pathDistances[1] = 0
+	local lastDirection = Vector3.new(0, 0, -1)
+	for index = 1, #pathPoints - 1 do
+		local from = pathPoints[index]
+		local to = pathPoints[index + 1]
+		pathDistances[index + 1] = pathDistances[index] + (to - from).Magnitude
+
+		-- Kijkrichting zonder hoogteverschil, zodat vijanden rechtop blijven.
+		local flat = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		if flat.Magnitude > 0.001 then
+			lastDirection = flat.Unit
+		end
+		pathDirections[index] = lastDirection
+	end
+	pathLength = pathDistances[#pathDistances]
+
+	if pathLength <= 0 then
+		warn(LOG_PREFIX, "Het pad heeft lengte 0. Staan alle waypoints op dezelfde plek?")
+		return false
+	end
+
+	print(string.format("%s Pad geladen: %d waypoints, lengte %.1f studs", LOG_PREFIX, #pathPoints, pathLength))
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- Positie langs het pad
+--------------------------------------------------------------------------------
+
+-- Geeft de CFrame van het HumanoidRootPart voor een vijand op zijn huidige afstand.
+local function getPathCFrame(enemy): CFrame
+	-- Schuif door naar het stuk pad waar de vijand nu is.
+	local lastSegment = #pathPoints - 1
+	while enemy.Segment < lastSegment and enemy.Distance > pathDistances[enemy.Segment + 1] do
+		enemy.Segment += 1
+	end
+
+	local segment = enemy.Segment
+	local from = pathPoints[segment]
+	local to = pathPoints[segment + 1]
+	local segmentLength = pathDistances[segment + 1] - pathDistances[segment]
+
+	local alpha = 1
+	if segmentLength > 0 then
+		alpha = math.clamp((enemy.Distance - pathDistances[segment]) / segmentLength, 0, 1)
+	end
+
+	local position = from:Lerp(to, alpha) + Vector3.new(0, enemy.HeightOffset, 0)
+	return CFrame.lookAt(position, position + pathDirections[segment])
+end
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties voor modellen
+--------------------------------------------------------------------------------
+
+-- Hoe hoog staat het HumanoidRootPart boven de onderkant van het model?
+-- Werkt voor R6, R15 en eigen rigs, en wordt per template één keer berekend.
+local function getHeightOffset(template: Model, templateRoot: BasePart): number
+	local cached = heightOffsetCache[template]
+	if cached then
+		return cached
+	end
+	local boxCFrame, boxSize = template:GetBoundingBox()
+	local bottomY = boxCFrame.Position.Y - boxSize.Y / 2
+	local offset = templateRoot.Position.Y - bottomY
+	heightOffsetCache[template] = offset
+	return offset
+end
+
+local function findRoot(model: Model): BasePart?
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function removeActiveEnemyAt(index: number)
+	local last = #activeEnemies
+	activeEnemies[index] = activeEnemies[last]
+	activeEnemies[last] = nil
+end
+
+--------------------------------------------------------------------------------
+-- Beweging: één lus voor alle vijanden
+--------------------------------------------------------------------------------
+
+local function onReachedEnd(enemy)
+	enemy.Alive = false
+	EnemyService.EnemyReachedEnd:Fire(enemy.TypeKey, enemy.BaseDamage, enemy.Model)
+	enemy.Model:Destroy()
+end
+
+local function step(deltaTime: number)
+	if #activeEnemies == 0 then
+		return
+	end
+
+	local parts = {}
+	local cframes = {}
+
+	local index = 1
+	while index <= #activeEnemies do
+		local enemy = activeEnemies[index]
+
+		if not enemy.Alive or enemy.Model.Parent == nil then
+			-- Dood of door iets anders verwijderd: niet meer bewegen.
+			removeActiveEnemyAt(index)
+		else
+			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			enemy.Distance += speed * deltaTime
+
+			if enemy.Distance >= pathLength then
+				removeActiveEnemyAt(index)
+				onReachedEnd(enemy)
+			else
+				table.insert(parts, enemy.Root)
+				table.insert(cframes, getPathCFrame(enemy))
+				index += 1
+			end
+		end
+	end
+
+	if #parts > 0 then
+		Workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Eén keer aanroepen bij het opstarten van de server.
+function EnemyService.Init(): boolean
+	if initialized then
+		return pathLength > 0
+	end
+	initialized = true
+
+	local existingFolder = Workspace:FindFirstChild("ActiveEnemies")
+	if existingFolder and existingFolder:IsA("Folder") then
+		enemiesFolder = existingFolder
+	else
+		enemiesFolder = Instance.new("Folder")
+		enemiesFolder.Name = "ActiveEnemies"
+		enemiesFolder.Parent = Workspace
+	end
+
+	enemyTemplates = ReplicatedStorage:WaitForChild("EnemyTemplates")
+	local waypointsFolder = Workspace:WaitForChild("Waypoints")
+
+	local pathOk = buildPath(waypointsFolder)
+	RunService.Heartbeat:Connect(step)
+	return pathOk
+end
+
+function EnemyService.GetEnemiesFolder(): Folder
+	return enemiesFolder
+end
+
+-- Aantal vijanden dat nu loopt (zonder vijanden die net dood zijn).
+function EnemyService.GetActiveCount(): number
+	return #activeEnemies
+end
+
+function EnemyService.GetPathLength(): number
+	return pathLength
+end
+
+-- Verwijdert alle vijanden direct, zonder schade aan de basis.
+-- Gebruikt als een potje stopt of verloren is.
+function EnemyService.ClearAll()
+	for _, enemy in ipairs(activeEnemies) do
+		enemy.Alive = false
+	end
+	table.clear(activeEnemies)
+	if enemiesFolder then
+		for _, child in ipairs(enemiesFolder:GetChildren()) do
+			child:Destroy()
+		end
+	end
+end
+
+-- Spawnt één vijand aan het begin van het pad. Geeft het model terug, of nil bij een fout.
+function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
+	assert(initialized, "EnemyService.Init() moet eerst worden aangeroepen")
+
+	if pathLength <= 0 then
+		warn(LOG_PREFIX, "Geen geldig pad, vijand wordt niet gespawnd:", enemyTypeKey)
+		return nil
+	end
+
+	local stats = WaveConfig.EnemyTypes[enemyTypeKey]
+	if not stats then
+		warn(LOG_PREFIX, "Onbekend enemy-type:", enemyTypeKey)
+		return nil
+	end
+
+	local template = enemyTemplates:FindFirstChild(stats.ModelName)
+	if not template or not template:IsA("Model") then
+		warn(LOG_PREFIX, "Geen EnemyTemplate model gevonden voor:", stats.ModelName)
+		return nil
+	end
+
+	local templateRoot = findRoot(template)
+	if not template:FindFirstChildOfClass("Humanoid") or not templateRoot then
+		warn(LOG_PREFIX, "Enemy mist Humanoid of PrimaryPart/HumanoidRootPart:", stats.ModelName)
+		return nil
+	end
+
+	local model = template:Clone()
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = findRoot(model) :: BasePart
+
+	local scaledHp = math.round(stats.MaxHealth * WaveConfig.GetHealthMultiplier(waveNumber))
+	humanoid.MaxHealth = scaledHp
+	humanoid.Health = scaledHp
+	humanoid.WalkSpeed = stats.WalkSpeed
+
+	model:SetAttribute("EnemyType", enemyTypeKey)
+	model:SetAttribute("RewardCash", stats.RewardCash)
+	model:SetAttribute("BaseDamage", stats.BaseDamage)
+
+	-- Geen physics: het root part is anchored en niets botst.
+	-- CanQuery en CanTouch blijven aan, zodat torens vijanden kunnen vinden.
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			descendant.CanCollide = false
+		end
+	end
+	root.Anchored = true
+
+	local enemy = {
+		Model = model,
+		Humanoid = humanoid,
+		Root = root,
+		TypeKey = enemyTypeKey,
+		BaseDamage = stats.BaseDamage,
+		HeightOffset = getHeightOffset(template, templateRoot),
+		Distance = 0,
+		Segment = 1,
+		Alive = true,
+	}
+
+	root.CFrame = getPathCFrame(enemy)
+	model.Parent = enemiesFolder
+
+	-- Losse parts die niet aan het root part vastzitten, zouden vallen en een
+	-- netwerk-eigenaar kunnen krijgen. Die zetten we vast en melden we.
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
+			descendant.Anchored = true
+			warn(LOG_PREFIX, "Los part zonder verbinding met het root part (vastgezet):", descendant:GetFullName())
+		end
+	end
+
+	humanoid.Died:Connect(function()
+		enemy.Alive = false
+		task.delay(DEATH_CLEANUP_DELAY, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
+	end)
+
+	table.insert(activeEnemies, enemy)
+	return model
+end
+
+return EnemyService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+	WaveService
+	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
+
+	Taak: het verloop van een potje. (BUG-004)
+	- Leest alle instellingen uit WaveConfig.Match (aantal waves, pauzes, levens).
+	- Start(): begint een nieuw potje. Stop(): breekt het af.
+	- Koppelt de EnemyService aan de BaseService: een vijand aan het einde kost levens.
+	- Eindigt met Victory (alle waves gehaald), Defeat (basis vernietigd) of Stopped.
+	- Zet de attributen MatchState en CurrentWave op Workspace (voor de HUD later, en om te testen).
+
+	De wave-logica (groepen, Interval, DelayAfter, wachten tot alle vijanden weg zijn)
+	is precies dezelfde als in de oude WaveManager.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
+
+local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
+
+local LOG_PREFIX = "[WaveService]"
+local WAVE_END_CHECK_INTERVAL = 0.5 -- seconden; hetzelfde als in de oude WaveManager
+
+local DEFAULT_SETTINGS = {
+	AutoStart = true,
+	StartDelay = 3,
+	TotalWaves = 5,
+	Intermission = 5,
+	BaseMaxHealth = 100,
+}
+
+local WaveService = {}
+
+WaveService.State = {
+	Idle = "Idle", -- nog geen potje gestart
+	Starting = "Starting", -- wachten op wave 1
+	Running = "Running", -- een wave is bezig
+	Intermission = "Intermission", -- pauze tussen waves
+	Victory = "Victory", -- alle waves gehaald
+	Defeat = "Defeat", -- basis vernietigd
+	Stopped = "Stopped", -- afgebroken met Stop()
+}
+
+-- Argumenten: waveNumber
+WaveService.WaveStarted = Signal.new()
+WaveService.WaveCompleted = Signal.new()
+-- Argumenten: result (Victory, Defeat of Stopped), lastWave
+WaveService.MatchEnded = Signal.new()
+
+local initialized = false
+local pathOk = false
+local state = WaveService.State.Idle
+local currentWave = 0
+
+-- Ieder potje krijgt een nummer. Stop() of game over verhoogt het nummer,
+-- zodat de lus van het oude potje weet dat hij moet stoppen.
+local runId = 0
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
+
+local function setState(newState: string)
+	state = newState
+	Workspace:SetAttribute("MatchState", newState)
+end
+
+local function setWave(waveNumber: number)
+	currentWave = waveNumber
+	Workspace:SetAttribute("CurrentWave", waveNumber)
+end
+
+local function isMatchActive(): boolean
+	return state == WaveService.State.Starting
+		or state == WaveService.State.Running
+		or state == WaveService.State.Intermission
+end
+
+local function isValidNumber(value): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- Leest WaveConfig.Match en vervangt ontbrekende of ongeldige waarden door de standaard.
+local function readSettings()
+	local source = WaveConfig.Match
+	if type(source) ~= "table" then
+		warn(LOG_PREFIX, "WaveConfig.Match ontbreekt. Standaardinstellingen worden gebruikt.")
+		source = {}
+	end
+
+	local settings = {}
+	for key, default in pairs(DEFAULT_SETTINGS) do
+		local value = source[key]
+		local valid
+		if type(default) == "number" then
+			valid = isValidNumber(value) and value >= 0
+		else
+			valid = type(value) == type(default)
+		end
+		if valid then
+			settings[key] = value
+		else
+			if value ~= nil then
+				warn(LOG_PREFIX, string.format("Ongeldige waarde voor Match.%s (%s). Standaard %s wordt gebruikt.", key, tostring(value), tostring(default)))
+			end
+			settings[key] = default
+		end
+	end
+
+	settings.TotalWaves = math.floor(settings.TotalWaves)
+	if settings.TotalWaves < 1 then
+		warn(LOG_PREFIX, "Match.TotalWaves moet minstens 1 zijn. Standaard", DEFAULT_SETTINGS.TotalWaves, "wordt gebruikt.")
+		settings.TotalWaves = DEFAULT_SETTINGS.TotalWaves
+	end
+	if settings.BaseMaxHealth <= 0 then
+		warn(LOG_PREFIX, "Match.BaseMaxHealth moet groter dan 0 zijn. Standaard", DEFAULT_SETTINGS.BaseMaxHealth, "wordt gebruikt.")
+		settings.BaseMaxHealth = DEFAULT_SETTINGS.BaseMaxHealth
+	end
+	return settings
+end
+
+-- Wacht en geeft false terug als het potje intussen gestopt is.
+local function waitWhileCurrent(seconds: number, myRun: number): boolean
+	if seconds > 0 then
+		task.wait(seconds)
+	end
+	return runId == myRun
+end
+
+local function endMatch(result: string)
+	if not isMatchActive() then
+		return
+	end
+	runId += 1
+	setState(result)
+	if result ~= WaveService.State.Victory then
+		EnemyService.ClearAll()
+	end
+	print(string.format("%s Potje beëindigd: %s (wave %d)", LOG_PREFIX, result, currentWave))
+	WaveService.MatchEnded:Fire(result, currentWave)
+end
+
+--------------------------------------------------------------------------------
+-- Waves
+--------------------------------------------------------------------------------
+
+-- Speelt één wave af. Geeft false terug als het potje intussen gestopt is.
+local function runWave(waveNumber: number, myRun: number): boolean
+	print(string.format("%s Start Wave %d", LOG_PREFIX, waveNumber))
+	local groups = WaveConfig.GetWaveGroups(waveNumber)
+
+	for _, group in ipairs(groups) do
+		for _ = 1, group.Count do
+			if runId ~= myRun then
+				return false
+			end
+			EnemyService.Spawn(group.Type, waveNumber)
+			if not waitWhileCurrent(group.Interval, myRun) then
+				return false
+			end
+		end
+		if group.DelayAfter and group.DelayAfter > 0 then
+			if not waitWhileCurrent(group.DelayAfter, myRun) then
+				return false
+			end
+		end
+	end
+
+	-- Wacht tot alle vijanden van deze wave verslagen zijn of het einde hebben bereikt.
+	local enemiesFolder = EnemyService.GetEnemiesFolder()
+	while #enemiesFolder:GetChildren() > 0 do
+		if not waitWhileCurrent(WAVE_END_CHECK_INTERVAL, myRun) then
+			return false
+		end
+	end
+
+	print(string.format("%s Wave %d voltooid!", LOG_PREFIX, waveNumber))
+	return true
+end
+
+local function runMatch(settings, myRun: number)
+	if not waitWhileCurrent(settings.StartDelay, myRun) then
+		return
+	end
+
+	for waveNumber = 1, settings.TotalWaves do
+		setWave(waveNumber)
+		setState(WaveService.State.Running)
+		WaveService.WaveStarted:Fire(waveNumber)
+
+		if not runWave(waveNumber, myRun) then
+			return
+		end
+		WaveService.WaveCompleted:Fire(waveNumber)
+
+		if waveNumber < settings.TotalWaves then
+			setState(WaveService.State.Intermission)
+			if not waitWhileCurrent(settings.Intermission, myRun) then
+				return
+			end
+		end
+	end
+
+	endMatch(WaveService.State.Victory)
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Eén keer aanroepen bij het opstarten van de server. Geeft false als er geen geldig pad is.
+function WaveService.Init(): boolean
+	if initialized then
+		return pathOk
+	end
+	initialized = true
+
+	pathOk = EnemyService.Init()
+
+	EnemyService.EnemyReachedEnd:Connect(function(enemyTypeKey, baseDamage)
+		if isMatchActive() then
+			BaseService.ApplyDamage(baseDamage, enemyTypeKey)
+		end
+	end)
+
+	BaseService.Destroyed:Connect(function()
+		endMatch(WaveService.State.Defeat)
+	end)
+
+	setWave(0)
+	setState(WaveService.State.Idle)
+	return pathOk
+end
+
+-- Leest WaveConfig.Match.AutoStart. Geeft true als het potje vanzelf moet starten.
+function WaveService.ShouldAutoStart(): boolean
+	return readSettings().AutoStart
+end
+
+-- Start een nieuw potje. Geeft false als dat niet kan.
+function WaveService.Start(): boolean
+	assert(initialized, "WaveService.Init() moet eerst worden aangeroepen")
+	if not pathOk then
+		warn(LOG_PREFIX, "Geen geldig pad. Het potje kan niet starten.")
+		return false
+	end
+	if isMatchActive() then
+		warn(LOG_PREFIX, "Er is al een potje bezig.")
+		return false
+	end
+
+	local settings = readSettings()
+	EnemyService.ClearAll()
+	BaseService.Reset(settings.BaseMaxHealth)
+
+	runId += 1
+	local myRun = runId
+	setWave(0)
+	setState(WaveService.State.Starting)
+	print(string.format("%s Potje gestart: %d waves, %s levens", LOG_PREFIX, settings.TotalWaves, tostring(settings.BaseMaxHealth)))
+
+	task.spawn(runMatch, settings, myRun)
+	return true
+end
+
+-- Breekt het huidige potje af en verwijdert alle vijanden. Geeft false als er geen potje bezig is.
+function WaveService.Stop(): boolean
+	if not isMatchActive() then
+		return false
+	end
+	endMatch(WaveService.State.Stopped)
+	return true
+end
+
+function WaveService.GetState(): string
+	return state
+end
+
+function WaveService.GetCurrentWave(): number
+	return currentWave
+end
+
+return WaveService
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000005"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+	WaveManager
+	Plek in Studio: ServerScriptService > WaveManager (Script)
+
+	Opstartscript: zet de WaveService klaar en start het potje als
+	WaveConfig.Match.AutoStart aan staat.
+
+	Het verloop van een potje staat in ServerScriptService > Services > WaveService.
+	De instellingen (aantal waves, pauzes, levens) staan in
+	ReplicatedStorage > Modules > WaveConfig, onder WaveConfig.Match.
+]]
+
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
+
+if not WaveService.Init() then
+	warn("[WaveManager] Geen geldig pad gevonden. Het potje wordt niet gestart.")
+	return
+end
+
+if WaveService.ShouldAutoStart() then
+	WaveService.Start()
+else
+	print("[WaveManager] AutoStart staat uit (WaveConfig.Match.AutoStart). Het potje wacht op WaveService.Start().")
+end
+]]></ProtectedString></Properties></Item></roblox>

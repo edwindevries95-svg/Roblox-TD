@@ -20,6 +20,8 @@ Huidige scripts:
 | `ServerScriptService/Services/WaveService.lua` | ServerScriptService > Services > WaveService | ModuleScript |
 | `ServerScriptService/WaveManager.server.lua` | ServerScriptService > WaveManager | Script |
 
+Alles in één keer in Studio laden: zie [Import/README.md](Import/README.md).
+
 Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Naam.client.lua` een LocalScript.
 
 ## Huidige objecten in Studio die geen script zijn

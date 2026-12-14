@@ -22,6 +22,7 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- `Roblox/Import/`: importbestanden (`.rbxmx`) om alle scripts in één keer in Roblox Studio te laden, plus `tools/build_import_files.py` om ze opnieuw te maken.
 - `Development/TechnicalAudit.md`: audit van de bestaande scripts en het plan in drie stappen.
 
 ### Toegevoegd
