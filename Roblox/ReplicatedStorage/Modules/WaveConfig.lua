@@ -4,15 +4,15 @@ WaveConfig.EnemyTypes = {
 	CinderRunner = {
 		DisplayName = "Cinder Runner",
 		ModelName = "CinderRunner",
-		MaxHealth = 65,
-		WalkSpeed = 16,
+		MaxHealth = 40, -- was 65 (playtest 14-12-2026: wave 1 niet te halen)
+		WalkSpeed = 13, -- was 16
 		RewardCash = 12,
 		BaseDamage = 1,
 	},
 	ObsidianBrute = {
 		DisplayName = "Obsidian Brute",
 		ModelName = "ObsidianBrute",
-		MaxHealth = 260,
+		MaxHealth = 220, -- was 260
 		WalkSpeed = 8,
 		RewardCash = 28,
 		BaseDamage = 3,
@@ -20,8 +20,8 @@ WaveConfig.EnemyTypes = {
 	EmberFiend = {
 		DisplayName = "Ember Fiend",
 		ModelName = "EmberFiend",
-		MaxHealth = 120,
-		WalkSpeed = 12,
+		MaxHealth = 90, -- was 120
+		WalkSpeed = 10, -- was 12
 		RewardCash = 18,
 		BaseDamage = 2,
 	},
@@ -30,10 +30,11 @@ WaveConfig.EnemyTypes = {
 -- Elke wave bevat een lijst met groepen: { Type, Count, Interval, DelayAfter }
 WaveConfig.Waves = {
 	[1] = {
-		{ Type = "CinderRunner", Count = 6, Interval = 1.1, DelayAfter = 2.0 },
+		-- Leerwave: met het startbudget (2 Boogschutters) moet je deze kunnen halen.
+		{ Type = "CinderRunner", Count = 5, Interval = 2.0, DelayAfter = 2.0 },
 	},
 	[2] = {
-		{ Type = "CinderRunner", Count = 8, Interval = 0.9, DelayAfter = 2.5 },
+		{ Type = "CinderRunner", Count = 8, Interval = 1.4, DelayAfter = 2.5 },
 		{ Type = "EmberFiend", Count = 3, Interval = 1.4, DelayAfter = 2.0 },
 	},
 	[3] = {

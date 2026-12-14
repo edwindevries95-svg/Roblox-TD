@@ -35,6 +35,13 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **BUG-006 balans eerste waves** (playtest eigenaar 14-12-2026: "te weinig damage of te veel health"). Doorgerekend met een simulatie op de echte map Lanternroot Glade:
+  - Cinder Runner: 40 HP (was 65), snelheid 13 (was 16).
+  - Ember Fiend: 90 HP (was 120), snelheid 10 (was 12).
+  - Obsidian Brute: 220 HP (was 260).
+  - Wave 1: 5 Cinder Runners met 2 s ertussen (was 6 met 1,1 s). Wave 2: Cinder Runners met 1,4 s ertussen (was 0,9 s).
+  - Boogschutter: 15 schade (was 12).
+  - Resultaat in de simulatie (alleen Boogschutters, startbudget 500): voor 0 / 4 / 21 / 40 / 70 levens kwijt na wave 1 tot 5 (was 5 / 18 / 43 / 78 en verloren in wave 5).
 - **BUG-005 onderzoek:** de CombatService schrijft nu `[CombatService] Klaar`, `Eerste aanval: ...` en per wave `Wave N: X aanvallen door Y Guardians` in de Output. De pijlen en bollen zijn groter en vliegen langzamer, met een flits bij de schutter. Nog niet getest in Studio.
 - **Fase 3, stap F – lobby, wereld kiezen, voorbereiding en de eerste echte map** (verzoek eigenaar):
   - **Lobby Prism Haven** (GDD hoofdstuk 15): zwevend eiland op 300 studs hoogte met de Heartshard en vijf portalen. Alleen **Verdant Isles** is open; de andere werelden tonen "Binnenkort". Loop naar het groene portaal en houd **E** ingedrukt.

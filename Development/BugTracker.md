@@ -4,7 +4,8 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
-| BUG-005 | 2026-12-14 | CombatService / VFXController | Gemeld door eigenaar na de Studio-test van stap F: "ik zie de poppetjes niet schieten". Oorzaak nog onbekend. In de nagebootste omgeving schieten Guardians wel. | Hoog | In onderzoek: extra meldingen in de Output en beter zichtbare pijlen toegevoegd |
+| BUG-006 | 2026-12-14 | WaveConfig / GuardianConfig | Balans: in de eerste waves gaan vijanden er bijna allemaal doorheen. Simulatie op de echte map: met het startbudget (2 Boogschutters, beste plekken) komen 5 van de 6 vijanden in wave 1 erdoor. Oorzaak: vijanden te snel en te sterk voor het kleine stuk pad binnen de range. | Middel | Opgelost (vijanden langzamer en zwakker, wave 1 rustiger, Boogschutter 15 schade). Nog niet getest in Studio |
+| BUG-005 | 2026-12-14 | CombatService / VFXController | Gemeld door eigenaar: "ik zie de poppetjes niet schieten". Na de extra meldingen en grotere pijlen ziet de eigenaar wel schade, maar te weinig (zie BUG-006). | Hoog | Schieten werkt volgens de eigenaar (14-12-2026). Pijlen beter zichtbaar gemaakt |
 | BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost, getest in Studio (14-12-2026) |
 | BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Opgelost, getest in Studio (14-12-2026) |
 | BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost, getest in Studio (14-12-2026) |

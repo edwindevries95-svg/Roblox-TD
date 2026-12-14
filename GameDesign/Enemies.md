@@ -12,9 +12,9 @@ Iedere vijand stelt de speler één vraag, en iedere vraag heeft minstens twee a
 
 | # | Vijand | Type | HP | Snelheid | Essence | Schade aan basis | Speciaal | Eerste wave | Antwoord |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Ember Fiend | Basic | 120 | 12 | 18 | 2 | – | 1 | Alles |
-| 2 | Cinder Runner | Fast | 65 | 16 | 12 | 1 | Komt in zwermen | 1 | Frostpup, Sparkwright, Emberkit |
-| 3 | Obsidian Brute | Tank | 260 (voorstel: 450) | 8 | 28 | 3 | Armor 40% tegen Physical | 3 | Lyra, Hexa, Arcane-schade |
+| 1 | Ember Fiend | Basic | 90 (was 120) | 10 (was 12) | 18 | 2 | – | 1 | Alles |
+| 2 | Cinder Runner | Fast | 40 (was 65) | 13 (was 16) | 12 | 1 | Komt in zwermen | 1 | Frostpup, Sparkwright, Emberkit |
+| 3 | Obsidian Brute | Tank | 220 (was 260) | 8 | 28 | 3 | Armor 40% tegen Physical | 3 | Lyra, Hexa, Arcane-schade |
 | 4 | Gloomwisp | Flying | 90 | 11 | 15 | 2 | Alleen te raken door Guardians met "lucht" | 5 | Shardwing, Thornling, Lyra |
 | 5 | Prism Sentinel | Shielded | 150 + 200 schild | 9 | 30 | 3 | Schild eerst. Slows en stuns half zolang het schild er is. | 7 | Sparkwright, Seraphine, Arcane |
 | 6 | Mossmender | Regenerating | 220 | 10 | 24 | 2 | 4% max HP per seconde terug na 2 s zonder schade. Burn blokkeert dit. | 9 | Emberkit, constante schade |
@@ -22,6 +22,8 @@ Iedere vijand stelt de speler één vraag, en iedere vraag heeft minstens twee a
 | 8 | Riftstalker | Blink | 160 | 11 | 22 | 2 | Springt elke 5 s 8 studs vooruit, behalve als hij vertraagd of gestund is | 14 | Frostpup, Brakka, Sylvaran |
 | 9 | Hollow Shade | Veiled | 140 | 12 | 25 | 2 | Onzichtbaar tot een Guardian met True Sight hem ziet | 16 | Shardwing Scout, Kael (pad A) |
 | 10 | Runebound Colossus | Elite | 2.400 | 6 | 200 | 15 | Armor 40%. Aura: vijanden in de buurt +20% snelheid. Op 50% HP: grondslag, Guardians binnen 8 studs 2 s uitgeschakeld. | 10 en 20 | Hexa + Lyra, Vesper, focus |
+
+**Playtest 14-12-2026 (Fase 3):** de eerste drie vijanden zijn langzamer en zwakker gemaakt (BUG-006). Met de oude waarden haalde je wave 1 niet met het startbudget. De andere vijanden zijn nog niet gebouwd; hun waarden stellen we bij als ze er zijn.
 
 HP is de waarde op wave 1. De HP op wave *w* is HP × (1 + 0,22 × (w − 1)): op wave 30 dus 7,4 keer zo veel. Dat is de formule die al in `WaveConfig.GetHealthMultiplier` staat.
 
