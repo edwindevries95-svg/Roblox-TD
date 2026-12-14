@@ -27,6 +27,7 @@ Huidige scripts:
 | `StarterPlayer/StarterPlayerScripts/ClientMain.client.lua` | StarterPlayer > StarterPlayerScripts > ClientMain | LocalScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > HUDController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/PlacementController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > PlacementController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/SelectionController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > SelectionController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/VFXController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > VFXController | ModuleScript |
 
 Alles in één keer in Studio laden: zie [Import/README.md](Import/README.md).
@@ -38,5 +39,5 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 - `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend` en `ObsidianBrute` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
 - `ReplicatedStorage > GuardianTemplates`: model `Boogschutter` (tijdelijk, van blokken; uit `Import/TestSetup/`). Moet een PrimaryPart hebben; een onzichtbaar part `Muzzle` geeft aan waar pijlen vandaan komen.
 - `Workspace > Waypoints`: Parts met de namen `1`, `2`, `3`, ...
-- Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianFired`), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
+- Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianAction`, `GuardianFired`), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
 - Optioneel: `Workspace > PlacementZones` met Parts. Bestaat die map, dan mag je alleen daarop Guardians plaatsen.

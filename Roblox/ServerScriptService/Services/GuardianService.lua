@@ -2,7 +2,7 @@
 	GuardianService
 	Plek in Studio: ServerScriptService > Services > GuardianService (ModuleScript)
 
-	Taak: Guardians plaatsen (GDD hoofdstuk 16). Later ook upgraden en verkopen.
+	Taak: Guardians plaatsen, upgraden en verkopen, en hun doelkeuze instellen (GDD hoofdstuk 4 en 16).
 
 	Hoe plaatsen werkt:
 	1. De client vraagt via ReplicatedStorage > Remotes > PlaceGuardian:
@@ -18,8 +18,14 @@
 	3. Pas als alles klopt, betaalt de speler en zet de server de Guardian neer.
 	   De client krijgt terug: gelukt (true/false) en een bericht.
 
+	Upgraden, verkopen en doelkeuze gaan via ReplicatedStorage > Remotes > GuardianAction
+	(actie, Uid van de Guardian, extra). Ook daar controleert de server alles: is het jouw
+	Guardian, is er een potje bezig, heb je genoeg Essence, bestaat het pad.
+
 	Guardians staan in Workspace > ActiveGuardians. Ze zijn helemaal anchored en
 	botsen nergens mee. Het aanvallen zit in de CombatService.
+	Ieder model heeft attributen die de client kan lezen: Uid, GuardianId, OwnerUserId,
+	Level, Path, TargetMode, Invested, PlacedWave.
 
 	PlacementZones: maak je later een map Workspace > PlacementZones met Parts, dan mag
 	je alleen nog op die Parts plaatsen. Zonder die map mag het overal op de grond.
@@ -54,9 +60,11 @@ local initialized = false
 local guardiansFolder: Folder
 local templatesFolder: Instance
 local lastRequestTime: { [Player]: number } = {}
+local nextUid = 0
 
 -- Alle geplaatste Guardians. Ieder record:
--- { Model, Owner, OwnerUserId, GuardianId, Stats, Position (op de grond), Cooldown, Muzzle }
+-- { Uid, Model, Owner, OwnerUserId, GuardianId, Level, Path, TargetMode, Invested, PlacedWave,
+--   Stats (actuele stats na upgrades), Position (op de grond), Cooldown, Muzzle }
 local guardians = {}
 
 -- Per template: hoe hoog het draaipunt (pivot) boven de onderkant van het model zit.
@@ -159,6 +167,32 @@ local function spawnModel(template: Model, groundPosition: Vector3): Model
 	return model
 end
 
+local function findOwnedRecord(player: Player, uid: any)
+	if type(uid) ~= "number" or uid ~= uid then
+		return nil, "Ongeldig verzoek."
+	end
+	for _, record in ipairs(guardians) do
+		if record.Uid == uid then
+			if record.Owner ~= player then
+				return nil, "Dit is niet jouw Guardian."
+			end
+			return record, nil
+		end
+	end
+	return nil, "Deze Guardian bestaat niet meer."
+end
+
+-- Zet de stats opnieuw na een upgrade en schrijft de attributen voor de client.
+local function refreshRecord(record)
+	record.Stats = GuardianConfig.GetStats(record.GuardianId, record.Level, record.Path)
+	local model = record.Model
+	model:SetAttribute("Level", record.Level)
+	model:SetAttribute("Path", record.Path or "")
+	model:SetAttribute("TargetMode", record.TargetMode)
+	model:SetAttribute("Invested", record.Invested)
+	model:SetAttribute("PlacedWave", record.PlacedWave)
+end
+
 local function removeRecord(record)
 	local index = table.find(guardians, record)
 	if index then
@@ -230,26 +264,117 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 
 	-- 7. Neerzetten.
 	local model = spawnModel(template, groundPosition)
+	nextUid += 1
+	model:SetAttribute("Uid", nextUid)
 	model:SetAttribute("GuardianId", guardianId)
 	model:SetAttribute("OwnerUserId", player.UserId)
 
 	local muzzle = model:FindFirstChild("Muzzle", true)
 	local record = {
+		Uid = nextUid,
 		Model = model,
 		Owner = player,
 		OwnerUserId = player.UserId,
 		GuardianId = guardianId,
-		Stats = stats,
+		Level = 0,
+		Path = nil,
+		TargetMode = GuardianConfig.TargetModes[1],
+		Invested = stats.Cost,
+		PlacedWave = WaveService.GetCurrentWave(),
+		Stats = nil,
 		Position = groundPosition,
 		Cooldown = 0,
 		Muzzle = if muzzle and muzzle:IsA("BasePart") then muzzle else nil,
 	}
+	refreshRecord(record)
 	table.insert(guardians, record)
 
 	print(string.format("%s %s plaatste %s voor %d Essence", LOG_PREFIX, player.Name, stats.DisplayName, stats.Cost))
 	GuardianService.GuardianPlaced:Fire(player, guardianId, model)
 	return true, stats.DisplayName .. " geplaatst."
 end
+
+--------------------------------------------------------------------------------
+-- Upgraden, verkopen, doelkeuze
+--------------------------------------------------------------------------------
+
+-- Upgrade een Guardian één niveau. Bij upgrade 3 moet path "A" of "B" zijn.
+function GuardianService.TryUpgrade(player: Player, uid: any, path: any): (boolean, string)
+	if not WaveService.IsMatchActive() then
+		return false, "Er is geen potje bezig."
+	end
+	local record, problem = findOwnedRecord(player, uid)
+	if not record then
+		return false, problem :: string
+	end
+
+	local base = GuardianConfig.Guardians[record.GuardianId]
+	local nextLevel = record.Level + 1
+	if nextLevel > GuardianConfig.MaxUpgrade then
+		return false, "Deze Guardian is al maximaal geüpgraded."
+	end
+
+	local chosenPath = record.Path
+	if nextLevel == GuardianConfig.PathChoiceLevel then
+		if type(path) ~= "string" or not (base.Paths and base.Paths[path]) then
+			return false, "Kies eerst pad A of B."
+		end
+		chosenPath = path
+	end
+
+	local cost = GuardianConfig.GetUpgradeCost(record.GuardianId, nextLevel) :: number
+	if not EssenceService.TrySpend(player, cost, "upgrade " .. record.GuardianId) then
+		return false, string.format("Te weinig Essence (%d nodig).", cost)
+	end
+
+	record.Level = nextLevel
+	record.Path = chosenPath
+	record.Invested += cost
+	refreshRecord(record)
+
+	print(string.format("%s %s upgradede %s naar %d%s voor %d Essence", LOG_PREFIX, player.Name, base.DisplayName, nextLevel, if chosenPath then " (pad " .. chosenPath .. ")" else "", cost))
+	return true, string.format("%s: upgrade %d.", base.DisplayName, nextLevel)
+end
+
+-- Verkoopt een Guardian. 70% terug, 100% in dezelfde wave waarin hij geplaatst is.
+function GuardianService.TrySell(player: Player, uid: any): (boolean, string)
+	if not WaveService.IsMatchActive() then
+		return false, "Er is geen potje bezig."
+	end
+	local record, problem = findOwnedRecord(player, uid)
+	if not record then
+		return false, problem :: string
+	end
+
+	local sameWave = record.PlacedWave == WaveService.GetCurrentWave()
+	local refund = GuardianConfig.GetSellValue(record.Invested, sameWave)
+	local name = GuardianConfig.Guardians[record.GuardianId].DisplayName
+	removeRecord(record)
+	EssenceService.Add(player, refund, "verkopen " .. record.GuardianId)
+
+	print(string.format("%s %s verkocht %s voor %d Essence", LOG_PREFIX, player.Name, name, refund))
+	return true, string.format("%s verkocht: +%d Essence.", name, refund)
+end
+
+-- Zet de doelkeuze: "First", "Last", "Strongest", "Weakest" of "Closest".
+function GuardianService.TrySetTargetMode(player: Player, uid: any, mode: any): (boolean, string)
+	local record, problem = findOwnedRecord(player, uid)
+	if not record then
+		return false, problem :: string
+	end
+	if type(mode) ~= "string" or not table.find(GuardianConfig.TargetModes, mode) then
+		return false, "Ongeldig verzoek."
+	end
+	record.TargetMode = mode
+	refreshRecord(record)
+	return true, "Doel: " .. (GuardianConfig.TargetModeNames[mode] or mode)
+end
+
+local ACTIONS = {
+	Upgrade = GuardianService.TryUpgrade,
+	Sell = GuardianService.TrySell,
+	SetTargetMode = GuardianService.TrySetTargetMode,
+}
 
 --------------------------------------------------------------------------------
 -- Publieke functies
@@ -287,18 +412,47 @@ function GuardianService.Init()
 		placeRemote.Parent = remotes
 	end
 
-	placeRemote.OnServerInvoke = function(player: Player, guardianId, position)
-		-- Rate limit per speler (GDD: maximaal 10 plaatsingen per seconde).
+	local actionRemote = remotes:FindFirstChild("GuardianAction")
+	if not actionRemote then
+		actionRemote = Instance.new("RemoteFunction")
+		actionRemote.Name = "GuardianAction"
+		actionRemote.Parent = remotes
+	end
+
+	-- Rate limit per speler (GDD: maximaal 10 verzoeken per seconde). Geeft true als het mag.
+	local function allowRequest(player: Player): boolean
 		local now = os.clock()
 		local last = lastRequestTime[player]
 		if last and now - last < GuardianConfig.Placement.RequestCooldown then
-			return false, "Even wachten."
+			return false
 		end
 		lastRequestTime[player] = now
+		return true
+	end
 
+	placeRemote.OnServerInvoke = function(player: Player, guardianId, position)
+		if not allowRequest(player) then
+			return false, "Even wachten."
+		end
 		local ok, success, message = pcall(GuardianService.TryPlace, player, guardianId, position)
 		if not ok then
 			warn(LOG_PREFIX, "Fout bij plaatsen:", success)
+			return false, "Er ging iets mis."
+		end
+		return success, message
+	end
+
+	actionRemote.OnServerInvoke = function(player: Player, action, uid, extra)
+		if not allowRequest(player) then
+			return false, "Even wachten."
+		end
+		local handler = if type(action) == "string" then ACTIONS[action] else nil
+		if not handler then
+			return false, "Ongeldig verzoek."
+		end
+		local ok, success, message = pcall(handler, player, uid, extra)
+		if not ok then
+			warn(LOG_PREFIX, "Fout bij", action, ":", success)
 			return false, "Er ging iets mis."
 		end
 		return success, message

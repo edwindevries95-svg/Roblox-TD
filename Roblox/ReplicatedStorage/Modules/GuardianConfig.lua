@@ -20,6 +20,10 @@ local GuardianConfig = {}
 --   AttackInterval  seconden tussen twee aanvallen
 --   Range           bereik in studs (gemeten vanaf het midden van de Guardian, in de breedte)
 --   MaxOnField      hoeveel van deze Guardian één speler tegelijk mag hebben (GDD: Common 6)
+--   Targets         op hoeveel vijanden hij tegelijk schiet (standaard 1)
+--   Paths           de twee upgradepaden (A en B) vanaf upgrade 3. Per upgrade-niveau de
+--                   aanpassingen bovenop de algemene upgrades (zie GuardianConfig.Upgrades):
+--                   DamageMult, RangeMult, RangeAdd, IntervalMult (lager = sneller), Targets
 GuardianConfig.Guardians = {
 	Boogschutter = {
 		DisplayName = "Boogschutter",
@@ -29,7 +33,47 @@ GuardianConfig.Guardians = {
 		AttackInterval = 1.0,
 		Range = 14,
 		MaxOnField = 6,
+		Targets = 1,
+		Paths = {
+			A = {
+				DisplayName = "Dubbel schot",
+				Description = "Schiet op 2 vijanden tegelijk (-20% schade per pijl). Upgrade 4: 3 vijanden.",
+				[3] = { Targets = 2, DamageMult = 0.8 },
+				[4] = { Targets = 3, DamageMult = 1.15 },
+			},
+			B = {
+				DisplayName = "Zware pijl",
+				Description = "+60% schade en +4 range. Upgrade 4: nog sterker en sneller.",
+				[3] = { DamageMult = 1.6, RangeAdd = 4 },
+				[4] = { DamageMult = 1.35, IntervalMult = 0.85 },
+			},
+		},
 	},
+}
+
+-- Algemene upgrades in het potje (GDD hoofdstuk 4). Geldt voor iedere Guardian.
+-- CostMult: kosten als factor van de plaatsingskosten. Volledig upgraden kost 6,1 x de plaatsingskosten.
+GuardianConfig.Upgrades = {
+	[1] = { CostMult = 0.6, DamageMult = 1.3 },
+	[2] = { CostMult = 0.9, DamageMult = 1.2, RangeMult = 1.1 },
+	[3] = { CostMult = 1.4 }, -- plus het gekozen pad
+	[4] = { CostMult = 2.2 }, -- plus het gekozen pad
+}
+GuardianConfig.MaxUpgrade = 4
+GuardianConfig.PathChoiceLevel = 3 -- bij deze upgrade kies je pad A of B
+
+-- Verkopen (GDD hoofdstuk 3): 70% terug, 100% in dezelfde wave waarin je hem plaatste.
+GuardianConfig.SellRefund = 0.7
+GuardianConfig.SellRefundSameWave = 1.0
+
+-- Doelkeuze (GDD hoofdstuk 4). De eerste is de standaard.
+GuardianConfig.TargetModes = { "First", "Last", "Strongest", "Weakest", "Closest" }
+GuardianConfig.TargetModeNames = {
+	First = "Eerste",
+	Last = "Laatste",
+	Strongest = "Sterkste",
+	Weakest = "Zwakste",
+	Closest = "Dichtstbij",
 }
 
 -- Volgorde van de knoppen onderin het scherm.
@@ -44,5 +88,57 @@ GuardianConfig.Placement = {
 	MaxGroundSlope = 30, -- graden; steilere grond telt niet als plaatsbaar
 	RequestCooldown = 0.1, -- seconden tussen twee plaatsverzoeken van één speler (GDD: max 10 per seconde)
 }
+
+--------------------------------------------------------------------------------
+-- Rekenfuncties. Server en client gebruiken dezelfde, zodat het scherm klopt met wat de server doet.
+--------------------------------------------------------------------------------
+
+-- De stats van een Guardian op een bepaald upgrade-niveau (0-4) met pad "A", "B" of nil.
+-- Geeft { Damage, Range, AttackInterval, Targets } terug, of nil als de Guardian niet bestaat.
+function GuardianConfig.GetStats(guardianId: string, level: number, path: string?)
+	local base = GuardianConfig.Guardians[guardianId]
+	if not base then
+		return nil
+	end
+	local stats = {
+		Damage = base.Damage,
+		Range = base.Range,
+		AttackInterval = base.AttackInterval,
+		Targets = base.Targets or 1,
+	}
+	for upgradeLevel = 1, math.min(level, GuardianConfig.MaxUpgrade) do
+		local changes = { GuardianConfig.Upgrades[upgradeLevel] }
+		if upgradeLevel >= GuardianConfig.PathChoiceLevel and path and base.Paths and base.Paths[path] then
+			table.insert(changes, base.Paths[path][upgradeLevel])
+		end
+		for _, change in ipairs(changes) do
+			stats.Damage *= change.DamageMult or 1
+			stats.Range = stats.Range * (change.RangeMult or 1) + (change.RangeAdd or 0)
+			stats.AttackInterval *= change.IntervalMult or 1
+			stats.Targets = change.Targets or stats.Targets
+		end
+	end
+	stats.Damage = math.floor(stats.Damage * 10 + 0.5) / 10
+	stats.Range = math.floor(stats.Range * 10 + 0.5) / 10
+	stats.AttackInterval = math.floor(stats.AttackInterval * 100 + 0.5) / 100
+	return stats
+end
+
+-- Wat kost de upgrade naar dit niveau (1-4)? Geeft nil als dat niveau niet bestaat.
+function GuardianConfig.GetUpgradeCost(guardianId: string, toLevel: number): number?
+	local base = GuardianConfig.Guardians[guardianId]
+	local upgrade = GuardianConfig.Upgrades[toLevel]
+	if not base or not upgrade then
+		return nil
+	end
+	return math.floor(base.Cost * upgrade.CostMult + 0.5)
+end
+
+-- Hoeveel Essence krijg je terug bij verkopen?
+-- invested: alles wat erin zit (plaatsen + upgrades). sameWave: verkocht in de wave van plaatsen.
+function GuardianConfig.GetSellValue(invested: number, sameWave: boolean): number
+	local factor = if sameWave then GuardianConfig.SellRefundSameWave else GuardianConfig.SellRefund
+	return math.floor(invested * factor)
+end
 
 return GuardianConfig

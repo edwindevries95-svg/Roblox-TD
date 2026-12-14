@@ -355,6 +355,11 @@ end
 -- Start
 --------------------------------------------------------------------------------
 
+-- True terwijl de speler een Guardian aan het plaatsen is. Gebruikt door de SelectionController.
+function PlacementController.IsPlacing(): boolean
+	return selectedId ~= nil
+end
+
 function PlacementController.Init()
 	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates")
 	placeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlaceGuardian")

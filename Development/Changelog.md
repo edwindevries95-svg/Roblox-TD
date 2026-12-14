@@ -14,6 +14,9 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- `EnemyService`: nieuwe functie `FindTargets()` met doelkeuze en meerdere doelen. `FindFirstInRange()` gebruikt die nu.
+- `CombatService` gebruikt de doelkeuze en het aantal doelen van iedere Guardian.
+- `GuardianConfig`: upgrades, paden, verkoopwaarde, doelkeuzes en de rekenfuncties `GetStats`, `GetUpgradeCost`, `GetSellValue`.
 - `EnemyService`: nieuwe functies `GetDistanceToPath()` en `FindFirstInRange()`.
 - `WaveService`: nieuw signaal `MatchStarted` en functie `IsMatchActive()`. Bij een nieuw potje wordt het veld leeggemaakt.
 - `WaveManager` start nu ook de GuardianService en de CombatService.
@@ -32,6 +35,14 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Fase 3, stap D – upgraden, verkopen en doelkeuze (GDD hoofdstuk 4):**
+  - Upgrade 0-4. Kosten 0,6 / 0,9 / 1,4 / 2,2 × de plaatsingskosten (Boogschutter: 120, 180, 280, 440). Upgrade 1: +30% schade, upgrade 2: +20% schade en +10% range, upgrade 3 en 4: het gekozen pad.
+  - Boogschutter pad A *Dubbel schot* (2 doelen, upgrade 4: 3 doelen) en pad B *Zware pijl* (+60% schade, +4 range, upgrade 4 sneller).
+  - Verkopen: 70% van alles wat erin zit, 100% in dezelfde wave waarin je hem plaatste.
+  - Doelkeuze: Eerste, Laatste, Sterkste, Zwakste, Dichtstbij.
+  - Nieuw `Remotes > GuardianAction` (Upgrade, Sell, SetTargetMode). De server controleert of het jouw Guardian is, of er een potje bezig is, het pad en je Essence.
+  - Client: nieuw `Controllers > SelectionController`. Klik op je eigen Guardian voor een paneel rechts met stats, upgrade, pad A/B, doel en verkopen.
+  - Nog niet getest in Studio.
 - **Fase 3, stap B en C – de eerste Guardian (Boogschutter):**
   - `ReplicatedStorage > Modules > GuardianConfig`: stats per Guardian en regels voor plaatsen. Boogschutter: 200 Essence, 12 schade, 1 aanval per seconde, range 14 (Common DPS uit het GDD).
   - `ServerScriptService > Services > GuardianService`: plaatsen via `Remotes > PlaceGuardian`. De server controleert type, NaN, rate limit, potje bezig, grond, helling, PlacementZones, afstand tot pad en andere Guardians, limieten (solo 20, co-op 12, Boogschutter 6) en Essence.

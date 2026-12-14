@@ -41,4 +41,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Essence (geld in een potje) | `Roblox/ServerScriptService/Services/EssenceService.lua` | Fase 3 stap A (wacht op Studio-test) |
 | Guardians aanvallen | `Roblox/ServerScriptService/Services/CombatService.lua` | Fase 3 stap B (wacht op Studio-test) |
 | Guardians plaatsen | `GuardianService.lua`, `PlacementController.lua` | Fase 3 stap C (wacht op Studio-test) |
+| Upgraden, verkopen, doelkeuze | `GuardianService.lua`, `SelectionController.lua` | Fase 3 stap D (wacht op Studio-test) |
 | HUD (levens, wave, Essence) | `Roblox/StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | Fase 3 stap C (wacht op Studio-test) |

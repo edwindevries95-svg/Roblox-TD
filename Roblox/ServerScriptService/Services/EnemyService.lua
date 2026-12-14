@@ -20,7 +20,7 @@
 	- De attributen EnemyType, RewardCash en BaseDamage.
 	- Het signaal EnemyKilled vuurt één keer als een vijand doodgaat (Health 0).
 	  Niet als hij het einde haalt of als het potje stopt.
-	- FindFirstInRange() geeft Guardians de vijand die het verst langs het pad is.
+	- FindTargets() geeft Guardians hun doelen (Eerste, Laatste, Sterkste, Zwakste, Dichtstbij).
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
 ]]
 
@@ -294,24 +294,55 @@ function EnemyService.GetDistanceToPath(position: Vector3): number
 	return PathMath.HorizontalDistanceToPath(position, pathPoints)
 end
 
--- Zoekt de levende vijand binnen range die het verst langs het pad is (targeting "Eerste").
--- Range wordt in de breedte gemeten (X en Z), vanaf position.
--- Geeft model, humanoid en root part terug, of nil als er niemand in range is.
-function EnemyService.FindFirstInRange(position: Vector3, range: number): (Model?, Humanoid?, BasePart?)
+-- Hoe goed past een vijand bij een doelkeuze? Hoger = liever.
+local TARGET_SCORES = {
+	First = function(enemy) return enemy.Distance end,
+	Last = function(enemy) return -enemy.Distance end,
+	Strongest = function(enemy) return enemy.Humanoid.Health end,
+	Weakest = function(enemy) return -enemy.Humanoid.Health end,
+	Closest = function(_enemy, distanceSquared) return -distanceSquared end,
+}
+
+-- Zoekt levende vijanden binnen range, gesorteerd volgens de doelkeuze:
+-- "First" (verst langs het pad), "Last", "Strongest", "Weakest" of "Closest".
+-- Range wordt in de breedte gemeten (X en Z), vanaf position. count = maximaal aantal doelen.
+-- Geeft een lijst { { Model, Humanoid, Root }, ... } terug, de beste eerst. Leeg als niemand in range is.
+function EnemyService.FindTargets(position: Vector3, range: number, mode: string?, count: number?)
+	local scoreOf = TARGET_SCORES[mode or "First"] or TARGET_SCORES.First
+	local wanted = math.max(1, math.floor(count or 1))
 	local rangeSquared = range * range
-	local best = nil
+
+	local candidates = {}
 	for _, enemy in ipairs(activeEnemies) do
-		if enemy.Alive and enemy.Humanoid.Health > 0 and (best == nil or enemy.Distance > best.Distance) then
+		if enemy.Alive and enemy.Humanoid.Health > 0 then
 			local enemyPosition = enemy.Root.Position
 			local dx = enemyPosition.X - position.X
 			local dz = enemyPosition.Z - position.Z
-			if dx * dx + dz * dz <= rangeSquared then
-				best = enemy
+			local distanceSquared = dx * dx + dz * dz
+			if distanceSquared <= rangeSquared then
+				table.insert(candidates, { Enemy = enemy, Score = scoreOf(enemy, distanceSquared) })
 			end
 		end
 	end
-	if best then
-		return best.Model, best.Humanoid, best.Root
+
+	table.sort(candidates, function(a, b)
+		return a.Score > b.Score
+	end)
+
+	local targets = {}
+	for index = 1, math.min(wanted, #candidates) do
+		local enemy = candidates[index].Enemy
+		targets[index] = { Model = enemy.Model, Humanoid = enemy.Humanoid, Root = enemy.Root }
+	end
+	return targets
+end
+
+-- Zoekt de levende vijand binnen range die het verst langs het pad is (targeting "Eerste").
+-- Geeft model, humanoid en root part terug, of nil als er niemand in range is.
+function EnemyService.FindFirstInRange(position: Vector3, range: number): (Model?, Humanoid?, BasePart?)
+	local target = EnemyService.FindTargets(position, range, "First", 1)[1]
+	if target then
+		return target.Model, target.Humanoid, target.Root
 	end
 	return nil, nil, nil
 end

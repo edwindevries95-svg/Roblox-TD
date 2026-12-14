@@ -6,7 +6,9 @@
 
 	- Eén Heartbeat-lus voor alle Guardians.
 	- Iedere Guardian wacht AttackInterval seconden tussen twee aanvallen.
-	- Doel: de vijand binnen Range die het verst langs het pad is ("Eerste").
+	- Doelen volgens de doelkeuze van de Guardian (Eerste, Laatste, Sterkste, Zwakste,
+	  Dichtstbij). Met upgradepad "Dubbel schot" schiet hij op meerdere vijanden tegelijk.
+	- Stats (schade, range, snelheid) komen uit de GuardianService, inclusief upgrades.
 	- De server doet de schade direct (Humanoid:TakeDamage). Er is geen echte pijl op de server.
 	- Daarna stuurt de server ReplicatedStorage > Remotes > GuardianFired naar alle clients.
 	  De client tekent een pijl (alleen voor het oog, zie VFXController).
@@ -58,13 +60,16 @@ local function step(deltaTime: number)
 		record.Cooldown -= deltaTime
 		if record.Cooldown <= 0 then
 			local stats = record.Stats
-			local _, humanoid, root = EnemyService.FindFirstInRange(record.Position, stats.Range)
-			if humanoid and root then
+			local targets = EnemyService.FindTargets(record.Position, stats.Range, record.TargetMode, stats.Targets)
+			if #targets > 0 then
 				record.Cooldown = stats.AttackInterval
-				local targetPosition = root.Position
-				faceTarget(record, targetPosition)
-				humanoid:TakeDamage(stats.Damage)
-				firedRemote:FireAllClients(record.Model, getMuzzlePosition(record), targetPosition)
+				faceTarget(record, targets[1].Root.Position)
+				local muzzlePosition = getMuzzlePosition(record)
+				for _, target in ipairs(targets) do
+					local targetPosition = target.Root.Position
+					target.Humanoid:TakeDamage(stats.Damage)
+					firedRemote:FireAllClients(record.Model, muzzlePosition, targetPosition)
+				end
 			else
 				-- Niemand in range: klaar om meteen te schieten zodra er iemand komt.
 				record.Cooldown = 0
