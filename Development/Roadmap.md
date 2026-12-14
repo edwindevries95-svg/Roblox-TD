@@ -42,4 +42,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Guardians aanvallen | `Roblox/ServerScriptService/Services/CombatService.lua` | Fase 3 stap B (wacht op Studio-test) |
 | Guardians plaatsen | `GuardianService.lua`, `PlacementController.lua` | Fase 3 stap C (wacht op Studio-test) |
 | Upgraden, verkopen, doelkeuze | `GuardianService.lua`, `SelectionController.lua` | Fase 3 stap D (wacht op Studio-test) |
+| Kristalmagiër, Lavahamer, Gehoornde Ridder (slow, splash, melee) | `GuardianConfig.lua`, `CombatService.lua` | Fase 3 stap E (wacht op Studio-test) |
 | HUD (levens, wave, Essence) | `Roblox/StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | Fase 3 stap C (wacht op Studio-test) |

@@ -665,9 +665,16 @@ local function refreshPanel()
 
 	titleLabel.Text = string.format("%s  ·  upgrade %d/%d", base.DisplayName, level, GuardianConfig.MaxUpgrade)
 	local pathText = if path and base.Paths and base.Paths[path] then string.format("\nPad %s: %s", path, base.Paths[path].DisplayName) else ""
+	local extraText = ""
+	if stats.SplashRadius > 0 then
+		extraText ..= string.format("\nSplash-straal: %s studs", tostring(stats.SplashRadius))
+	end
+	if stats.SlowPercent > 0 then
+		extraText ..= string.format("\nVertraagt: %d%% voor %s s", stats.SlowPercent, tostring(stats.SlowDuration))
+	end
 	statsLabel.Text = string.format(
-		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s",
-		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, pathText
+		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s%s",
+		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, extraText, pathText
 	)
 
 	-- Upgrade-knoppen
@@ -833,7 +840,8 @@ local function buildGui()
 
 	titleLabel = makeLabel(panel, 1, 22, 17)
 	titleLabel.Font = Enum.Font.GothamBold
-	statsLabel = makeLabel(panel, 2, 96, 15)
+	statsLabel = makeLabel(panel, 2, 0, 15)
+	statsLabel.AutomaticSize = Enum.AutomaticSize.Y
 
 	upgradeButton = makeButton(panel, 3, BUTTON_COLOR)
 	pathAButton = makeButton(panel, 4, BUTTON_COLOR)
@@ -922,18 +930,28 @@ return SelectionController
 	VFXController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > VFXController (ModuleScript)
 
-	Tekent een pijl als een Guardian schiet. Alleen voor het oog: de server heeft de
-	schade al gedaan (GDD hoofdstuk 16: projectielen zijn alleen visueel op de client).
+	Tekent de aanvallen van Guardians. Alleen voor het oog: de server heeft de schade
+	al gedaan (GDD hoofdstuk 16: projectielen zijn alleen visueel op de client).
 
 	Luistert naar ReplicatedStorage > Remotes > GuardianFired (model, van, naar).
+	Het effect hangt af van GuardianConfig (Effect en EffectColor):
+	- "Arrow": een pijl die naar het doel vliegt (Boogschutter)
+	- "Bolt":  een gloeiende bol die naar het doel vliegt (Kristalmagiër)
+	- "Slam":  een vuurring op de grond, zo groot als de splash-straal (Lavahamer)
+	- "Slash": een korte flits bij het doel (Gehoornde Ridder)
+
+	Vertraagde vijanden (attribuut SlowPercent) kleuren blauw, alleen op dit scherm.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local ARROW_SPEED = 120 -- studs per seconde
-local ARROW_COLOR = Color3.fromRGB(190, 90, 255)
+local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
+
+local PROJECTILE_SPEED = 120 -- studs per seconde
+local DEFAULT_COLOR = Color3.fromRGB(190, 90, 255)
+local SLOW_TINT = Color3.fromRGB(120, 180, 255)
 
 local VFXController = {}
 
@@ -949,41 +967,138 @@ local function isFiniteVector(value): boolean
 	return true
 end
 
-local function drawArrow(from: Vector3, to: Vector3)
+local function makeEffectPart(name: string, size: Vector3, color: Color3): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.Color = color
+	part.Material = Enum.Material.Neon
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	return part
+end
+
+local function destroyAfter(part: Instance, seconds: number)
+	task.delay(seconds, function()
+		part:Destroy()
+	end)
+end
+
+-- Een pijl of bol die van "from" naar "to" vliegt.
+local function flyProjectile(from: Vector3, to: Vector3, color: Color3, isBolt: boolean)
 	local distance = (to - from).Magnitude
 	if distance < 0.1 then
 		return
 	end
+	local size = if isBolt then Vector3.new(0.6, 0.6, 0.6) else Vector3.new(0.15, 0.15, 1.4)
+	local projectile = makeEffectPart(if isBolt then "Bolt" else "Arrow", size, color)
+	if isBolt then
+		projectile.Shape = Enum.PartType.Ball
+	end
+	projectile.CFrame = CFrame.lookAt(from, to)
+	projectile.Parent = Workspace
 
-	local arrow = Instance.new("Part")
-	arrow.Name = "Arrow"
-	arrow.Size = Vector3.new(0.15, 0.15, 1.4)
-	arrow.Color = ARROW_COLOR
-	arrow.Material = Enum.Material.Neon
-	arrow.Anchored = true
-	arrow.CanCollide = false
-	arrow.CanQuery = false
-	arrow.CanTouch = false
-	arrow.CastShadow = false
-	arrow.CFrame = CFrame.lookAt(from, to)
-	arrow.Parent = Workspace
-
-	local duration = math.clamp(distance / ARROW_SPEED, 0.05, 0.4)
-	local tween = TweenService:Create(arrow, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+	local duration = math.clamp(distance / PROJECTILE_SPEED, 0.05, 0.4)
+	TweenService:Create(projectile, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
 		CFrame = CFrame.lookAt(to, to + (to - from).Unit),
-	})
-	tween:Play()
-	task.delay(duration, function()
-		arrow:Destroy()
-	end)
+	}):Play()
+	destroyAfter(projectile, duration)
+end
+
+-- Een vuurring op de grond die groter wordt en vervaagt.
+local function slam(at: Vector3, radius: number, color: Color3)
+	local diameter = math.max(radius * 2, 1)
+	local ring = makeEffectPart("Slam", Vector3.new(0.3, 1, 1), color)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Transparency = 0.3
+	-- Een cilinder ligt standaard op zijn zij; 90 graden draaien maakt hem plat.
+	ring.CFrame = CFrame.new(at.X, at.Y - 1.5, at.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = Workspace
+
+	local duration = 0.3
+	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.3, diameter, diameter),
+		Transparency = 1,
+	}):Play()
+	destroyAfter(ring, duration)
+end
+
+-- Een korte, schuine flits bij het doel.
+local function slash(from: Vector3, to: Vector3, color: Color3)
+	local flash = makeEffectPart("Slash", Vector3.new(0.2, 0.2, 4), color)
+	local flatFrom = Vector3.new(from.X, to.Y, from.Z)
+	local look = if (to - flatFrom).Magnitude > 0.05 then CFrame.lookAt(flatFrom, to) else CFrame.new(to)
+	flash.CFrame = CFrame.new(to) * look.Rotation * CFrame.Angles(0, math.rad(90), math.rad(35))
+	flash.Parent = Workspace
+
+	local duration = 0.18
+	TweenService:Create(flash, TweenInfo.new(duration), { Transparency = 1 }):Play()
+	destroyAfter(flash, duration)
+end
+
+local function onGuardianFired(model, from, to)
+	if not isFiniteVector(from) or not isFiniteVector(to) then
+		return
+	end
+
+	local guardianId = typeof(model) == "Instance" and model:GetAttribute("GuardianId") or nil
+	local base = guardianId and GuardianConfig.Guardians[guardianId]
+	local effect = base and base.Effect or "Arrow"
+	local color = base and base.EffectColor or DEFAULT_COLOR
+
+	if effect == "Slam" then
+		local level = model:GetAttribute("Level") or 0
+		local path = model:GetAttribute("Path")
+		local stats = GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+		slam(to, stats and stats.SplashRadius or 4, color)
+	elseif effect == "Slash" then
+		slash(from, to, color)
+	else
+		flyProjectile(from, to, color, effect == "Bolt")
+	end
+end
+
+-- Kleurt een vertraagde vijand blauw en zet de kleur terug als de slow voorbij is.
+local function watchEnemy(model: Instance)
+	if not model:IsA("Model") then
+		return
+	end
+	local originalColors: { [BasePart]: Color3 } = {}
+
+	local function update()
+		local slowed = (model:GetAttribute("SlowPercent") or 0) > 0
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") and part.Transparency < 1 then
+				if slowed then
+					if not originalColors[part] then
+						originalColors[part] = part.Color
+					end
+					part.Color = originalColors[part]:Lerp(SLOW_TINT, 0.6)
+				elseif originalColors[part] then
+					part.Color = originalColors[part]
+					originalColors[part] = nil
+				end
+			end
+		end
+	end
+
+	model:GetAttributeChangedSignal("SlowPercent"):Connect(update)
+	update()
 end
 
 function VFXController.Init()
 	local remotes = ReplicatedStorage:WaitForChild("Remotes")
 	local firedRemote = remotes:WaitForChild("GuardianFired")
-	firedRemote.OnClientEvent:Connect(function(_model, from, to)
-		if isFiniteVector(from) and isFiniteVector(to) then
-			drawArrow(from, to)
+	firedRemote.OnClientEvent:Connect(onGuardianFired)
+
+	task.spawn(function()
+		local enemies = Workspace:WaitForChild("ActiveEnemies")
+		enemies.ChildAdded:Connect(watchEnemy)
+		for _, child in ipairs(enemies:GetChildren()) do
+			watchEnemy(child)
 		end
 	end)
 end

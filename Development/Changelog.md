@@ -35,6 +35,16 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Fase 3, stap E – drie nieuwe Guardians** (rollen goedgekeurd door de eigenaar):
+  - **Kristalmagiër** (vertragen): 250 Essence, 5 schade, 1,2 s, range 12. Geraakte vijanden lopen 2 s lang 30% langzamer (GDD: Frostpup). Pad A *Kristalveld* (meer doelen, sterkere slow), pad B *Arcane schicht* (meer schade en range).
+  - **Lavahamer** (splash): 350 Essence, 20 schade, 2 s, range 9, splash-straal 5. Pad A *Brede slag* (grotere straal), pad B *Magmakern* (meer schade).
+  - **Gehoornde Ridder** (sterk van dichtbij): 400 Essence, 38 schade, 1,6 s, range 8. Pad A *Vlammend zwaard* (meer schade, sneller), pad B *Wijde zwaai* (meerdere doelen).
+  - `EnemyService.ApplySlow()`: slows stapelen niet, de sterkste telt. Attribuut `SlowPercent` op de vijand.
+  - `CombatService`: splash rond het doel en slow op iedere geraakte vijand. Iedere vijand wordt per aanval één keer geraakt.
+  - `VFXController`: eigen effect per Guardian (pijl, blauwe bol, vuurring, zwaardflits). Vertraagde vijanden kleuren blauw.
+  - Selectiepaneel toont splash-straal en vertraging.
+  - Tijdelijke blokmodellen van de drie Guardians in `Import/TestSetup/GuardianTemplates.rbxmx`. Voorbeeld: `Art/Guardians/Preview_Blokmodellen.png`.
+  - Nog niet getest in Studio.
 - **Fase 3, stap D – upgraden, verkopen en doelkeuze (GDD hoofdstuk 4):**
   - Upgrade 0-4. Kosten 0,6 / 0,9 / 1,4 / 2,2 × de plaatsingskosten (Boogschutter: 120, 180, 280, 440). Upgrade 1: +30% schade, upgrade 2: +20% schade en +10% range, upgrade 3 en 4: het gekozen pad.
   - Boogschutter pad A *Dubbel schot* (2 doelen, upgrade 4: 3 doelen) en pad B *Zware pijl* (+60% schade, +4 range, upgrade 4 sneller).

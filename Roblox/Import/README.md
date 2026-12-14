@@ -16,10 +16,10 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
 | `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met drie tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot) |
-| `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met een tijdelijk `Boogschutter`-model van blokken |
+| `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met tijdelijke blokmodellen: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder` |
 | `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate |
 
-De blokvijanden en de Boogschutter worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.
+De blokvijanden en de blok-Guardians worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.
 
 ## Zo gebruik je ze
 

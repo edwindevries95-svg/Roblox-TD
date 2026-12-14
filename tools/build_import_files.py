@@ -233,7 +233,175 @@ BOOGSCHUTTER = [
     ("Muzzle", (-1.15, 3.0, -2.7), (0.2, 0.2, 0.2), (255, 255, 255), {"transparency": 1}),
 ]
 
-TEST_GUARDIANS = [("Boogschutter", BOOGSCHUTTER)]
+# Lavahamer, naar Art/Guardians/Concept_Lavahamer.jpg: zware ridder met lava-scheuren en brandende hamer.
+STONE = (78, 75, 82)
+DARK = (40, 36, 40)
+LAVA = (255, 110, 30)
+EMBER = (255, 170, 60)
+ROBE_BROWN = (95, 62, 42)
+LAVAHAMER = [
+    ("LeftBoot", (-0.65, 0.45, -0.1), (1.2, 0.9, 1.4), STONE),
+    ("RightBoot", (0.65, 0.45, -0.1), (1.2, 0.9, 1.4), STONE),
+    ("LeftLeg", (-0.6, 1.4, 0), (1.0, 1.0, 1.0), DARK),
+    ("RightLeg", (0.6, 1.4, 0), (1.0, 1.0, 1.0), DARK),
+    ("LeftLegCrack", (-0.6, 1.4, -0.51), (0.15, 0.8, 0.05), LAVA, {"material": NEON}),
+    ("RightLegCrack", (0.6, 1.4, -0.51), (0.15, 0.8, 0.05), LAVA, {"material": NEON}),
+    ("Skirt", (0, 2.05, 0), (2.4, 0.6, 1.5), ROBE_BROWN),
+    ("SkirtFront", (0, 1.55, -0.72), (0.9, 0.8, 0.08), ROBE_BROWN),
+    ("Torso", (0, 3.05, 0), (2.6, 1.6, 1.6), STONE),
+    ("Belt", (0, 2.35, 0), (2.65, 0.3, 1.65), (60, 45, 35)),
+    ("ChestCrackA", (-0.3, 3.15, -0.81), (1.1, 0.15, 0.05), LAVA, {"material": NEON, "rotation": (0, 0, 30)}),
+    ("ChestCrackB", (0.35, 3.0, -0.81), (0.9, 0.15, 0.05), LAVA, {"material": NEON, "rotation": (0, 0, -35)}),
+    ("ChestCrackC", (0, 2.75, -0.81), (0.15, 0.6, 0.05), LAVA, {"material": NEON}),
+    ("LeftShoulder", (-1.6, 3.8, 0), (1.3, 0.9, 1.6), STONE),
+    ("RightShoulder", (1.6, 3.8, 0), (1.3, 0.9, 1.6), STONE),
+    ("LeftShoulderGlow", (-1.6, 3.8, -0.81), (1.0, 0.12, 0.05), LAVA, {"material": NEON}),
+    ("RightShoulderGlow", (1.6, 3.8, -0.81), (1.0, 0.12, 0.05), LAVA, {"material": NEON}),
+    ("LeftSpike", (-1.6, 4.45, 0), (0.35, 0.5, 0.35), STONE),
+    ("RightSpike", (1.6, 4.45, 0), (0.35, 0.5, 0.35), STONE),
+    ("LeftArm", (-1.55, 2.85, -0.4), (0.8, 1.4, 0.8), STONE),
+    ("RightArm", (1.55, 2.85, -0.4), (0.8, 1.4, 0.8), STONE),
+    ("LeftGauntlet", (-1.55, 2.2, -0.6), (0.95, 0.6, 0.95), DARK),
+    ("RightGauntlet", (1.55, 2.2, -0.6), (0.95, 0.6, 0.95), DARK),
+    ("Head", (0, 4.6, 0), (1.5, 1.4, 1.4), STONE),
+    ("Visor", (0, 4.55, -0.71), (1.0, 0.65, 0.05), DARK),
+    ("VisorGlow", (0, 4.62, -0.74), (0.8, 0.12, 0.04), LAVA, {"material": NEON}),
+    ("VisorBarL", (-0.25, 4.45, -0.74), (0.1, 0.35, 0.04), LAVA, {"material": NEON}),
+    ("VisorBarM", (0, 4.45, -0.74), (0.1, 0.35, 0.04), LAVA, {"material": NEON}),
+    ("VisorBarR", (0.25, 4.45, -0.74), (0.1, 0.35, 0.04), LAVA, {"material": NEON}),
+    ("Hood", (0, 4.9, 0.15), (1.8, 1.2, 1.6), (70, 60, 55)),
+    ("HoodTop", (0, 5.5, 0.25), (1.2, 0.4, 1.1), (70, 60, 55)),
+    ("Scarf", (0, 4.0, -0.1), (2.0, 0.35, 1.6), ROBE_BROWN),
+    ("Cape", (0, 2.85, 0.88), (2.2, 2.8, 0.15), (90, 50, 35), {"rotation": (-8, 0, 0)}),
+    ("CapeEmbers", (0, 1.45, 1.08), (2.0, 0.15, 0.12), LAVA, {"material": NEON, "rotation": (-8, 0, 0)}),
+    ("Lantern", (-0.75, 3.35, -0.88), (0.45, 0.6, 0.4), (60, 50, 40)),
+    ("LanternGlow", (-0.75, 3.35, -0.9), (0.3, 0.4, 0.42), EMBER, {"material": NEON}),
+    # hamer schuin voor het lichaam
+    ("HammerShaft", (0.4, 2.6, -1.15), (0.25, 4.2, 0.25), (80, 55, 40), {"rotation": (0, 0, -50)}),
+    ("HammerPommel", (-1.22, 1.25, -1.15), (0.3, 0.3, 0.3), STONE, {"rotation": (0, 0, -50)}),
+    ("HammerHead", (2.05, 4.0, -1.15), (1.6, 0.95, 0.95), STONE, {"rotation": (0, 0, -50)}),
+    ("HammerCore", (2.05, 4.0, -1.64), (0.55, 0.55, 0.05), LAVA, {"material": NEON, "rotation": (0, 0, -50)}),
+    ("HammerFlame", (2.5, 4.4, -1.15), (0.55, 0.7, 0.5), (255, 140, 40), {"material": NEON, "transparency": 0.2, "rotation": (0, 0, -50)}),
+    ("Muzzle", (2.05, 4.0, -1.15), (0.2, 0.2, 0.2), (255, 255, 255), {"transparency": 1}),
+]
+
+# Kristalmagiër, naar Art/Guardians/Concept_Kristalmagier.jpg: paarse mantel, kristalstaf, runencirkel.
+ROBE = (72, 45, 112)
+ROBE_DARK = (50, 32, 80)
+TRIM = (190, 150, 70)
+BLUE = (120, 170, 255)
+KRISTALMAGIER = [
+    ("TileA", (-0.78, 0.15, -0.78), (1.5, 0.3, 1.5), (125, 122, 116)),
+    ("TileB", (0.78, 0.15, -0.78), (1.5, 0.3, 1.5), (110, 108, 104)),
+    ("TileC", (-0.78, 0.15, 0.78), (1.5, 0.3, 1.5), (110, 108, 104)),
+    ("TileD", (0.78, 0.15, 0.78), (1.5, 0.3, 1.5), (125, 122, 116)),
+    ("LeftBoot", (-0.45, 0.55, -0.35), (0.7, 0.5, 0.8), (80, 55, 40)),
+    ("RightBoot", (0.45, 0.55, -0.35), (0.7, 0.5, 0.8), (80, 55, 40)),
+    ("RobeLower", (0, 1.4, 0), (2.0, 1.6, 1.6), ROBE),
+    ("RobeFront", (0, 1.4, -0.81), (0.8, 1.5, 0.05), ROBE_DARK),
+    ("RobeTrim", (0, 0.65, 0), (2.05, 0.12, 1.65), TRIM),
+    ("Torso", (0, 2.9, 0), (1.8, 1.4, 1.2), ROBE),
+    ("Belt", (0, 2.2, 0), (1.85, 0.3, 1.25), (80, 55, 40)),
+    ("BeltGem", (0, 2.2, -0.64), (0.3, 0.3, 0.06), BLUE, {"material": NEON}),
+    ("LeftShoulder", (-1.1, 3.5, 0), (0.8, 0.45, 1.0), (70, 70, 80)),
+    ("RightShoulder", (1.1, 3.5, 0), (0.8, 0.45, 1.0), (70, 70, 80)),
+    ("LeftShoulderGem", (-1.1, 3.5, -0.52), (0.22, 0.22, 0.05), BLUE, {"material": NEON}),
+    ("RightShoulderGem", (1.1, 3.5, -0.52), (0.22, 0.22, 0.05), BLUE, {"material": NEON}),
+    ("LeftArm", (-1.15, 2.9, -0.1), (0.6, 1.3, 0.6), ROBE),
+    ("RightArm", (1.45, 3.05, -0.35), (1.3, 0.55, 0.55), ROBE),
+    ("RightHand", (2.2, 3.05, -0.35), (0.3, 0.45, 0.45), (225, 190, 150)),
+    ("Head", (0, 4.3, 0), (1.5, 1.4, 1.4), (40, 38, 48)),
+    ("Mask", (0, 4.25, -0.71), (1.1, 0.8, 0.05), (150, 150, 160)),
+    ("LeftEye", (-0.28, 4.38, -0.75), (0.3, 0.14, 0.04), BLUE, {"material": NEON}),
+    ("RightEye", (0.28, 4.38, -0.75), (0.3, 0.14, 0.04), BLUE, {"material": NEON}),
+    ("Hood", (0, 4.65, 0.12), (1.75, 1.25, 1.55), ROBE_DARK),
+    ("HoodTop", (0, 5.25, 0.25), (1.2, 0.45, 1.1), ROBE_DARK),
+    ("HoodTrimLeft", (-0.83, 4.55, -0.6), (0.1, 1.2, 0.1), TRIM),
+    ("HoodTrimRight", (0.83, 4.55, -0.6), (0.1, 1.2, 0.1), TRIM),
+    ("Scarf", (0, 3.7, -0.05), (1.6, 0.3, 1.3), ROBE_DARK),
+    ("Cape", (0, 2.65, 0.72), (1.8, 2.8, 0.12), ROBE_DARK, {"rotation": (-6, 0, 0)}),
+    # kristalstaf in de linkerhand
+    ("Staff", (-1.2, 2.6, -0.35), (0.22, 4.6, 0.22), (95, 65, 40)),
+    ("StaffForkLeft", (-1.35, 5.0, -0.35), (0.15, 0.6, 0.15), (95, 65, 40), {"rotation": (0, 0, 20)}),
+    ("StaffForkRight", (-1.05, 5.0, -0.35), (0.15, 0.6, 0.15), (95, 65, 40), {"rotation": (0, 0, -20)}),
+    ("Crystal", (-1.2, 5.4, -0.35), (0.5, 0.8, 0.5), BLUE, {"material": NEON, "rotation": (0, 45, 0)}),
+    ("Muzzle", (-1.2, 5.4, -0.35), (0.2, 0.2, 0.2), (255, 255, 255), {"transparency": 1}),
+]
+# runencirkel voor de rechterhand: acht korte staafjes in een achthoek
+import math as _math
+for _k in range(8):
+    _a = _math.radians(_k * 45)
+    KRISTALMAGIER.append((
+        f"Rune{_k + 1}",
+        (round(2.95 + 0.75 * _math.cos(_a), 3), round(3.05 + 0.75 * _math.sin(_a), 3), -0.5),
+        (0.6, 0.08, 0.05), BLUE,
+        {"material": NEON, "transparency": 0.2, "rotation": (0, 0, _k * 45 + 90)},
+    ))
+
+# Gehoornde Ridder, naar Art/Guardians/Concept_Gehoornde_Ridder.jpg: hoorns, rode pluim, gloeiend zwaard, schild.
+STEEL = (58, 58, 66)
+GOLD2 = (205, 160, 60)
+RED = (170, 30, 30)
+GEHOORNDE_RIDDER = [
+    ("LeftBoot", (-0.55, 0.45, -0.1), (1.0, 0.9, 1.3), STEEL),
+    ("RightBoot", (0.55, 0.45, -0.1), (1.0, 0.9, 1.3), STEEL),
+    ("LeftBootTrim", (-0.55, 0.93, -0.1), (1.05, 0.1, 1.35), GOLD2),
+    ("RightBootTrim", (0.55, 0.93, -0.1), (1.05, 0.1, 1.35), GOLD2),
+    ("LeftLeg", (-0.5, 1.45, 0), (0.9, 1.1, 0.9), STEEL),
+    ("RightLeg", (0.5, 1.45, 0), (0.9, 1.1, 0.9), STEEL),
+    ("LeftKnee", (-0.5, 1.5, -0.47), (0.6, 0.5, 0.08), GOLD2),
+    ("RightKnee", (0.5, 1.5, -0.47), (0.6, 0.5, 0.08), GOLD2),
+    ("Tabard", (0, 1.75, -0.72), (0.8, 1.2, 0.06), RED),
+    ("Belt", (0, 2.3, 0), (2.2, 0.35, 1.4), (70, 50, 35)),
+    ("Buckle", (0, 2.3, -0.72), (0.45, 0.4, 0.06), GOLD2),
+    ("Torso", (0, 3.1, 0), (2.2, 1.5, 1.35), STEEL),
+    ("ChestRim", (0, 3.15, -0.69), (1.6, 1.1, 0.05), GOLD2),
+    ("ChestPlate", (0, 3.15, -0.72), (1.4, 0.9, 0.05), STEEL),
+    ("ChestCrack", (0, 3.15, -0.75), (0.12, 0.7, 0.03), LAVA, {"material": NEON}),
+    ("LeftShoulder", (-1.45, 3.75, 0), (1.2, 0.8, 1.4), STEEL),
+    ("RightShoulder", (1.45, 3.75, 0), (1.2, 0.8, 1.4), STEEL),
+    ("LeftShoulderRim", (-1.45, 3.38, 0), (1.25, 0.15, 1.45), GOLD2),
+    ("RightShoulderRim", (1.45, 3.38, 0), (1.25, 0.15, 1.45), GOLD2),
+    ("LeftSpike", (-1.45, 4.3, 0), (0.3, 0.5, 0.3), STEEL),
+    ("RightSpike", (1.45, 4.3, 0), (0.3, 0.5, 0.3), STEEL),
+    ("LeftArm", (-1.45, 2.85, -0.2), (0.75, 1.3, 0.75), STEEL),
+    ("RightArm", (1.45, 2.85, -0.5), (0.75, 0.75, 1.3), STEEL),
+    ("RightGauntlet", (1.45, 2.85, -1.1), (0.85, 0.85, 0.4), GOLD2),
+    # zwaard in de rechterhand, punt omhoog
+    ("SwordGrip", (1.45, 2.7, -1.35), (0.22, 0.8, 0.22), (60, 40, 30)),
+    ("SwordPommel", (1.45, 2.25, -1.35), (0.3, 0.3, 0.3), GOLD2),
+    ("Crossguard", (1.45, 3.15, -1.35), (1.1, 0.22, 0.3), GOLD2),
+    ("Blade", (1.45, 4.7, -1.35), (0.55, 2.9, 0.15), (185, 185, 195)),
+    ("BladeGlow", (1.45, 4.7, -1.35), (0.18, 2.7, 0.17), LAVA, {"material": NEON}),
+    ("Muzzle", (1.45, 4.7, -1.35), (0.2, 0.2, 0.2), (255, 255, 255), {"transparency": 1}),
+    # schild aan de linkerkant
+    ("ShieldRim", (-1.65, 2.75, -0.92), (2.0, 2.6, 0.15), GOLD2),
+    ("Shield", (-1.65, 2.75, -1.0), (1.8, 2.4, 0.2), STEEL),
+    ("ShieldPoint", (-1.65, 1.45, -0.98), (0.9, 0.9, 0.2), STEEL, {"rotation": (0, 0, 45)}),
+    ("EmblemStem", (-1.65, 2.6, -1.12), (0.22, 1.1, 0.05), LAVA, {"material": NEON}),
+    ("EmblemLeft", (-1.9, 3.3, -1.12), (0.2, 0.7, 0.05), LAVA, {"material": NEON, "rotation": (0, 0, 35)}),
+    ("EmblemRight", (-1.4, 3.3, -1.12), (0.2, 0.7, 0.05), LAVA, {"material": NEON, "rotation": (0, 0, -35)}),
+    # helm met hoorns en pluim
+    ("Helmet", (0, 4.5, 0), (1.5, 1.5, 1.5), STEEL),
+    ("FacePlate", (0, 4.45, -0.76), (1.1, 1.1, 0.05), GOLD2),
+    ("Visor", (0, 4.55, -0.79), (0.85, 0.25, 0.04), (20, 18, 22)),
+    ("LeftEye", (-0.22, 4.55, -0.81), (0.28, 0.14, 0.03), LAVA, {"material": NEON}),
+    ("RightEye", (0.22, 4.55, -0.81), (0.28, 0.14, 0.03), LAVA, {"material": NEON}),
+    ("LeftHornBase", (-0.9, 5.05, 0), (0.35, 0.6, 0.35), (205, 195, 165), {"rotation": (0, 0, 35)}),
+    ("LeftHornTip", (-1.12, 5.55, 0), (0.22, 0.55, 0.22), (205, 195, 165), {"rotation": (0, 0, 12)}),
+    ("RightHornBase", (0.9, 5.05, 0), (0.35, 0.6, 0.35), (205, 195, 165), {"rotation": (0, 0, -35)}),
+    ("RightHornTip", (1.12, 5.55, 0), (0.22, 0.55, 0.22), (205, 195, 165), {"rotation": (0, 0, -12)}),
+    ("Plume", (0, 5.45, 0.3), (0.35, 0.7, 1.3), RED),
+    ("PlumeTail", (0, 4.95, 1.05), (0.3, 1.0, 0.5), RED, {"rotation": (-30, 0, 0)}),
+    ("Cape", (0, 2.85, 0.8), (2.0, 2.9, 0.12), (110, 25, 25), {"rotation": (-6, 0, 0)}),
+]
+
+TEST_GUARDIANS = [
+    ("Boogschutter", BOOGSCHUTTER),
+    ("Kristalmagier", KRISTALMAGIER),
+    ("Lavahamer", LAVAHAMER),
+    ("GehoorndeRidder", GEHOORNDE_RIDDER),
+]
 
 
 if __name__ == "__main__":

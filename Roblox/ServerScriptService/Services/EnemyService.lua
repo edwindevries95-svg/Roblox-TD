@@ -21,6 +21,8 @@
 	- Het signaal EnemyKilled vuurt één keer als een vijand doodgaat (Health 0).
 	  Niet als hij het einde haalt of als het potje stopt.
 	- FindTargets() geeft Guardians hun doelen (Eerste, Laatste, Sterkste, Zwakste, Dichtstbij).
+	- ApplySlow() vertraagt een vijand een tijdje. Slows stapelen niet: de sterkste telt.
+	  Het attribuut SlowPercent op het model laat zien hoeveel (0 = niet vertraagd).
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
 ]]
 
@@ -64,6 +66,8 @@ local pathLength = 0
 
 -- Alle vijanden die nu lopen.
 local activeEnemies = {}
+-- Van model naar vijand-record, voor ApplySlow. Zwakke sleutels: verdwijnt vanzelf.
+local enemyByModel = setmetatable({}, { __mode = "k" })
 
 -- Per template: hoe hoog het HumanoidRootPart boven de voeten zit.
 local heightOffsetCache: { [Instance]: number } = {}
@@ -230,6 +234,15 @@ local function step(deltaTime: number)
 			removeActiveEnemyAt(index)
 		else
 			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			if enemy.SlowPercent > 0 then
+				enemy.SlowTimeLeft -= deltaTime
+				if enemy.SlowTimeLeft <= 0 then
+					enemy.SlowPercent = 0
+					enemy.Model:SetAttribute("SlowPercent", 0)
+				else
+					speed *= 1 - enemy.SlowPercent / 100
+				end
+			end
 			enemy.Distance += speed * deltaTime
 
 			if enemy.Distance >= pathLength then
@@ -337,6 +350,29 @@ function EnemyService.FindTargets(position: Vector3, range: number, mode: string
 	return targets
 end
 
+-- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.
+-- Slows stapelen niet. Een sterkere slow vervangt een zwakkere; een gelijke slow verlengt de tijd.
+function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
+	local enemy = enemyByModel[model]
+	if not enemy or not enemy.Alive then
+		return
+	end
+	if type(percent) ~= "number" or type(duration) ~= "number" or percent ~= percent or duration ~= duration then
+		return
+	end
+	percent = math.clamp(percent, 0, 90)
+	if percent <= 0 or duration <= 0 then
+		return
+	end
+	if percent > enemy.SlowPercent then
+		enemy.SlowPercent = percent
+		enemy.SlowTimeLeft = duration
+		model:SetAttribute("SlowPercent", percent)
+	elseif percent == enemy.SlowPercent then
+		enemy.SlowTimeLeft = math.max(enemy.SlowTimeLeft, duration)
+	end
+end
+
 -- Zoekt de levende vijand binnen range die het verst langs het pad is (targeting "Eerste").
 -- Geeft model, humanoid en root part terug, of nil als er niemand in range is.
 function EnemyService.FindFirstInRange(position: Vector3, range: number): (Model?, Humanoid?, BasePart?)
@@ -421,7 +457,10 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		Distance = 0,
 		Segment = 1,
 		Alive = true,
+		SlowPercent = 0,
+		SlowTimeLeft = 0,
 	}
+	enemyByModel[model] = enemy
 
 	root.CFrame = getPathCFrame(enemy)
 	model.Parent = enemiesFolder

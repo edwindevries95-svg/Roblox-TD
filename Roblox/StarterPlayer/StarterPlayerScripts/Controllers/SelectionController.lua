@@ -149,9 +149,16 @@ local function refreshPanel()
 
 	titleLabel.Text = string.format("%s  ·  upgrade %d/%d", base.DisplayName, level, GuardianConfig.MaxUpgrade)
 	local pathText = if path and base.Paths and base.Paths[path] then string.format("\nPad %s: %s", path, base.Paths[path].DisplayName) else ""
+	local extraText = ""
+	if stats.SplashRadius > 0 then
+		extraText ..= string.format("\nSplash-straal: %s studs", tostring(stats.SplashRadius))
+	end
+	if stats.SlowPercent > 0 then
+		extraText ..= string.format("\nVertraagt: %d%% voor %s s", stats.SlowPercent, tostring(stats.SlowDuration))
+	end
 	statsLabel.Text = string.format(
-		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s",
-		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, pathText
+		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s%s",
+		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, extraText, pathText
 	)
 
 	-- Upgrade-knoppen
@@ -317,7 +324,8 @@ local function buildGui()
 
 	titleLabel = makeLabel(panel, 1, 22, 17)
 	titleLabel.Font = Enum.Font.GothamBold
-	statsLabel = makeLabel(panel, 2, 96, 15)
+	statsLabel = makeLabel(panel, 2, 0, 15)
+	statsLabel.AutomaticSize = Enum.AutomaticSize.Y
 
 	upgradeButton = makeButton(panel, 3, BUTTON_COLOR)
 	pathAButton = makeButton(panel, 4, BUTTON_COLOR)

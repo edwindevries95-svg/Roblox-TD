@@ -9,6 +9,9 @@
 	- Doelen volgens de doelkeuze van de Guardian (Eerste, Laatste, Sterkste, Zwakste,
 	  Dichtstbij). Met upgradepad "Dubbel schot" schiet hij op meerdere vijanden tegelijk.
 	- Stats (schade, range, snelheid) komen uit de GuardianService, inclusief upgrades.
+	- Splash (Lavahamer): schade aan iedere vijand binnen SplashRadius rond het doel.
+	- Slow (Kristalmagiër): iedere geraakte vijand loopt een tijdje langzamer.
+	  Iedere vijand wordt per aanval maar één keer geraakt.
 	- De server doet de schade direct (Humanoid:TakeDamage). Er is geen echte pijl op de server.
 	- Daarna stuurt de server ReplicatedStorage > Remotes > GuardianFired naar alle clients.
 	  De client tekent een pijl (alleen voor het oog, zie VFXController).
@@ -27,6 +30,7 @@ local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
+local MAX_SPLASH_TARGETS = 100
 
 local CombatService = {}
 
@@ -65,9 +69,28 @@ local function step(deltaTime: number)
 				record.Cooldown = stats.AttackInterval
 				faceTarget(record, targets[1].Root.Position)
 				local muzzlePosition = getMuzzlePosition(record)
+				local alreadyHit = {}
+
+				local function hit(enemy)
+					if alreadyHit[enemy.Humanoid] then
+						return
+					end
+					alreadyHit[enemy.Humanoid] = true
+					if stats.SlowPercent > 0 then
+						EnemyService.ApplySlow(enemy.Model, stats.SlowPercent, stats.SlowDuration)
+					end
+					enemy.Humanoid:TakeDamage(stats.Damage)
+				end
+
 				for _, target in ipairs(targets) do
 					local targetPosition = target.Root.Position
-					target.Humanoid:TakeDamage(stats.Damage)
+					if stats.SplashRadius > 0 then
+						for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_SPLASH_TARGETS)) do
+							hit(nearby)
+						end
+					else
+						hit(target)
+					end
 					firedRemote:FireAllClients(record.Model, muzzlePosition, targetPosition)
 				end
 			else

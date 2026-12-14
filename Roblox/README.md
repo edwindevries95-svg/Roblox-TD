@@ -37,7 +37,7 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 ## Huidige objecten in Studio die geen script zijn
 
 - `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend` en `ObsidianBrute` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
-- `ReplicatedStorage > GuardianTemplates`: model `Boogschutter` (tijdelijk, van blokken; uit `Import/TestSetup/`). Moet een PrimaryPart hebben; een onzichtbaar part `Muzzle` geeft aan waar pijlen vandaan komen.
+- `ReplicatedStorage > GuardianTemplates`: modellen `Boogschutter`, `Kristalmagier`, `Lavahamer` en `GehoorndeRidder` (tijdelijk, van blokken; uit `Import/TestSetup/`). Moet een PrimaryPart hebben; een onzichtbaar part `Muzzle` geeft aan waar pijlen vandaan komen.
 - `Workspace > Waypoints`: Parts met de namen `1`, `2`, `3`, ...
 - Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianAction`, `GuardianFired`), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
 - Optioneel: `Workspace > PlacementZones` met Parts. Bestaat die map, dan mag je alleen daarop Guardians plaatsen.
