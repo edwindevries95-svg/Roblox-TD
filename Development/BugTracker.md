@@ -5,7 +5,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
 | BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script. Later moet een MatchService bepalen wanneer een potje begint. | Laag | Open (stap 3 van de audit) |
-| BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Open (stap 2 van de audit) |
+| BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Opgelost in code, wacht op test in Studio |
 | BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost in code, wacht op test in Studio |
 | BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Opgelost in code, wacht op test in Studio |
 
@@ -18,6 +18,13 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 - **Oplossing:** nieuwe `EnemyService`. Het HumanoidRootPart is anchored, dus er zijn geen physics en geen client-eigendom. De server houdt per vijand de afstand langs het pad bij en zet de positie zelf, voor alle vijanden in één Heartbeat-lus.
 - **Bestanden:** nieuw `Roblox/ServerScriptService/Services/EnemyService.lua`, gewijzigd `Roblox/ServerScriptService/WaveManager.server.lua`.
 - **Getest:** in een nagebootste Roblox-omgeving (lang recht stuk van 150 studs, bocht, dood halverwege, vertraging via WalkSpeed). De test in Roblox Studio volgt nog.
+
+### BUG-003 – stap 2 van de technische audit
+
+- **Oorzaak:** er was nog geen basis met levens. `BaseDamage` werd wel op iedere vijand gezet, maar nergens gebruikt.
+- **Oplossing:** nieuwe `BaseService` met 100 levens (GDD hoofdstuk 3). De EnemyService vuurt `EnemyReachedEnd`. Daarop trekt de BaseService de `BaseDamage` van die vijand af. Ongeldige schade (NaN, negatief, geen getal) wordt genegeerd. Bij 0 levens vuurt het signaal `Destroyed` precies één keer. De levens staan als attributen `BaseHealth` en `BaseMaxHealth` op Workspace.
+- **Bestanden:** nieuw `Roblox/ServerScriptService/Services/BaseService.lua` en `Roblox/ReplicatedStorage/Modules/Util/Signal.lua`. Gewijzigd: `EnemyService.lua` (gebruikt het gedeelde Signal) en `WaveManager.server.lua`.
+- **Getest:** in een nagebootste Roblox-omgeving met gesimuleerde tijd (6 Cinder Runners = 6 schade; ongeldige schade genegeerd; `Destroyed` vuurt één keer). De test in Roblox Studio volgt nog.
 
 ## Een bug melden
 

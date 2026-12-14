@@ -14,6 +14,7 @@ local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
 
 local pathOk = EnemyService.Init()
 if not pathOk then
@@ -22,6 +23,12 @@ if not pathOk then
 end
 
 local EnemiesFolder = EnemyService.GetEnemiesFolder()
+
+-- Basis: 100 levens (GDD hoofdstuk 3). Een vijand aan het einde doet zijn BaseDamage.
+BaseService.Reset(100)
+EnemyService.EnemyReachedEnd:Connect(function(enemyTypeKey, baseDamage)
+	BaseService.ApplyDamage(baseDamage, enemyTypeKey)
+end)
 
 local function runWave(waveNumber: number)
 	print(string.format("[WaveManager] Start Wave %d", waveNumber))
@@ -50,6 +57,10 @@ end
 task.spawn(function()
 	task.wait(3)
 	for wave = 1, 5 do
+		if BaseService.IsDestroyed() then
+			print("[WaveManager] De basis is vernietigd. Er starten geen nieuwe waves.")
+			return
+		end
 		runWave(wave)
 		task.wait(5) -- Intermission tussen waves
 	end

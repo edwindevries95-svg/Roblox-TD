@@ -25,41 +25,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 
 local LOG_PREFIX = "[EnemyService]"
 local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
 local GROUND_RAY_LENGTH = 50 -- studs; hoe ver we onder een waypoint naar de grond zoeken
-
---------------------------------------------------------------------------------
--- Klein signaal-object, zodat andere services kunnen reageren op gebeurtenissen.
---------------------------------------------------------------------------------
-
-local Signal = {}
-Signal.__index = Signal
-
-function Signal.new()
-	return setmetatable({ _listeners = {} }, Signal)
-end
-
-function Signal:Connect(callback)
-	table.insert(self._listeners, callback)
-	local listeners = self._listeners
-	return {
-		Disconnect = function()
-			local index = table.find(listeners, callback)
-			if index then
-				table.remove(listeners, index)
-			end
-		end,
-	}
-end
-
-function Signal:Fire(...)
-	for _, callback in ipairs(table.clone(self._listeners)) do
-		task.spawn(callback, ...)
-	end
-end
 
 --------------------------------------------------------------------------------
 -- Status

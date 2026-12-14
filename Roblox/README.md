@@ -14,6 +14,8 @@ Huidige scripts:
 | Bestand | Plek in Studio | Soort |
 | --- | --- | --- |
 | `ReplicatedStorage/Modules/WaveConfig.lua` | ReplicatedStorage > Modules > WaveConfig | ModuleScript |
+| `ReplicatedStorage/Modules/Util/Signal.lua` | ReplicatedStorage > Modules > Util > Signal | ModuleScript |
+| `ServerScriptService/Services/BaseService.lua` | ServerScriptService > Services > BaseService | ModuleScript |
 | `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |
 | `ServerScriptService/WaveManager.server.lua` | ServerScriptService > WaveManager | Script |
 
