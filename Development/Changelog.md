@@ -35,6 +35,7 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **BUG-005 onderzoek:** de CombatService schrijft nu `[CombatService] Klaar`, `Eerste aanval: ...` en per wave `Wave N: X aanvallen door Y Guardians` in de Output. De pijlen en bollen zijn groter en vliegen langzamer, met een flits bij de schutter. Nog niet getest in Studio.
 - **Fase 3, stap F – lobby, wereld kiezen, voorbereiding en de eerste echte map** (verzoek eigenaar):
   - **Lobby Prism Haven** (GDD hoofdstuk 15): zwevend eiland op 300 studs hoogte met de Heartshard en vijf portalen. Alleen **Verdant Isles** is open; de andere werelden tonen "Binnenkort". Loop naar het groene portaal en houd **E** ingedrukt.
   - **Map Lanternroot Glade** (GDD hoofdstuk 11): terrain met gras, heuvels, rotsen en twee vijvers. Een wit stenen weg van 8 studs breed en ongeveer 490 studs lang, met 15 bochten. Gouden pijlen op de weg tonen de looprichting, gouden lantaarnpalen staan langs de rand. 45 Lanternroot-bomen met hangende lantaarns. Bij de start een paarse Rift, aan het einde de Rift Anchor. Bovenaanzicht: `Art/Maps/Preview_LanternrootGlade_bovenaanzicht.png`.

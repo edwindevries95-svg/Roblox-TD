@@ -21,7 +21,7 @@ local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 
-local PROJECTILE_SPEED = 120 -- studs per seconde
+local PROJECTILE_SPEED = 70 -- studs per seconde (niet te snel, zodat je de pijl ziet vliegen)
 local DEFAULT_COLOR = Color3.fromRGB(190, 90, 255)
 local SLOW_TINT = Color3.fromRGB(120, 180, 255)
 
@@ -65,7 +65,16 @@ local function flyProjectile(from: Vector3, to: Vector3, color: Color3, isBolt: 
 	if distance < 0.1 then
 		return
 	end
-	local size = if isBolt then Vector3.new(0.6, 0.6, 0.6) else Vector3.new(0.15, 0.15, 1.4)
+	-- Een korte flits bij de schutter, zodat je ziet wie er schiet.
+	local flash = makeEffectPart("MuzzleFlash", Vector3.new(1, 1, 1), color)
+	flash.Shape = Enum.PartType.Ball
+	flash.Transparency = 0.2
+	flash.CFrame = CFrame.new(from)
+	flash.Parent = Workspace
+	TweenService:Create(flash, TweenInfo.new(0.15), { Size = Vector3.new(2, 2, 2), Transparency = 1 }):Play()
+	destroyAfter(flash, 0.15)
+
+	local size = if isBolt then Vector3.new(1, 1, 1) else Vector3.new(0.35, 0.35, 2.5)
 	local projectile = makeEffectPart(if isBolt then "Bolt" else "Arrow", size, color)
 	if isBolt then
 		projectile.Shape = Enum.PartType.Ball
@@ -73,7 +82,7 @@ local function flyProjectile(from: Vector3, to: Vector3, color: Color3, isBolt: 
 	projectile.CFrame = CFrame.lookAt(from, to)
 	projectile.Parent = Workspace
 
-	local duration = math.clamp(distance / PROJECTILE_SPEED, 0.05, 0.4)
+	local duration = math.clamp(distance / PROJECTILE_SPEED, 0.1, 0.5)
 	TweenService:Create(projectile, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
 		CFrame = CFrame.lookAt(to, to + (to - from).Unit),
 	}):Play()

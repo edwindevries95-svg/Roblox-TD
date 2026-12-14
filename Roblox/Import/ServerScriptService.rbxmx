@@ -112,6 +112,9 @@ return BaseService
 	- De Guardian draait naar zijn doel.
 
 	Een dode vijand levert Essence op via EnemyService.EnemyKilled (zie WaveService).
+
+	Controle in de Output: bij de eerste aanval van een potje en na iedere wave schrijft
+	deze service een regel, bijvoorbeeld "[CombatService] Wave 1: 34 aanvallen door 2 Guardians".
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -125,11 +128,14 @@ local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
 local MAX_SPLASH_TARGETS = 100
+local LOG_PREFIX = "[CombatService]"
 
 local CombatService = {}
 
 local initialized = false
 local firedRemote: RemoteEvent
+local attacksThisWave = 0
+local firstAttackLogged = false
 
 -- Draai de Guardian om zijn eigen as, zodat hij naar het doel kijkt.
 local function faceTarget(record, targetPosition: Vector3)
@@ -161,6 +167,11 @@ local function step(deltaTime: number)
 			local targets = EnemyService.FindTargets(record.Position, stats.Range, record.TargetMode, stats.Targets)
 			if #targets > 0 then
 				record.Cooldown = stats.AttackInterval
+				attacksThisWave += 1
+				if not firstAttackLogged then
+					firstAttackLogged = true
+					print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targets[1].Model.Name))
+				end
 				faceTarget(record, targets[1].Root.Position)
 				local muzzlePosition = getMuzzlePosition(record)
 				local alreadyHit = {}
@@ -213,6 +224,16 @@ function CombatService.Init()
 	end
 
 	RunService.Heartbeat:Connect(step)
+
+	WaveService.MatchStarted:Connect(function()
+		attacksThisWave = 0
+		firstAttackLogged = false
+	end)
+	WaveService.WaveCompleted:Connect(function(waveNumber)
+		print(string.format("%s Wave %d: %d aanvallen door %d Guardians", LOG_PREFIX, waveNumber, attacksThisWave, #GuardianService.GetGuardians()))
+		attacksThisWave = 0
+	end)
+	print(LOG_PREFIX, "Klaar")
 end
 
 return CombatService
