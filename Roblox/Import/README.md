@@ -7,7 +7,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
-| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`) en `WaveConfig` |
+| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig` en `MapConfig` |
 | `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met alle services, en het Script `WaveManager` |
 | `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain` en map `Controllers` |
 
@@ -17,7 +17,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 | --- | --- | --- |
 | `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met drie tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot) |
 | `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met tijdelijke blokmodellen: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder` |
-| `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate |
+| `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate. **Alleen nodig als `WaveConfig.Match.AutoStart = true`.** Normaal bouwt de MapService het pad zelf; een oude map `Waypoints` wordt dan vervangen. |
 
 De blokvijanden en de blok-Guardians worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.
 

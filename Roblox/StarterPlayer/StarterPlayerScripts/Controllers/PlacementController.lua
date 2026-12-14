@@ -13,6 +13,8 @@
 
 	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
 
+	In de lobby (speler-attribuut Location = "Lobby") is de knoppenbalk verborgen.
+
 	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
 ]]
 
@@ -44,6 +46,7 @@ local placeRemote: RemoteFunction
 local messageLabel: TextLabel
 local hintLabel: TextLabel
 local buttons: { [string]: TextButton } = {}
+local guardianBar: Frame
 
 -- Toestand tijdens het plaatsen
 local selectedId: string? = nil
@@ -115,6 +118,15 @@ local function looksValid(stats, result: RaycastResult): boolean
 	local placement = GuardianConfig.Placement
 	if result.Normal.Y < math.cos(math.rad(placement.MaxGroundSlope)) then
 		return false
+	end
+	if result.Material == Enum.Material.Water then
+		return false
+	end
+	for _, blockedName in ipairs({ "Map", "Lobby" }) do
+		local folder = Workspace:FindFirstChild(blockedName)
+		if folder and result.Instance:IsDescendantOf(folder) then
+			return false
+		end
 	end
 	local zones = Workspace:FindFirstChild("PlacementZones")
 	if zones and not result.Instance:IsDescendantOf(zones) then
@@ -283,6 +295,7 @@ local function buildGui()
 	bar.AutomaticSize = Enum.AutomaticSize.X
 	bar.BackgroundTransparency = 1
 	bar.Parent = screenGui
+	guardianBar = bar
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
@@ -360,6 +373,15 @@ function PlacementController.IsPlacing(): boolean
 	return selectedId ~= nil
 end
 
+-- In de lobby: knoppen weg en stoppen met plaatsen.
+local function refreshLocation()
+	local inLobby = player:GetAttribute("Location") == "Lobby"
+	guardianBar.Visible = not inLobby
+	if inLobby then
+		stopPlacing()
+	end
+end
+
 function PlacementController.Init()
 	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates")
 	placeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlaceGuardian")
@@ -367,6 +389,8 @@ function PlacementController.Init()
 	buildGui()
 	refreshButtons()
 	player:GetAttributeChangedSignal("Essence"):Connect(refreshButtons)
+	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
+	refreshLocation()
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if not selectedId or gameProcessed then

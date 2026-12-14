@@ -44,3 +44,6 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Upgraden, verkopen, doelkeuze | `GuardianService.lua`, `SelectionController.lua` | Fase 3 stap D (wacht op Studio-test) |
 | Kristalmagiër, Lavahamer, Gehoornde Ridder (slow, splash, melee) | `GuardianConfig.lua`, `CombatService.lua` | Fase 3 stap E (wacht op Studio-test) |
 | HUD (levens, wave, Essence) | `Roblox/StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | Fase 3 stap C (wacht op Studio-test) |
+| Lobby Prism Haven, wereld kiezen, terug naar lobby | `MatchService.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
+| Map Lanternroot Glade met terrain, zichtbaar pad | `MapConfig.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
+| 30 s voorbereiding en "Start nu" | `WaveService.lua`, `HUDController.lua` | Fase 3 stap F (wacht op Studio-test) |

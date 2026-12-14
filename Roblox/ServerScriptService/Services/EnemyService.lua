@@ -106,6 +106,7 @@ local function findGroundPosition(waypoint: BasePart, rayParams: RaycastParams):
 end
 
 local function buildPath(waypointsFolder: Instance): boolean
+	pathLength = 0
 	local waypoints = getOrderedWaypoints(waypointsFolder)
 	if #waypoints < 2 then
 		warn(LOG_PREFIX, "Er zijn minstens 2 waypoints nodig in Workspace > Waypoints. Gevonden:", #waypoints)
@@ -114,7 +115,13 @@ local function buildPath(waypointsFolder: Instance): boolean
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = { waypointsFolder, enemiesFolder }
+	local exclude = { waypointsFolder, enemiesFolder }
+	-- Versiering van de map (zoals de Rift Anchor) telt niet als grond voor het pad.
+	local mapFolder = Workspace:FindFirstChild("Map")
+	if mapFolder then
+		table.insert(exclude, mapFolder)
+	end
+	rayParams.FilterDescendantsInstances = exclude
 
 	table.clear(pathPoints)
 	table.clear(pathDistances)
@@ -266,6 +273,9 @@ end
 --------------------------------------------------------------------------------
 
 -- Eén keer aanroepen bij het opstarten van de server.
+-- Staat er al een map Workspace > Waypoints (zoals in de testopstelling), dan wordt
+-- dat pad meteen geladen. Anders laadt de MatchService het pad met LoadPath zodra
+-- een wereld gekozen is. Geeft true als er nu een geldig pad is.
 function EnemyService.Init(): boolean
 	if initialized then
 		return pathLength > 0
@@ -282,11 +292,26 @@ function EnemyService.Init(): boolean
 	end
 
 	enemyTemplates = ReplicatedStorage:WaitForChild("EnemyTemplates")
-	local waypointsFolder = Workspace:WaitForChild("Waypoints")
-
-	local pathOk = buildPath(waypointsFolder)
+	local pathOk = false
+	local waypointsFolder = Workspace:FindFirstChild("Waypoints")
+	if waypointsFolder then
+		pathOk = buildPath(waypointsFolder)
+	end
 	RunService.Heartbeat:Connect(step)
 	return pathOk
+end
+
+-- Laadt een nieuw pad uit een map met waypoints (onderdelen 1, 2, 3, ...).
+-- Alle vijanden die nog lopen worden eerst verwijderd. Geeft true als het pad geldig is.
+function EnemyService.LoadPath(waypointsFolder: Instance): boolean
+	assert(initialized, "EnemyService.Init() moet eerst worden aangeroepen")
+	EnemyService.ClearAll()
+	return buildPath(waypointsFolder)
+end
+
+-- True als er een geldig pad geladen is.
+function EnemyService.HasPath(): boolean
+	return pathLength > 0
 end
 
 function EnemyService.GetEnemiesFolder(): Folder

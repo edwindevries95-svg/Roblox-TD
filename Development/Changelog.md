@@ -35,6 +35,20 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Fase 3, stap F – lobby, wereld kiezen, voorbereiding en de eerste echte map** (verzoek eigenaar):
+  - **Lobby Prism Haven** (GDD hoofdstuk 15): zwevend eiland op 300 studs hoogte met de Heartshard en vijf portalen. Alleen **Verdant Isles** is open; de andere werelden tonen "Binnenkort". Loop naar het groene portaal en houd **E** ingedrukt.
+  - **Map Lanternroot Glade** (GDD hoofdstuk 11): terrain met gras, heuvels, rotsen en twee vijvers. Een wit stenen weg van 8 studs breed en ongeveer 490 studs lang, met 15 bochten. Gouden pijlen op de weg tonen de looprichting, gouden lantaarnpalen staan langs de rand. 45 Lanternroot-bomen met hangende lantaarns. Bij de start een paarse Rift, aan het einde de Rift Anchor. Bovenaanzicht: `Art/Maps/Preview_LanternrootGlade_bovenaanzicht.png`.
+  - **30 seconden voorbereiding** voor wave 1, met een aftelklok bovenin het scherm en de knop **Start nu**. In co-op start het potje vroeg als meer dan de helft van de spelers op de knop drukt. Nog een keer drukken trekt je stem in.
+  - Na het potje (gewonnen, verloren of gestopt) gaat iedereen na 10 seconden terug naar de lobby. Guardians en vijanden worden opgeruimd.
+  - Nieuw: `ReplicatedStorage > Modules > MapConfig` (werelden, maps, lobby), `ServerScriptService > Services > MapService` (bouwt de map en de lobby) en `ServerScriptService > Services > MatchService` (lobby → arena → lobby).
+  - Nieuw: `Remotes > RequestEarlyStart` (RemoteEvent, met rate limit).
+  - `EnemyService`: nieuwe functies `LoadPath()` en `HasPath()`. De server wacht niet meer op `Workspace > Waypoints` bij het opstarten.
+  - `WaveService`: voorbereiding met stemmen (`RequestEarlyStart()`), Workspace-attributen `PrepEndsAt`, `EarlyStartVotes` en `EarlyStartNeeded`.
+  - `WaveConfig.Match`: `AutoStart` staat nu uit en `StartDelay` is 30. Met `AutoStart = true` werkt de oude testopstelling nog (zonder lobby).
+  - `GuardianService`: niet plaatsen in de lobby, in het water, of op bomen, lantaarns en andere versiering. `MinDistanceFromPath` van 4 naar 6, omdat de weg 8 breed is.
+  - HUD: banner bovenin met uitleg in de lobby, de aftelklok met "Start nu", en de uitslag met "Terug naar Prism Haven over N s". De Guardian-knoppen zijn verborgen in de lobby.
+  - Afwijking van het GDD: maps horen als model in ServerStorage te staan, maar terrain kan daar niet in. Daarom bouwt de MapService de map in code, met een vaste seed (de map is iedere keer hetzelfde).
+  - Nog niet getest in Studio.
 - **Fase 3, stap E – drie nieuwe Guardians** (rollen goedgekeurd door de eigenaar):
   - **Kristalmagiër** (vertragen): 250 Essence, 5 schade, 1,2 s, range 12. Geraakte vijanden lopen 2 s lang 30% langzamer (GDD: Frostpup). Pad A *Kristalveld* (meer doelen, sterkere slow), pad B *Arcane schicht* (meer schade en range).
   - **Lavahamer** (splash): 350 Essence, 20 schade, 2 s, range 9, splash-straal 5. Pad A *Brede slag* (grotere straal), pad B *Magmakern* (meer schade).

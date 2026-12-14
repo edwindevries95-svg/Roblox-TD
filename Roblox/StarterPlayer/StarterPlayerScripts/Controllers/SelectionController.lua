@@ -368,6 +368,12 @@ function SelectionController.Init()
 
 	player:GetAttributeChangedSignal("Essence"):Connect(refreshPanel)
 	Workspace:GetAttributeChangedSignal("CurrentWave"):Connect(refreshPanel)
+	-- Terug naar de lobby: paneel dicht.
+	player:GetAttributeChangedSignal("Location"):Connect(function()
+		if player:GetAttribute("Location") == "Lobby" then
+			deselect()
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed then

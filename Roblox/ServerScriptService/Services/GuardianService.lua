@@ -134,6 +134,19 @@ local function findGround(position: Vector3): (Vector3?, string?)
 		return nil, "De grond is daar te steil."
 	end
 
+	if result.Material == Enum.Material.Water then
+		return nil, "Je kunt niet in het water plaatsen."
+	end
+	local lobby = Workspace:FindFirstChild("Lobby")
+	if lobby and result.Instance:IsDescendantOf(lobby) then
+		return nil, "Je kunt hier niet plaatsen."
+	end
+	-- Bomen, lantaarns, de Rift en de Rift Anchor van de map: daar past geen Guardian.
+	local map = Workspace:FindFirstChild("Map")
+	if map and result.Instance:IsDescendantOf(map) then
+		return nil, "Daar staat iets in de weg."
+	end
+
 	local zones = Workspace:FindFirstChild("PlacementZones")
 	if zones and not result.Instance:IsDescendantOf(zones) then
 		return nil, "Je kunt hier niet plaatsen."
@@ -219,9 +232,12 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 		return false, "Ongeldig verzoek."
 	end
 
-	-- 2. Is er een potje bezig?
+	-- 2. Is er een potje bezig, en is de speler in de arena?
 	if not WaveService.IsMatchActive() then
 		return false, "Er is geen potje bezig."
+	end
+	if player:GetAttribute("Location") == "Lobby" then
+		return false, "Je bent in de lobby. Kies eerst een wereld."
 	end
 
 	-- 3. Bestaat de Guardian?
