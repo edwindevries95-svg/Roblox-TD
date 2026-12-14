@@ -35,3 +35,4 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | --- | --- | --- |
 | Wave-configuratie (prototype) | `Roblox/ReplicatedStorage/Modules/WaveConfig.lua` | Voor v0.1 |
 | Wave-spawner (prototype) | `Roblox/ServerScriptService/WaveManager.server.lua` | Voor v0.1 |
+| Server-side vijandbeweging | `Roblox/ServerScriptService/Services/EnemyService.lua` | Audit stap 1 (wacht op Studio-test) |

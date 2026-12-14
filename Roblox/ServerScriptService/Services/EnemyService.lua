@@ -1,0 +1,398 @@
+--[[
+	EnemyService
+	Plek in Studio: ServerScriptService > Services > EnemyService (ModuleScript)
+
+	Taak: vijanden spawnen en ze op de server over het pad bewegen.
+
+	Waarom zo:
+	- Het HumanoidRootPart van iedere vijand is Anchored. Anchored parts hebben geen
+	  physics, dus Roblox kan de netwerk-eigendom nooit aan een speler geven. Alleen
+	  de server bepaalt waar een vijand staat. (BUG-002)
+	- Vijanden lopen niet met Humanoid:MoveTo, maar de server houdt per vijand bij
+	  hoe ver hij langs het pad is. Er is dus geen time-out van 8 seconden, en bochten
+	  worden exact gevolgd. (BUG-001)
+	- Eén Heartbeat-lus beweegt alle vijanden tegelijk met Workspace:BulkMoveTo.
+	  Dat is veel lichter dan een aparte lus en physics per vijand.
+
+	Wat hetzelfde blijft (voor bestaande torenscripts):
+	- Vijanden staan in Workspace > ActiveEnemies.
+	- Iedere vijand heeft een Humanoid (Health, MaxHealth, WalkSpeed, Died).
+	- De attributen EnemyType, RewardCash en BaseDamage.
+	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+
+local LOG_PREFIX = "[EnemyService]"
+local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
+local GROUND_RAY_LENGTH = 50 -- studs; hoe ver we onder een waypoint naar de grond zoeken
+
+--------------------------------------------------------------------------------
+-- Klein signaal-object, zodat andere services kunnen reageren op gebeurtenissen.
+--------------------------------------------------------------------------------
+
+local Signal = {}
+Signal.__index = Signal
+
+function Signal.new()
+	return setmetatable({ _listeners = {} }, Signal)
+end
+
+function Signal:Connect(callback)
+	table.insert(self._listeners, callback)
+	local listeners = self._listeners
+	return {
+		Disconnect = function()
+			local index = table.find(listeners, callback)
+			if index then
+				table.remove(listeners, index)
+			end
+		end,
+	}
+end
+
+function Signal:Fire(...)
+	for _, callback in ipairs(table.clone(self._listeners)) do
+		task.spawn(callback, ...)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Status
+--------------------------------------------------------------------------------
+
+local EnemyService = {}
+
+-- Vuurt als een vijand het einde van het pad haalt.
+-- Argumenten: enemyTypeKey (string), baseDamage (number), model (Model, wordt direct daarna verwijderd)
+EnemyService.EnemyReachedEnd = Signal.new()
+
+local initialized = false
+local enemiesFolder: Folder
+local enemyTemplates: Instance
+
+-- Het pad: punten op grondhoogte, de afstand vanaf de start tot ieder punt,
+-- en de kijkrichting per stuk pad.
+local pathPoints: { Vector3 } = {}
+local pathDistances: { number } = {}
+local pathDirections: { Vector3 } = {}
+local pathLength = 0
+
+-- Alle vijanden die nu lopen.
+local activeEnemies = {}
+
+-- Per template: hoe hoog het HumanoidRootPart boven de voeten zit.
+local heightOffsetCache: { [Instance]: number } = {}
+
+--------------------------------------------------------------------------------
+-- Pad opbouwen uit Workspace > Waypoints
+--------------------------------------------------------------------------------
+
+local function getOrderedWaypoints(waypointsFolder: Instance): { BasePart }
+	local list = {}
+	for _, child in ipairs(waypointsFolder:GetChildren()) do
+		if child:IsA("BasePart") then
+			if tonumber(child.Name) then
+				table.insert(list, child)
+			else
+				warn(LOG_PREFIX, "Waypoint met een naam die geen getal is, wordt overgeslagen:", child:GetFullName())
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return tonumber(a.Name) < tonumber(b.Name)
+	end)
+	return list
+end
+
+-- Zoekt de grond onder een waypoint. Zo maakt het niet uit of een waypoint
+-- op de grond ligt of een beetje zweeft.
+local function findGroundPosition(waypoint: BasePart, rayParams: RaycastParams): Vector3
+	local origin = waypoint.Position + Vector3.new(0, 2, 0)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -GROUND_RAY_LENGTH, 0), rayParams)
+	if result then
+		return result.Position
+	end
+	-- Geen grond gevonden: gebruik de onderkant van het waypoint zelf.
+	return waypoint.Position - Vector3.new(0, waypoint.Size.Y / 2, 0)
+end
+
+local function buildPath(waypointsFolder: Instance): boolean
+	local waypoints = getOrderedWaypoints(waypointsFolder)
+	if #waypoints < 2 then
+		warn(LOG_PREFIX, "Er zijn minstens 2 waypoints nodig in Workspace > Waypoints. Gevonden:", #waypoints)
+		return false
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { waypointsFolder, enemiesFolder }
+
+	table.clear(pathPoints)
+	table.clear(pathDistances)
+	table.clear(pathDirections)
+
+	for index, waypoint in ipairs(waypoints) do
+		pathPoints[index] = findGroundPosition(waypoint, rayParams)
+	end
+
+	pathDistances[1] = 0
+	local lastDirection = Vector3.new(0, 0, -1)
+	for index = 1, #pathPoints - 1 do
+		local from = pathPoints[index]
+		local to = pathPoints[index + 1]
+		pathDistances[index + 1] = pathDistances[index] + (to - from).Magnitude
+
+		-- Kijkrichting zonder hoogteverschil, zodat vijanden rechtop blijven.
+		local flat = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		if flat.Magnitude > 0.001 then
+			lastDirection = flat.Unit
+		end
+		pathDirections[index] = lastDirection
+	end
+	pathLength = pathDistances[#pathDistances]
+
+	if pathLength <= 0 then
+		warn(LOG_PREFIX, "Het pad heeft lengte 0. Staan alle waypoints op dezelfde plek?")
+		return false
+	end
+
+	print(string.format("%s Pad geladen: %d waypoints, lengte %.1f studs", LOG_PREFIX, #pathPoints, pathLength))
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- Positie langs het pad
+--------------------------------------------------------------------------------
+
+-- Geeft de CFrame van het HumanoidRootPart voor een vijand op zijn huidige afstand.
+local function getPathCFrame(enemy): CFrame
+	-- Schuif door naar het stuk pad waar de vijand nu is.
+	local lastSegment = #pathPoints - 1
+	while enemy.Segment < lastSegment and enemy.Distance > pathDistances[enemy.Segment + 1] do
+		enemy.Segment += 1
+	end
+
+	local segment = enemy.Segment
+	local from = pathPoints[segment]
+	local to = pathPoints[segment + 1]
+	local segmentLength = pathDistances[segment + 1] - pathDistances[segment]
+
+	local alpha = 1
+	if segmentLength > 0 then
+		alpha = math.clamp((enemy.Distance - pathDistances[segment]) / segmentLength, 0, 1)
+	end
+
+	local position = from:Lerp(to, alpha) + Vector3.new(0, enemy.HeightOffset, 0)
+	return CFrame.lookAt(position, position + pathDirections[segment])
+end
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties voor modellen
+--------------------------------------------------------------------------------
+
+-- Hoe hoog staat het HumanoidRootPart boven de onderkant van het model?
+-- Werkt voor R6, R15 en eigen rigs, en wordt per template één keer berekend.
+local function getHeightOffset(template: Model, templateRoot: BasePart): number
+	local cached = heightOffsetCache[template]
+	if cached then
+		return cached
+	end
+	local boxCFrame, boxSize = template:GetBoundingBox()
+	local bottomY = boxCFrame.Position.Y - boxSize.Y / 2
+	local offset = templateRoot.Position.Y - bottomY
+	heightOffsetCache[template] = offset
+	return offset
+end
+
+local function findRoot(model: Model): BasePart?
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function removeActiveEnemyAt(index: number)
+	local last = #activeEnemies
+	activeEnemies[index] = activeEnemies[last]
+	activeEnemies[last] = nil
+end
+
+--------------------------------------------------------------------------------
+-- Beweging: één lus voor alle vijanden
+--------------------------------------------------------------------------------
+
+local function onReachedEnd(enemy)
+	enemy.Alive = false
+	EnemyService.EnemyReachedEnd:Fire(enemy.TypeKey, enemy.BaseDamage, enemy.Model)
+	enemy.Model:Destroy()
+end
+
+local function step(deltaTime: number)
+	if #activeEnemies == 0 then
+		return
+	end
+
+	local parts = {}
+	local cframes = {}
+
+	local index = 1
+	while index <= #activeEnemies do
+		local enemy = activeEnemies[index]
+
+		if not enemy.Alive or enemy.Model.Parent == nil then
+			-- Dood of door iets anders verwijderd: niet meer bewegen.
+			removeActiveEnemyAt(index)
+		else
+			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			enemy.Distance += speed * deltaTime
+
+			if enemy.Distance >= pathLength then
+				removeActiveEnemyAt(index)
+				onReachedEnd(enemy)
+			else
+				table.insert(parts, enemy.Root)
+				table.insert(cframes, getPathCFrame(enemy))
+				index += 1
+			end
+		end
+	end
+
+	if #parts > 0 then
+		Workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Eén keer aanroepen bij het opstarten van de server.
+function EnemyService.Init(): boolean
+	if initialized then
+		return pathLength > 0
+	end
+	initialized = true
+
+	local existingFolder = Workspace:FindFirstChild("ActiveEnemies")
+	if existingFolder and existingFolder:IsA("Folder") then
+		enemiesFolder = existingFolder
+	else
+		enemiesFolder = Instance.new("Folder")
+		enemiesFolder.Name = "ActiveEnemies"
+		enemiesFolder.Parent = Workspace
+	end
+
+	enemyTemplates = ReplicatedStorage:WaitForChild("EnemyTemplates")
+	local waypointsFolder = Workspace:WaitForChild("Waypoints")
+
+	local pathOk = buildPath(waypointsFolder)
+	RunService.Heartbeat:Connect(step)
+	return pathOk
+end
+
+function EnemyService.GetEnemiesFolder(): Folder
+	return enemiesFolder
+end
+
+-- Aantal vijanden dat nu loopt (zonder vijanden die net dood zijn).
+function EnemyService.GetActiveCount(): number
+	return #activeEnemies
+end
+
+function EnemyService.GetPathLength(): number
+	return pathLength
+end
+
+-- Spawnt één vijand aan het begin van het pad. Geeft het model terug, of nil bij een fout.
+function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
+	assert(initialized, "EnemyService.Init() moet eerst worden aangeroepen")
+
+	if pathLength <= 0 then
+		warn(LOG_PREFIX, "Geen geldig pad, vijand wordt niet gespawnd:", enemyTypeKey)
+		return nil
+	end
+
+	local stats = WaveConfig.EnemyTypes[enemyTypeKey]
+	if not stats then
+		warn(LOG_PREFIX, "Onbekend enemy-type:", enemyTypeKey)
+		return nil
+	end
+
+	local template = enemyTemplates:FindFirstChild(stats.ModelName)
+	if not template or not template:IsA("Model") then
+		warn(LOG_PREFIX, "Geen EnemyTemplate model gevonden voor:", stats.ModelName)
+		return nil
+	end
+
+	local templateRoot = findRoot(template)
+	if not template:FindFirstChildOfClass("Humanoid") or not templateRoot then
+		warn(LOG_PREFIX, "Enemy mist Humanoid of PrimaryPart/HumanoidRootPart:", stats.ModelName)
+		return nil
+	end
+
+	local model = template:Clone()
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = findRoot(model) :: BasePart
+
+	local scaledHp = math.round(stats.MaxHealth * WaveConfig.GetHealthMultiplier(waveNumber))
+	humanoid.MaxHealth = scaledHp
+	humanoid.Health = scaledHp
+	humanoid.WalkSpeed = stats.WalkSpeed
+
+	model:SetAttribute("EnemyType", enemyTypeKey)
+	model:SetAttribute("RewardCash", stats.RewardCash)
+	model:SetAttribute("BaseDamage", stats.BaseDamage)
+
+	-- Geen physics: het root part is anchored en niets botst.
+	-- CanQuery en CanTouch blijven aan, zodat torens vijanden kunnen vinden.
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			descendant.CanCollide = false
+		end
+	end
+	root.Anchored = true
+
+	local enemy = {
+		Model = model,
+		Humanoid = humanoid,
+		Root = root,
+		TypeKey = enemyTypeKey,
+		BaseDamage = stats.BaseDamage,
+		HeightOffset = getHeightOffset(template, templateRoot),
+		Distance = 0,
+		Segment = 1,
+		Alive = true,
+	}
+
+	root.CFrame = getPathCFrame(enemy)
+	model.Parent = enemiesFolder
+
+	-- Losse parts die niet aan het root part vastzitten, zouden vallen en een
+	-- netwerk-eigenaar kunnen krijgen. Die zetten we vast en melden we.
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
+			descendant.Anchored = true
+			warn(LOG_PREFIX, "Los part zonder verbinding met het root part (vastgezet):", descendant:GetFullName())
+		end
+	end
+
+	humanoid.Died:Connect(function()
+		enemy.Alive = false
+		task.delay(DEATH_CLEANUP_DELAY, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
+	end)
+
+	table.insert(activeEnemies, enemy)
+	return model
+end
+
+return EnemyService

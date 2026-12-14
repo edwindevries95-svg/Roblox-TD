@@ -4,10 +4,20 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
-| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script. Later moet een MatchService bepalen wanneer een potje begint. | Laag | Open |
-| BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Open |
-| BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. Oplossing: `SetNetworkOwner(nil)` op de root part. | Hoog | Open |
-| BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Open |
+| BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script. Later moet een MatchService bepalen wanneer een potje begint. | Laag | Open (stap 3 van de audit) |
+| BUG-003 | 2026-12-14 | WaveManager | Een vijand die het einde van het pad haalt, verdwijnt zonder schade aan de basis te doen. `BaseDamage` wordt nog niet gebruikt. | Middel | Open (stap 2 van de audit) |
+| BUG-002 | 2026-12-14 | WaveManager | De netwerk-eigendom van vijanden staat niet op de server. Een exploiter dicht bij een vijand kan hem verplaatsen. | Hoog | Opgelost in code, wacht op test in Studio |
+| BUG-001 | 2026-12-14 | WaveManager | `Humanoid:MoveTo` stopt na 8 seconden als het waypoint niet bereikt is. Bij lange stukken pad (meer dan 64 studs bij snelheid 8) gaat een vijand dan alvast naar het volgende waypoint en snijdt bochten af. | Middel | Opgelost in code, wacht op test in Studio |
+
+## Oplossingen
+
+### BUG-001 en BUG-002 – stap 1 van de technische audit
+
+- **Oorzaak BUG-002:** vijanden waren Humanoid-modellen met physics. Roblox geeft de netwerk-eigendom van zo'n model aan de dichtstbijzijnde speler, die dan de positie bepaalt.
+- **Oorzaak BUG-001:** `Humanoid:MoveTo` stopt na 8 seconden en de code controleerde niet of het waypoint bereikt was.
+- **Oplossing:** nieuwe `EnemyService`. Het HumanoidRootPart is anchored, dus er zijn geen physics en geen client-eigendom. De server houdt per vijand de afstand langs het pad bij en zet de positie zelf, voor alle vijanden in één Heartbeat-lus.
+- **Bestanden:** nieuw `Roblox/ServerScriptService/Services/EnemyService.lua`, gewijzigd `Roblox/ServerScriptService/WaveManager.server.lua`.
+- **Getest:** in een nagebootste Roblox-omgeving (lang recht stuk van 150 studs, bocht, dood halverwege, vertraging via WalkSpeed). De test in Roblox Studio volgt nog.
 
 ## Een bug melden
 

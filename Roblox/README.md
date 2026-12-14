@@ -9,6 +9,14 @@ Deze map is een kopie van de scripts in Roblox Studio, in dezelfde mappen als in
 | `StarterPlayer/StarterPlayerScripts/` | StarterPlayer > StarterPlayerScripts: client-logica |
 | `StarterGui/` | StarterGui: ScreenGuis (zonder logica) |
 
+Huidige scripts:
+
+| Bestand | Plek in Studio | Soort |
+| --- | --- | --- |
+| `ReplicatedStorage/Modules/WaveConfig.lua` | ReplicatedStorage > Modules > WaveConfig | ModuleScript |
+| `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |
+| `ServerScriptService/WaveManager.server.lua` | ServerScriptService > WaveManager | Script |
+
 Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Naam.client.lua` een LocalScript.
 
 ## Huidige objecten in Studio die geen script zijn
