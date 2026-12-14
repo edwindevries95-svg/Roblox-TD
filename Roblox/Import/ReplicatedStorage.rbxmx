@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Util</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000004"><Properties><string name="Name">Modules</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Util</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--[[
 	Signal
 	Plek in Studio: ReplicatedStorage > Modules > Util > Signal (ModuleScript)
 
@@ -117,4 +117,4 @@ function WaveConfig.GetHealthMultiplier(waveNumber: number): number
 	return 1 + (waveNumber - 1) * 0.22
 end
 
-return WaveConfig]]></ProtectedString></Properties></Item></roblox>
+return WaveConfig]]></ProtectedString></Properties></Item></Item></roblox>

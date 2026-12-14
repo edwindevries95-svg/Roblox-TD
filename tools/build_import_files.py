@@ -5,8 +5,10 @@ Gebruik (vanuit de hoofdmap van de repository):
     python3 tools/build_import_files.py
 
 Resultaat in Roblox/Import/:
-    ReplicatedStorage_Modules.rbxmx  -> in Studio invoegen in ReplicatedStorage > Modules
+    ReplicatedStorage.rbxmx          -> in Studio invoegen in ReplicatedStorage (map Modules met alle modules)
     ServerScriptService.rbxmx        -> in Studio invoegen in ServerScriptService
+    TestSetup/EnemyTemplates.rbxmx   -> in Studio invoegen in ReplicatedStorage (tijdelijke blokvijanden)
+    TestSetup/Waypoints.rbxmx        -> in Studio invoegen in Workspace (testpad)
 
 Draai dit script opnieuw na iedere wijziging aan een .lua-bestand,
 zodat de importbestanden altijd gelijk zijn aan de code.
@@ -71,18 +73,84 @@ class Builder:
         return ""  # README's en andere bestanden horen niet in Studio
 
 
-def write(filename: str, paths):
+    # ---- Onderdelen voor de testopstelling -------------------------------
+
+    def part(self, name, position, size, rgb, transparency=0.0, material=272, referent=None):
+        x, y, z = position
+        sx, sy, sz = size
+        r, g, b = rgb
+        color = (0xFF << 24) | (r << 16) | (g << 8) | b
+        return (
+            f'<Item class="Part" referent="{referent or self.referent()}"><Properties>'
+            f'<string name="Name">{name}</string>'
+            f'<bool name="Anchored">true</bool>'
+            f'<bool name="CanCollide">false</bool>'
+            f'<CoordinateFrame name="CFrame"><X>{x}</X><Y>{y}</Y><Z>{z}</Z>'
+            f"<R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12>"
+            f"<R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>"
+            f'<Vector3 name="size"><X>{sx}</X><Y>{sy}</Y><Z>{sz}</Z></Vector3>'
+            f'<Color3uint8 name="Color3uint8">{color}</Color3uint8>'
+            f'<float name="Transparency">{transparency}</float>'
+            f'<token name="Material">{material}</token>'
+            f"</Properties></Item>"
+        )
+
+    def placeholder_enemy(self, name, size, rgb):
+        """Eén blok als HumanoidRootPart, met een Humanoid. Tijdelijk, tot de echte modellen er zijn."""
+        root_ref = self.referent()
+        root = self.part("HumanoidRootPart", (0, size[1] / 2, 0), size, rgb, referent=root_ref)
+        humanoid = (
+            f'<Item class="Humanoid" referent="{self.referent()}"><Properties>'
+            f'<string name="Name">Humanoid</string>'
+            f'<bool name="RequiresNeck">false</bool>'
+            f"</Properties></Item>"
+        )
+        return (
+            f'<Item class="Model" referent="{self.referent()}"><Properties>'
+            f'<string name="Name">{name}</string>'
+            f'<Ref name="PrimaryPart">{root_ref}</Ref>'
+            f"</Properties>{root}{humanoid}</Item>"
+        )
+
+
+def write(filename: str, body_builder):
     builder = Builder()
-    body = "".join(builder.item(path) for path in paths)
+    body = body_builder(builder)
     xml = f'<roblox version="4">{body}</roblox>\n'
     ET.fromstring(xml)  # controle: geldige XML
-    OUT.mkdir(exist_ok=True)
-    (OUT / filename).write_text(xml, encoding="utf-8")
-    print(f"Geschreven: {OUT / filename}")
+    target = OUT / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(xml, encoding="utf-8")
+    print(f"Geschreven: {target}")
+
+
+# Testpad over de standaard grondplaat (bovenkant op Y = 0): 6 punten, 360 studs.
+TEST_WAYPOINTS = [(-60, -40), (-60, 40), (0, 40), (0, -40), (60, -40), (60, 40)]
+
+# Tijdelijke blokvijanden: naam (gelijk aan ModelName in WaveConfig), grootte, kleur.
+TEST_ENEMIES = [
+    ("CinderRunner", (2, 3, 2), (255, 130, 40)),
+    ("EmberFiend", (2.5, 3.5, 2.5), (200, 45, 45)),
+    ("ObsidianBrute", (4, 6, 3), (70, 60, 90)),
+]
 
 
 if __name__ == "__main__":
     modules = ROBLOX / "ReplicatedStorage" / "Modules"
     sss = ROBLOX / "ServerScriptService"
-    write("ReplicatedStorage_Modules.rbxmx", sorted(modules.iterdir()))
-    write("ServerScriptService.rbxmx", sorted(sss.iterdir()))
+    write("ReplicatedStorage.rbxmx", lambda b: b.folder(modules))
+    write("ServerScriptService.rbxmx", lambda b: "".join(b.item(p) for p in sorted(sss.iterdir())))
+
+    def waypoints(b):
+        parts = "".join(
+            b.part(str(i), (x, 0.5, z), (2, 1, 2), (60, 220, 120), transparency=0.3, material=288)
+            for i, (x, z) in enumerate(TEST_WAYPOINTS, start=1)
+        )
+        return f'<Item class="Folder" referent="{b.referent()}"><Properties><string name="Name">Waypoints</string></Properties>{parts}</Item>'
+
+    def enemy_templates(b):
+        models = "".join(b.placeholder_enemy(*enemy) for enemy in TEST_ENEMIES)
+        return f'<Item class="Folder" referent="{b.referent()}"><Properties><string name="Name">EnemyTemplates</string></Properties>{models}</Item>'
+
+    write("TestSetup/Waypoints.rbxmx", waypoints)
+    write("TestSetup/EnemyTemplates.rbxmx", enemy_templates)

@@ -22,10 +22,10 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- Testopstelling voor een lege place: `Roblox/Import/TestSetup/Waypoints.rbxmx` (testpad) en `Roblox/Import/TestSetup/EnemyTemplates.rbxmx` (drie tijdelijke blokvijanden).
+- `Roblox/Import/ReplicatedStorage.rbxmx` bevat nu de map `Modules` zelf (vervangt `ReplicatedStorage_Modules.rbxmx`), zodat je die map niet eerst hoeft te maken.
 - `Roblox/Import/`: importbestanden (`.rbxmx`) om alle scripts in één keer in Roblox Studio te laden, plus `tools/build_import_files.py` om ze opnieuw te maken.
 - `Development/TechnicalAudit.md`: audit van de bestaande scripts en het plan in drie stappen.
-
-### Toegevoegd
 - Mappenstructuur van het project.
 - Game Design Document v1.0, plus uittreksels per onderwerp in `GameDesign/`.
 - Prototype `WaveConfig` (3 vijandtypes: Cinder Runner, Obsidian Brute, Ember Fiend) en `WaveManager`.
