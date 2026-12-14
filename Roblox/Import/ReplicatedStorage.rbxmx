@@ -336,6 +336,9 @@ MapConfig.Lobby = {
 	Position = Vector3.new(0, 300, 0), -- midden van het eiland
 	Radius = 45,
 	PortalDistance = 30, -- afstand van het midden tot de portalen
+	PadSize = 7, -- breedte van de tegel voor een portaal
+	PadDistance = 6, -- afstand van de tegel tot het portaal
+	QueueSeconds = 5, -- zo lang moet je op de tegel staan voordat je naar de map gaat
 }
 
 -- Na het einde van een potje: zoveel seconden tot iedereen terug naar de lobby gaat.

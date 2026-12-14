@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 14-12-2026: stap F getest door de eigenaar: lobby, wereld kiezen, map met pad, potje tot Defeat in wave 5 en terug naar de lobby. Geen foutmeldingen in de Output. Guardians schieten (BUG-005).
 - 14-12-2026: BUG-001 en BUG-003 getest en goedgekeurd (testpad 360 studs, wave 1).
 - 14-12-2026: BUG-002 getest en goedgekeurd (`Anchored` staat aan op vijanden tijdens Play).
 - 14-12-2026: BUG-004 getest en goedgekeurd (volledig potje, Defeat in wave 5). Alle vier de bugs uit de audit zijn nu opgelost en getest.
@@ -35,6 +36,13 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Lobby: tegels en sfeer** (verzoek eigenaar na de Studio-test):
+  - Wereld kiezen gaat nu met een **tegel** voor ieder portaal in plaats van E indrukken. Sta je erop, dan telt hij 5 seconden af (`MapConfig.Lobby.QueueSeconds`). Iedereen die na de aftelling op de tegel staat, gaat samen naar de map. Stap eraf om te stoppen. Boven de tegel staat de aftelling, in beeld "Naar Verdant Isles over 3 s".
+  - Wie in de lobby blijft, gaat niet meer mee naar de arena. Na het potje gaan alleen de spelers uit de arena terug naar de lobby.
+  - De uitleg in de lobby verdwijnt na 8 seconden.
+  - Meer sfeer in Prism Haven: grasveld met witte stenen paden, een plein met gouden rand, lantaarnpalen, Lanternroot-bomen, struiken met bloemen, fonkelingen en licht rond de Heartshard, hangende kristallen onder het eiland, zwevende kristallen en eilandjes eromheen. Bovenaanzicht: `Art/Maps/Preview_PrismHaven_bovenaanzicht.png`.
+  - Licht en lucht (`Lighting`): warm middaglicht, een zachte waas (Atmosphere), bloom, kleurcorrectie, zonnestralen en wolken. Alleen wat nog niet bestaat wordt gemaakt (namen beginnen met `SR_`).
+  - Nog niet getest in Studio.
 - **BUG-006 balans eerste waves** (playtest eigenaar 14-12-2026: "te weinig damage of te veel health"). Doorgerekend met een simulatie op de echte map Lanternroot Glade:
   - Cinder Runner: 40 HP (was 65), snelheid 13 (was 16).
   - Ember Fiend: 90 HP (was 120), snelheid 10 (was 12).

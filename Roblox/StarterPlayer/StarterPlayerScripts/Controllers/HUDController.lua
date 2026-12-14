@@ -4,13 +4,14 @@
 
 	Toont linksboven de levens van de basis, de wave en je Essence (GDD hoofdstuk 15).
 	Bovenin het midden staat een banner:
-	- in de lobby: hoe je een wereld kiest;
+	- in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
+	- op een tegel in de lobby: "Naar Verdant Isles over 3 s";
 	- tijdens de voorbereiding: de aftelklok en de knop "Start nu" (Remotes > RequestEarlyStart);
 	- na het potje: de uitslag en wanneer je terug naar de lobby gaat.
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
 	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
-	- de attributen Essence en Location op je eigen Player
+	- de attributen Essence, Location, QueueWorld en QueueEndsAt op je eigen Player
 
 	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
 ]]
@@ -37,6 +38,7 @@ local STATE_TEXT = {
 local BANNER_COLOR = Color3.fromRGB(20, 18, 30)
 local START_COLOR = Color3.fromRGB(60, 170, 100)
 local VOTED_COLOR = Color3.fromRGB(90, 90, 110)
+local LOBBY_HINT_SECONDS = 8 -- zo lang blijft de uitleg in beeld na aankomst in de lobby
 
 local HUDController = {}
 
@@ -199,6 +201,14 @@ function HUDController.Init()
 		Stopped = "Potje gestopt",
 	}
 
+	-- Tot wanneer de uitleg in de lobby zichtbaar is (os.clock). Opnieuw bij iedere aankomst.
+	local lobbyHintUntil = os.clock() + LOBBY_HINT_SECONDS
+	player:GetAttributeChangedSignal("Location"):Connect(function()
+		if player:GetAttribute("Location") == "Lobby" then
+			lobbyHintUntil = os.clock() + LOBBY_HINT_SECONDS
+		end
+	end)
+
 	-- Ververst de banner. Wordt vaak aangeroepen vanwege de aftelklok; het is alleen tekst.
 	local function updateBanner()
 		local inLobby = player:GetAttribute("Location") == "Lobby"
@@ -207,13 +217,23 @@ function HUDController.Init()
 		local state = Workspace:GetAttribute("MatchState") or "Idle"
 
 		if inLobby then
-			banner.Visible = true
 			startButton.Visible = false
-			titleLabel.Text = "Prism Haven"
-			if state == "Starting" or state == "Running" or state == "Intermission" then
-				subLabel.Text = "Er is een potje bezig. Loop naar het groene portaal en houd E ingedrukt om mee te doen."
+			local queueWorld = player:GetAttribute("QueueWorld")
+			local queueEndsAt = player:GetAttribute("QueueEndsAt")
+			if type(queueWorld) == "string" and type(queueEndsAt) == "number" then
+				banner.Visible = true
+				titleLabel.Text = string.format("Naar %s over %d s", queueWorld, math.max(0, math.ceil(queueEndsAt - now)))
+				subLabel.Text = "Stap van de tegel om te stoppen."
+			elseif os.clock() < lobbyHintUntil then
+				banner.Visible = true
+				titleLabel.Text = "Prism Haven"
+				if state == "Starting" or state == "Running" or state == "Intermission" then
+					subLabel.Text = "Er is een potje bezig. Ga op de groene tegel voor het portaal staan om mee te doen."
+				else
+					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen."
+				end
 			else
-				subLabel.Text = "Loop naar het groene portaal (Verdant Isles) en houd E ingedrukt om een wereld te kiezen."
+				banner.Visible = false
 			end
 			return
 		end

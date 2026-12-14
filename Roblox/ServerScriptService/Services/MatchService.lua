@@ -5,13 +5,16 @@
 	Taak: de reis van een speler, van lobby naar arena en weer terug (GDD hoofdstuk 15 en 16).
 
 	1. Iedere speler begint in Prism Haven, de lobby. Het speler-attribuut Location is dan "Lobby".
-	2. Hij loopt naar een portaal en houdt E ingedrukt (ProximityPrompt van de MapService).
-	3. Is er nog geen potje bezig: de MapService bouwt de map, de EnemyService laadt het pad,
-	   alle spelers gaan naar de arena (Location "Arena") en de WaveService start het potje.
-	   De voorbereiding duurt WaveConfig.Match.StartDelay seconden (standaard 30).
-	   Is er al een potje bezig: de speler gaat naar de arena en doet mee.
-	4. Na Victory, Defeat of Stopped gaat iedereen na MapConfig.ReturnToLobbyDelay seconden
-	   terug naar de lobby. De Guardians en vijanden worden opgeruimd.
+	2. Hij gaat op de tegel voor een portaal staan. Dan begint een aftelling van
+	   MapConfig.Lobby.QueueSeconds seconden (standaard 5). Stapt iedereen eraf, dan stopt die.
+	   Tijdens de aftelling hebben de spelers op de tegel de attributen QueueWorld (naam van
+	   de wereld) en QueueEndsAt (servertijd), voor de HUD.
+	3. Na de aftelling gaan alle spelers die op de tegel staan naar de arena.
+	   Is er nog geen potje bezig: de MapService bouwt de map, de EnemyService laadt het pad
+	   en de WaveService start het potje (30 seconden voorbereiding).
+	   Is er al een potje op die map bezig: de spelers doen mee.
+	4. Na Victory, Defeat of Stopped gaan de spelers in de arena na MapConfig.ReturnToLobbyDelay
+	   seconden terug naar de lobby. De Guardians en vijanden worden opgeruimd.
 
 	Remote: ReplicatedStorage > Remotes > RequestEarlyStart (RemoteEvent). De knop "Start nu"
 	in de HUD vuurt deze af. De WaveService telt de stemmen.
@@ -36,6 +39,8 @@ local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 
 local LOG_PREFIX = "[MatchService]"
 local REQUEST_COOLDOWN = 0.5 -- seconden tussen twee verzoeken van dezelfde speler
+local QUEUE_CHECK_INTERVAL = 0.25 -- seconden; zo vaak wordt gekeken wie op een tegel staat
+local PAD_HEIGHT = 8 -- tot zo hoog boven de tegel telt een speler als "op de tegel"
 local LOBBY = "Lobby"
 local ARENA = "Arena"
 
@@ -46,6 +51,8 @@ local testMode = false -- WaveConfig.Match.AutoStart: geen lobby, iedereen speel
 local starting = false -- true terwijl de map gebouwd wordt
 local returnToken = 0 -- een nieuw potje annuleert een geplande terugreis naar de lobby
 local lastRequest: { [Player]: number } = {}
+-- Per wereld de aftelling: { Remaining = seconden, Players = { Player } }
+local queues = {}
 
 --------------------------------------------------------------------------------
 -- Hulpfuncties
@@ -91,20 +98,28 @@ local function sendToArena(player: Player)
 	teleport(player, spawnPosition)
 end
 
--- Een speler kiest een wereld bij een portaal.
-local function chooseWorld(player: Player, worldId: string)
+-- Spelers gaan naar een wereld (na de aftelling op de tegel).
+local function enterWorld(group: { Player }, worldId: string)
 	local world = MapConfig.Worlds[worldId]
 	if not world or not world.Unlocked or not world.Map then
 		return
 	end
-	if player:GetAttribute("Location") ~= LOBBY then
+	local travellers = {}
+	for _, player in ipairs(group) do
+		if player.Parent and player:GetAttribute("Location") == LOBBY then
+			table.insert(travellers, player)
+		end
+	end
+	if #travellers == 0 then
 		return
 	end
 
-	-- Er is al een potje: meedoen.
+	-- Er is al een potje: meedoen (alleen als het dezelfde map is).
 	if WaveService.IsMatchActive() then
 		if MapService.GetCurrentMapId() == world.Map then
-			sendToArena(player)
+			for _, player in ipairs(travellers) do
+				sendToArena(player)
+			end
 		end
 		return
 	end
@@ -114,7 +129,7 @@ local function chooseWorld(player: Player, worldId: string)
 
 	starting = true
 	returnToken += 1
-	print(string.format("%s %s kiest %s", LOG_PREFIX, player.Name, world.DisplayName))
+	print(string.format("%s %d speler(s) naar %s", LOG_PREFIX, #travellers, world.DisplayName))
 
 	local ok, err = pcall(function()
 		GuardianService.ClearAll()
@@ -124,14 +139,103 @@ local function chooseWorld(player: Player, worldId: string)
 			return
 		end
 		Workspace:SetAttribute("ReturnToLobbyAt", nil)
-		for _, other in ipairs(Players:GetPlayers()) do
-			sendToArena(other)
+		for _, player in ipairs(travellers) do
+			sendToArena(player)
 		end
 		WaveService.Start()
 	end)
 	starting = false
 	if not ok then
 		warn(LOG_PREFIX, "Fout bij het starten van het potje:", err)
+	end
+end
+
+-- Staat deze speler op de tegel?
+local function isOnPad(player: Player, pad: BasePart): boolean
+	if player:GetAttribute("Location") ~= LOBBY then
+		return false
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return false
+	end
+	local offset = pad.CFrame:PointToObjectSpace(root.Position)
+	local half = pad.Size / 2
+	return math.abs(offset.X) <= half.X + 0.5 and math.abs(offset.Z) <= half.Z + 0.5 and offset.Y >= 0 and offset.Y <= PAD_HEIGHT
+end
+
+local function setQueueAttributes(player: Player, worldName: string?, endsAt: number?)
+	if player:GetAttribute("QueueWorld") ~= worldName then
+		player:SetAttribute("QueueWorld", worldName)
+	end
+	if player:GetAttribute("QueueEndsAt") ~= endsAt then
+		player:SetAttribute("QueueEndsAt", endsAt)
+	end
+end
+
+-- Eén ronde van de wachtrij: wie staat waar, aftellen, en vertrekken.
+local function updateQueues(deltaTime: number)
+	local queueSeconds = MapConfig.Lobby.QueueSeconds
+	local queued: { [Player]: boolean } = {}
+
+	for _, padInfo in ipairs(MapService.GetQueuePads()) do
+		local worldId = padInfo.WorldId
+		local world = MapConfig.Worlds[worldId]
+		if world and world.Unlocked then
+			local onPad = {}
+			for _, player in ipairs(Players:GetPlayers()) do
+				if isOnPad(player, padInfo.Part) then
+					table.insert(onPad, player)
+				end
+			end
+
+			local queue = queues[worldId]
+			if #onPad == 0 then
+				if queue then
+					queues[worldId] = nil
+					MapService.SetPadText(worldId, "Stap op de tegel")
+				end
+			else
+				if not queue then
+					queue = { Remaining = queueSeconds }
+					queues[worldId] = queue
+				else
+					queue.Remaining -= deltaTime
+				end
+				local busy = WaveService.IsMatchActive() and MapService.GetCurrentMapId() ~= world.Map
+				if busy then
+					queue.Remaining = queueSeconds
+					MapService.SetPadText(worldId, "Er is al een ander potje bezig")
+				elseif queue.Remaining <= 0 then
+					queues[worldId] = nil
+					MapService.SetPadText(worldId, "Stap op de tegel")
+					for _, player in ipairs(onPad) do
+						setQueueAttributes(player, nil, nil)
+					end
+					enterWorld(onPad, worldId)
+				else
+					local seconds = math.ceil(queue.Remaining)
+					MapService.SetPadText(worldId, string.format("%s over %d s  (%d)", world.DisplayName, seconds, #onPad))
+					local endsAt = Workspace:GetServerTimeNow() + queue.Remaining
+					for _, player in ipairs(onPad) do
+						queued[player] = true
+						-- Alleen bijwerken als het echt verandert, zodat er niet elke ronde iets naar de clients gaat.
+						local current = player:GetAttribute("QueueEndsAt")
+						if player:GetAttribute("QueueWorld") ~= world.DisplayName or type(current) ~= "number" or math.abs(current - endsAt) > 0.5 then
+							setQueueAttributes(player, world.DisplayName, endsAt)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Wie niet (meer) op een tegel staat, staat ook niet in de wachtrij.
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not queued[player] and player:GetAttribute("QueueWorld") ~= nil then
+			setQueueAttributes(player, nil, nil)
+		end
 	end
 end
 
@@ -150,7 +254,9 @@ local function onMatchEnded(result: string)
 		GuardianService.ClearAll()
 		EnemyService.ClearAll()
 		for _, player in ipairs(Players:GetPlayers()) do
-			sendToLobby(player)
+			if player:GetAttribute("Location") ~= LOBBY then
+				sendToLobby(player)
+			end
 		end
 	end)
 end
@@ -199,8 +305,16 @@ function MatchService.Init(isTestMode: boolean?)
 
 	if not testMode then
 		MapService.BuildLobby()
-		MapService.PortalChosen:Connect(chooseWorld)
 		WaveService.MatchEnded:Connect(onMatchEnded)
+		task.spawn(function()
+			while true do
+				local elapsed = task.wait(QUEUE_CHECK_INTERVAL)
+				local ok, err = pcall(updateQueues, elapsed)
+				if not ok then
+					warn(LOG_PREFIX, "Fout in de wachtrij:", err)
+				end
+			end
+		end)
 	end
 
 	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
