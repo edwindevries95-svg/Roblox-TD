@@ -1,0 +1,583 @@
+<roblox version="4"><Item class="LocalScript" referent="RBX00000001"><Properties><string name="Name">ClientMain</string><ProtectedString name="Source"><![CDATA[--[[
+	ClientMain
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > ClientMain (LocalScript)
+
+	Start alle controllers op de client (GDD hoofdstuk 16).
+	De client toont alleen wat de server zegt en stuurt verzoeken. De server beslist.
+]]
+
+local ControllersFolder = script.Parent:WaitForChild("Controllers")
+
+local CONTROLLERS = { "HUDController", "PlacementController", "VFXController" }
+
+for _, name in ipairs(CONTROLLERS) do
+	local ok, err = pcall(function()
+		local controller = require(ControllersFolder:WaitForChild(name))
+		controller.Init()
+	end)
+	if not ok then
+		warn("[ClientMain] Kon", name, "niet starten:", err)
+	end
+end
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000005"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">HUDController</string><ProtectedString name="Source"><![CDATA[--[[
+	HUDController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > HUDController (ModuleScript)
+
+	Toont linksboven de levens van de basis, de wave en je Essence (GDD hoofdstuk 15).
+	Leest alleen wat de server publiceert:
+	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave en MatchState
+	- het attribuut Essence op je eigen Player
+
+	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+
+local player = Players.LocalPlayer
+
+local STATE_TEXT = {
+	Idle = "Wacht op start",
+	Starting = "Het potje begint zo",
+	Running = "Bezig",
+	Intermission = "Pauze",
+	Victory = "Gewonnen!",
+	Defeat = "Verloren",
+	Stopped = "Gestopt",
+}
+
+local HUDController = {}
+
+local function makeLabel(parent: Instance, order: number): TextLabel
+	local label = Instance.new("TextLabel")
+	label.LayoutOrder = order
+	label.Size = UDim2.new(1, 0, 0, 26)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 18
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.TextStrokeTransparency = 0.5
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Text = ""
+	label.Parent = parent
+	return label
+end
+
+function HUDController.Init()
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "HUD"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = player:WaitForChild("PlayerGui")
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Stats"
+	frame.Position = UDim2.fromOffset(16, 60)
+	frame.Size = UDim2.fromOffset(240, 90)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
+	frame.BackgroundTransparency = 0.35
+	frame.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = frame
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 10)
+	padding.PaddingTop = UDim.new(0, 6)
+	padding.Parent = frame
+
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = frame
+
+	local healthLabel = makeLabel(frame, 1)
+	local waveLabel = makeLabel(frame, 2)
+	local essenceLabel = makeLabel(frame, 3)
+	essenceLabel.TextColor3 = Color3.fromRGB(200, 150, 255)
+
+	local function updateHealth()
+		local health = Workspace:GetAttribute("BaseHealth") or 0
+		local maxHealth = Workspace:GetAttribute("BaseMaxHealth") or 0
+		healthLabel.Text = string.format("Basis: %d / %d", health, maxHealth)
+	end
+
+	local function updateWave()
+		local wave = Workspace:GetAttribute("CurrentWave") or 0
+		local state = Workspace:GetAttribute("MatchState") or "Idle"
+		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
+		waveLabel.Text = string.format("Wave %d / %d  ·  %s", wave, total, STATE_TEXT[state] or state)
+	end
+
+	local function updateEssence()
+		essenceLabel.Text = string.format("Essence: %d", player:GetAttribute("Essence") or 0)
+	end
+
+	Workspace:GetAttributeChangedSignal("BaseHealth"):Connect(updateHealth)
+	Workspace:GetAttributeChangedSignal("BaseMaxHealth"):Connect(updateHealth)
+	Workspace:GetAttributeChangedSignal("CurrentWave"):Connect(updateWave)
+	Workspace:GetAttributeChangedSignal("MatchState"):Connect(updateWave)
+	player:GetAttributeChangedSignal("Essence"):Connect(updateEssence)
+
+	updateHealth()
+	updateWave()
+	updateEssence()
+end
+
+return HUDController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">PlacementController</string><ProtectedString name="Source"><![CDATA[--[[
+	PlacementController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > PlacementController (ModuleScript)
+
+	Guardians plaatsen vanaf de client (GDD hoofdstuk 15 en 16).
+
+	1. Onderin staat per Guardian een knop met naam en prijs.
+	2. Klik je op een knop, dan volgt een doorzichtig voorbeeld met range-cirkel je muis.
+	   Groen = de plek lijkt goed, rood = de plek is niet goed of je hebt te weinig Essence.
+	3. Klik op de grond: de client vraagt de server om te plaatsen (Remotes > PlaceGuardian).
+	   De server controleert alles opnieuw en beslist. Het antwoord verschijnt in beeld.
+	4. Annuleren: druk op Q, of klik nog een keer op dezelfde knop.
+
+	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
+
+	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
+
+local player = Players.LocalPlayer
+
+local VALID_COLOR = Color3.fromRGB(80, 220, 120)
+local INVALID_COLOR = Color3.fromRGB(230, 70, 70)
+local BUTTON_COLOR = Color3.fromRGB(40, 32, 60)
+local BUTTON_SELECTED_COLOR = Color3.fromRGB(110, 70, 170)
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local TEXT_DISABLED_COLOR = Color3.fromRGB(150, 150, 160)
+local MESSAGE_TIME = 2.5 -- seconden
+local RAY_LENGTH = 1000 -- studs
+
+local PlacementController = {}
+
+local templatesFolder: Instance
+local placeRemote: RemoteFunction
+local messageLabel: TextLabel
+local hintLabel: TextLabel
+local buttons: { [string]: TextButton } = {}
+
+-- Toestand tijdens het plaatsen
+local selectedId: string? = nil
+local ghost: Model? = nil
+local ghostPivotHeight = 0
+local rangeCircle: Part? = nil
+local pathPoints: { Vector3 } = {}
+local currentPosition: Vector3? = nil
+local busy = false
+local renderConnection: RBXScriptConnection? = nil
+local messageToken = 0
+
+--------------------------------------------------------------------------------
+-- Berichten en knoppen
+--------------------------------------------------------------------------------
+
+local function showMessage(text: string, color: Color3?)
+	messageToken += 1
+	local myToken = messageToken
+	messageLabel.Text = text
+	messageLabel.TextColor3 = color or TEXT_COLOR
+	messageLabel.Visible = true
+	task.delay(MESSAGE_TIME, function()
+		if messageToken == myToken then
+			messageLabel.Visible = false
+		end
+	end)
+end
+
+local function refreshButtons()
+	local essence = player:GetAttribute("Essence") or 0
+	for guardianId, button in pairs(buttons) do
+		local stats = GuardianConfig.Guardians[guardianId]
+		button.BackgroundColor3 = if guardianId == selectedId then BUTTON_SELECTED_COLOR else BUTTON_COLOR
+		button.TextColor3 = if essence >= stats.Cost then TEXT_COLOR else TEXT_DISABLED_COLOR
+	end
+	hintLabel.Visible = selectedId ~= nil
+end
+
+--------------------------------------------------------------------------------
+-- Voorbeeldmodel (ghost) en controle op de client
+--------------------------------------------------------------------------------
+
+local function getRaycastParams(): RaycastParams
+	local exclude = {}
+	for _, name in ipairs({ "ActiveEnemies", "ActiveGuardians", "Waypoints" }) do
+		local folder = Workspace:FindFirstChild(name)
+		if folder then
+			table.insert(exclude, folder)
+		end
+	end
+	if ghost then
+		table.insert(exclude, ghost)
+	end
+	if rangeCircle then
+		table.insert(exclude, rangeCircle)
+	end
+	if player.Character then
+		table.insert(exclude, player.Character)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	return params
+end
+
+-- Alleen voor de kleur groen of rood. De server controleert alles nog een keer.
+local function looksValid(stats, result: RaycastResult): boolean
+	local placement = GuardianConfig.Placement
+	if result.Normal.Y < math.cos(math.rad(placement.MaxGroundSlope)) then
+		return false
+	end
+	local zones = Workspace:FindFirstChild("PlacementZones")
+	if zones and not result.Instance:IsDescendantOf(zones) then
+		return false
+	end
+	if (player:GetAttribute("Essence") or 0) < stats.Cost then
+		return false
+	end
+	if PathMath.HorizontalDistanceToPath(result.Position, pathPoints) < placement.MinDistanceFromPath then
+		return false
+	end
+	local guardiansFolder = Workspace:FindFirstChild("ActiveGuardians")
+	if guardiansFolder then
+		local minDistance = placement.MinDistanceBetween
+		for _, model in ipairs(guardiansFolder:GetChildren()) do
+			if model:IsA("Model") then
+				local position = model:GetPivot().Position
+				local dx = position.X - result.Position.X
+				local dz = position.Z - result.Position.Z
+				if dx * dx + dz * dz < minDistance * minDistance then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
+local function updateFromRay(ray: Ray)
+	if not selectedId or not ghost or not rangeCircle then
+		return
+	end
+	local stats = GuardianConfig.Guardians[selectedId]
+	local result = Workspace:Raycast(ray.Origin, ray.Direction.Unit * RAY_LENGTH, getRaycastParams())
+	if not result then
+		currentPosition = nil
+		rangeCircle.Color = INVALID_COLOR
+		return
+	end
+
+	currentPosition = result.Position
+	ghost:PivotTo(CFrame.new(result.Position + Vector3.new(0, ghostPivotHeight, 0)))
+	-- Een cilinder ligt standaard op zijn zij; 90 graden draaien maakt hem plat op de grond.
+	rangeCircle.CFrame = CFrame.new(result.Position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	rangeCircle.Color = if looksValid(stats, result) then VALID_COLOR else INVALID_COLOR
+end
+
+local function stopPlacing()
+	selectedId = nil
+	currentPosition = nil
+	if renderConnection then
+		renderConnection:Disconnect()
+		renderConnection = nil
+	end
+	if ghost then
+		ghost:Destroy()
+		ghost = nil
+	end
+	if rangeCircle then
+		rangeCircle:Destroy()
+		rangeCircle = nil
+	end
+	refreshButtons()
+end
+
+local function startPlacing(guardianId: string)
+	stopPlacing()
+
+	local stats = GuardianConfig.Guardians[guardianId]
+	local template = templatesFolder:FindFirstChild(stats.ModelName)
+	if not template or not template:IsA("Model") then
+		showMessage("Deze Guardian heeft nog geen model.", INVALID_COLOR)
+		return
+	end
+
+	-- Het pad, om groen/rood te kunnen tonen.
+	local waypoints = Workspace:FindFirstChild("Waypoints")
+	pathPoints = if waypoints then PathMath.GetWaypointPositions(waypoints) else {}
+
+	-- Doorzichtige kopie van het model.
+	local boxCFrame, boxSize = template:GetBoundingBox()
+	ghostPivotHeight = template:GetPivot().Position.Y - (boxCFrame.Position.Y - boxSize.Y / 2)
+
+	local newGhost = template:Clone()
+	for _, descendant in ipairs(newGhost:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			descendant.Anchored = true
+			descendant.CanCollide = false
+			descendant.CanQuery = false
+			descendant.CanTouch = false
+			if descendant.Transparency < 1 then
+				descendant.Transparency = 0.5
+			end
+		elseif descendant:IsA("BaseScript") then
+			descendant:Destroy()
+		end
+	end
+	newGhost.Name = "PlacementGhost"
+	newGhost.Parent = Workspace
+	ghost = newGhost
+
+	local circle = Instance.new("Part")
+	circle.Name = "PlacementRange"
+	circle.Shape = Enum.PartType.Cylinder
+	circle.Size = Vector3.new(0.2, stats.Range * 2, stats.Range * 2)
+	circle.Material = Enum.Material.Neon
+	circle.Transparency = 0.75
+	circle.Anchored = true
+	circle.CanCollide = false
+	circle.CanQuery = false
+	circle.CanTouch = false
+	circle.CastShadow = false
+	circle.Color = INVALID_COLOR
+	circle.Parent = Workspace
+	rangeCircle = circle
+
+	selectedId = guardianId
+	refreshButtons()
+
+	-- Met een muis volgt het voorbeeld de muis iedere frame.
+	if UserInputService.MouseEnabled then
+		renderConnection = RunService.RenderStepped:Connect(function()
+			local camera = Workspace.CurrentCamera
+			local mouse = UserInputService:GetMouseLocation()
+			updateFromRay(camera:ViewportPointToRay(mouse.X, mouse.Y))
+		end)
+	end
+end
+
+local function requestPlace()
+	if busy or not selectedId or not currentPosition then
+		return
+	end
+	busy = true
+	local guardianId = selectedId
+	local ok, success, message = pcall(function()
+		return placeRemote:InvokeServer(guardianId, currentPosition)
+	end)
+	busy = false
+
+	if not ok then
+		showMessage("Geen antwoord van de server.", INVALID_COLOR)
+		return
+	end
+	showMessage(tostring(message or ""), if success then VALID_COLOR else INVALID_COLOR)
+	if success then
+		stopPlacing()
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Scherm opbouwen
+--------------------------------------------------------------------------------
+
+local function buildGui()
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "Placement"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = player:WaitForChild("PlayerGui")
+
+	local bar = Instance.new("Frame")
+	bar.Name = "GuardianBar"
+	bar.AnchorPoint = Vector2.new(0.5, 1)
+	bar.Position = UDim2.new(0.5, 0, 1, -16)
+	bar.Size = UDim2.fromOffset(0, 70)
+	bar.AutomaticSize = Enum.AutomaticSize.X
+	bar.BackgroundTransparency = 1
+	bar.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = bar
+
+	for order, guardianId in ipairs(GuardianConfig.ButtonOrder) do
+		local stats = GuardianConfig.Guardians[guardianId]
+		if stats then
+			local button = Instance.new("TextButton")
+			button.Name = guardianId
+			button.LayoutOrder = order
+			button.Size = UDim2.fromOffset(140, 70)
+			button.BackgroundColor3 = BUTTON_COLOR
+			button.Font = Enum.Font.GothamBold
+			button.TextSize = 16
+			button.TextColor3 = TEXT_COLOR
+			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
+			button.AutoButtonColor = true
+			button.Parent = bar
+
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 8)
+			corner.Parent = button
+
+			button.Activated:Connect(function()
+				if selectedId == guardianId then
+					stopPlacing()
+				else
+					startPlacing(guardianId)
+				end
+			end)
+			buttons[guardianId] = button
+		else
+			warn("[PlacementController] Onbekende Guardian in ButtonOrder:", guardianId)
+		end
+	end
+
+	hintLabel = Instance.new("TextLabel")
+	hintLabel.Name = "Hint"
+	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
+	hintLabel.Position = UDim2.new(0.5, 0, 1, -96)
+	hintLabel.Size = UDim2.fromOffset(420, 24)
+	hintLabel.BackgroundTransparency = 1
+	hintLabel.Font = Enum.Font.Gotham
+	hintLabel.TextSize = 16
+	hintLabel.TextColor3 = TEXT_COLOR
+	hintLabel.TextStrokeTransparency = 0.5
+	hintLabel.Text = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+		then "Tik op de grond om te plaatsen. Tik de knop opnieuw om te stoppen."
+		else "Klik op de grond om te plaatsen. Q = stoppen."
+	hintLabel.Visible = false
+	hintLabel.Parent = screenGui
+
+	messageLabel = Instance.new("TextLabel")
+	messageLabel.Name = "Message"
+	messageLabel.AnchorPoint = Vector2.new(0.5, 1)
+	messageLabel.Position = UDim2.new(0.5, 0, 1, -124)
+	messageLabel.Size = UDim2.fromOffset(420, 28)
+	messageLabel.BackgroundTransparency = 1
+	messageLabel.Font = Enum.Font.GothamBold
+	messageLabel.TextSize = 20
+	messageLabel.TextStrokeTransparency = 0.4
+	messageLabel.Visible = false
+	messageLabel.Parent = screenGui
+end
+
+--------------------------------------------------------------------------------
+-- Start
+--------------------------------------------------------------------------------
+
+function PlacementController.Init()
+	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates")
+	placeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlaceGuardian")
+
+	buildGui()
+	refreshButtons()
+	player:GetAttributeChangedSignal("Essence"):Connect(refreshButtons)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if not selectedId or gameProcessed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Q then
+			stopPlacing()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+			requestPlace()
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			local camera = Workspace.CurrentCamera
+			updateFromRay(camera:ScreenPointToRay(input.Position.X, input.Position.Y))
+			requestPlace()
+		end
+	end)
+end
+
+return PlacementController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">VFXController</string><ProtectedString name="Source"><![CDATA[--[[
+	VFXController
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > VFXController (ModuleScript)
+
+	Tekent een pijl als een Guardian schiet. Alleen voor het oog: de server heeft de
+	schade al gedaan (GDD hoofdstuk 16: projectielen zijn alleen visueel op de client).
+
+	Luistert naar ReplicatedStorage > Remotes > GuardianFired (model, van, naar).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local ARROW_SPEED = 120 -- studs per seconde
+local ARROW_COLOR = Color3.fromRGB(190, 90, 255)
+
+local VFXController = {}
+
+local function isFiniteVector(value): boolean
+	if typeof(value) ~= "Vector3" then
+		return false
+	end
+	for _, number in ipairs({ value.X, value.Y, value.Z }) do
+		if number ~= number or number == math.huge or number == -math.huge then
+			return false
+		end
+	end
+	return true
+end
+
+local function drawArrow(from: Vector3, to: Vector3)
+	local distance = (to - from).Magnitude
+	if distance < 0.1 then
+		return
+	end
+
+	local arrow = Instance.new("Part")
+	arrow.Name = "Arrow"
+	arrow.Size = Vector3.new(0.15, 0.15, 1.4)
+	arrow.Color = ARROW_COLOR
+	arrow.Material = Enum.Material.Neon
+	arrow.Anchored = true
+	arrow.CanCollide = false
+	arrow.CanQuery = false
+	arrow.CanTouch = false
+	arrow.CastShadow = false
+	arrow.CFrame = CFrame.lookAt(from, to)
+	arrow.Parent = Workspace
+
+	local duration = math.clamp(distance / ARROW_SPEED, 0.05, 0.4)
+	local tween = TweenService:Create(arrow, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+		CFrame = CFrame.lookAt(to, to + (to - from).Unit),
+	})
+	tween:Play()
+	task.delay(duration, function()
+		arrow:Destroy()
+	end)
+end
+
+function VFXController.Init()
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	local firedRemote = remotes:WaitForChild("GuardianFired")
+	firedRemote.OnClientEvent:Connect(function(_model, from, to)
+		if isFiniteVector(from) and isFiniteVector(to) then
+			drawArrow(from, to)
+		end
+	end)
+end
+
+return VFXController
+]]></ProtectedString></Properties></Item></Item></roblox>

@@ -8,16 +8,18 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
 | `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`) en `WaveConfig` |
-| `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met `BaseService`, `EnemyService`, `WaveService`, en het Script `WaveManager` |
+| `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met alle services, en het Script `WaveManager` |
+| `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain` en map `Controllers` |
 
 ## Testopstelling (alleen om te testen)
 
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
 | `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met drie tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot) |
+| `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met een tijdelijk `Boogschutter`-model van blokken |
 | `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate |
 
-De blokvijanden worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.
+De blokvijanden en de Boogschutter worden later vervangen door de echte modellen. Gebruik dezelfde namen, dan werkt alles zonder codewijziging.
 
 ## Zo gebruik je ze
 

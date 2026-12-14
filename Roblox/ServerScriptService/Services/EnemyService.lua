@@ -20,6 +20,7 @@
 	- De attributen EnemyType, RewardCash en BaseDamage.
 	- Het signaal EnemyKilled vuurt één keer als een vijand doodgaat (Health 0).
 	  Niet als hij het einde haalt of als het potje stopt.
+	- FindFirstInRange() geeft Guardians de vijand die het verst langs het pad is.
 	- WalkSpeed wordt ieder frame gelezen: een toren die WalkSpeed verlaagt, vertraagt de vijand.
 ]]
 
@@ -30,6 +31,7 @@ local Workspace = game:GetService("Workspace")
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
+local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local LOG_PREFIX = "[EnemyService]"
 local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
@@ -285,6 +287,33 @@ end
 
 function EnemyService.GetPathLength(): number
 	return pathLength
+end
+
+-- Kortste afstand (in de breedte) van een positie tot het pad. Voor het controleren van plaatsingen.
+function EnemyService.GetDistanceToPath(position: Vector3): number
+	return PathMath.HorizontalDistanceToPath(position, pathPoints)
+end
+
+-- Zoekt de levende vijand binnen range die het verst langs het pad is (targeting "Eerste").
+-- Range wordt in de breedte gemeten (X en Z), vanaf position.
+-- Geeft model, humanoid en root part terug, of nil als er niemand in range is.
+function EnemyService.FindFirstInRange(position: Vector3, range: number): (Model?, Humanoid?, BasePart?)
+	local rangeSquared = range * range
+	local best = nil
+	for _, enemy in ipairs(activeEnemies) do
+		if enemy.Alive and enemy.Humanoid.Health > 0 and (best == nil or enemy.Distance > best.Distance) then
+			local enemyPosition = enemy.Root.Position
+			local dx = enemyPosition.X - position.X
+			local dz = enemyPosition.Z - position.Z
+			if dx * dx + dz * dz <= rangeSquared then
+				best = enemy
+			end
+		end
+	end
+	if best then
+		return best.Model, best.Humanoid, best.Root
+	end
+	return nil, nil, nil
 end
 
 -- Verwijdert alle vijanden direct, zonder schade aan de basis.

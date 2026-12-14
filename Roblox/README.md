@@ -15,11 +15,19 @@ Huidige scripts:
 | --- | --- | --- |
 | `ReplicatedStorage/Modules/WaveConfig.lua` | ReplicatedStorage > Modules > WaveConfig | ModuleScript |
 | `ReplicatedStorage/Modules/Util/Signal.lua` | ReplicatedStorage > Modules > Util > Signal | ModuleScript |
+| `ReplicatedStorage/Modules/Util/PathMath.lua` | ReplicatedStorage > Modules > Util > PathMath | ModuleScript |
+| `ReplicatedStorage/Modules/GuardianConfig.lua` | ReplicatedStorage > Modules > GuardianConfig | ModuleScript |
 | `ServerScriptService/Services/BaseService.lua` | ServerScriptService > Services > BaseService | ModuleScript |
+| `ServerScriptService/Services/CombatService.lua` | ServerScriptService > Services > CombatService | ModuleScript |
+| `ServerScriptService/Services/GuardianService.lua` | ServerScriptService > Services > GuardianService | ModuleScript |
 | `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |
 | `ServerScriptService/Services/EssenceService.lua` | ServerScriptService > Services > EssenceService | ModuleScript |
 | `ServerScriptService/Services/WaveService.lua` | ServerScriptService > Services > WaveService | ModuleScript |
 | `ServerScriptService/WaveManager.server.lua` | ServerScriptService > WaveManager | Script |
+| `StarterPlayer/StarterPlayerScripts/ClientMain.client.lua` | StarterPlayer > StarterPlayerScripts > ClientMain | LocalScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > HUDController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/PlacementController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > PlacementController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/VFXController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > VFXController | ModuleScript |
 
 Alles in één keer in Studio laden: zie [Import/README.md](Import/README.md).
 
@@ -28,4 +36,7 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 ## Huidige objecten in Studio die geen script zijn
 
 - `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend` en `ObsidianBrute` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
+- `ReplicatedStorage > GuardianTemplates`: model `Boogschutter` (tijdelijk, van blokken; uit `Import/TestSetup/`). Moet een PrimaryPart hebben; een onzichtbaar part `Muzzle` geeft aan waar pijlen vandaan komen.
 - `Workspace > Waypoints`: Parts met de namen `1`, `2`, `3`, ...
+- Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianFired`), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
+- Optioneel: `Workspace > PlacementZones` met Parts. Bestaat die map, dan mag je alleen daarop Guardians plaatsen.

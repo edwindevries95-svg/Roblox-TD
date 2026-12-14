@@ -14,6 +14,9 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- `EnemyService`: nieuwe functies `GetDistanceToPath()` en `FindFirstInRange()`.
+- `WaveService`: nieuw signaal `MatchStarted` en functie `IsMatchActive()`. Bij een nieuw potje wordt het veld leeggemaakt.
+- `WaveManager` start nu ook de GuardianService en de CombatService.
 - GDD v1.1 (`GameDesign/GameDesignDocument.md` en `GameDesign/Economy.md`): Gems zijn nu te koop met Robux (besluit eigenaar). Met PolicyService-controle per speler en zichtbare kansen. Guardians zijn personages.
 - `Art/Guardians/`: vier concept-tekeningen van Guardians toegevoegd.
 - Nieuw: `ServerScriptService > Services > WaveService` met `Start()` en `Stop()`. Zet de attributen `MatchState` en `CurrentWave` op Workspace.
@@ -29,6 +32,14 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Fase 3, stap B en C – de eerste Guardian (Boogschutter):**
+  - `ReplicatedStorage > Modules > GuardianConfig`: stats per Guardian en regels voor plaatsen. Boogschutter: 200 Essence, 12 schade, 1 aanval per seconde, range 14 (Common DPS uit het GDD).
+  - `ServerScriptService > Services > GuardianService`: plaatsen via `Remotes > PlaceGuardian`. De server controleert type, NaN, rate limit, potje bezig, grond, helling, PlacementZones, afstand tot pad en andere Guardians, limieten (solo 20, co-op 12, Boogschutter 6) en Essence.
+  - `ServerScriptService > Services > CombatService`: Guardians schieten op de vijand die het verst langs het pad is. Schade op de server; `Remotes > GuardianFired` laat clients een pijl tekenen.
+  - Client: `StarterPlayerScripts > ClientMain` met `Controllers > HUDController` (levens, wave, Essence linksboven), `PlacementController` (knop, doorzichtig voorbeeld met groene/rode range-cirkel, Q = stoppen) en `VFXController` (pijlen).
+  - `ReplicatedStorage > Modules > Util > PathMath`: afstand tot het pad, gedeeld door server en client.
+  - `Import/TestSetup/GuardianTemplates.rbxmx`: tijdelijk Boogschutter-model van blokken, naar de concept-art.
+  - Nog niet getest in Studio.
 - **Fase 3, stap A – Essence:** nieuwe `ServerScriptService > Services > EssenceService`. Iedere speler begint met 500 Essence, krijgt de `RewardCash` van iedere kill (co-op: gedeeld door het aantal spelers, maal 1,25) en na iedere wave een bonus van 100 + 10 × wavenummer. Zichtbaar in de spelerslijst. Een vijand die het einde haalt of verdwijnt bij Stop/Defeat levert niets op. Nog niet getest in Studio.
 - `WaveConfig.Essence`: instellingen voor Essence (Start, WaveBonusBase, WaveBonusPerWave, CoopKillMultiplier).
 - `EnemyService.EnemyKilled`: nieuw signaal, vuurt één keer als een vijand doodgaat.

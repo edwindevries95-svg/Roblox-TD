@@ -50,6 +50,8 @@ WaveService.State = {
 	Stopped = "Stopped", -- afgebroken met Stop()
 }
 
+-- Vuurt als een nieuw potje start, vóór wave 1. Geen argumenten.
+WaveService.MatchStarted = Signal.new()
 -- Argumenten: waveNumber
 WaveService.WaveStarted = Signal.new()
 WaveService.WaveCompleted = Signal.new()
@@ -276,6 +278,7 @@ function WaveService.Start(): boolean
 	setWave(0)
 	setState(WaveService.State.Starting)
 	print(string.format("%s Potje gestart: %d waves, %s levens", LOG_PREFIX, settings.TotalWaves, tostring(settings.BaseMaxHealth)))
+	WaveService.MatchStarted:Fire()
 
 	task.spawn(runMatch, settings, myRun)
 	return true
@@ -296,6 +299,11 @@ end
 
 function WaveService.GetCurrentWave(): number
 	return currentWave
+end
+
+-- True tijdens een potje (wachten op wave 1, een wave of de pauze ertussen).
+function WaveService.IsMatchActive(): boolean
+	return isMatchActive()
 end
 
 return WaveService

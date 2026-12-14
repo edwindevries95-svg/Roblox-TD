@@ -1,0 +1,96 @@
+--[[
+	CombatService
+	Plek in Studio: ServerScriptService > Services > CombatService (ModuleScript)
+
+	Taak: Guardians laten aanvallen (GDD hoofdstuk 16).
+
+	- Eén Heartbeat-lus voor alle Guardians.
+	- Iedere Guardian wacht AttackInterval seconden tussen twee aanvallen.
+	- Doel: de vijand binnen Range die het verst langs het pad is ("Eerste").
+	- De server doet de schade direct (Humanoid:TakeDamage). Er is geen echte pijl op de server.
+	- Daarna stuurt de server ReplicatedStorage > Remotes > GuardianFired naar alle clients.
+	  De client tekent een pijl (alleen voor het oog, zie VFXController).
+	- De Guardian draait naar zijn doel.
+
+	Een dode vijand levert Essence op via EnemyService.EnemyKilled (zie WaveService).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
+local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
+
+local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
+
+local CombatService = {}
+
+local initialized = false
+local firedRemote: RemoteEvent
+
+-- Draai de Guardian om zijn eigen as, zodat hij naar het doel kijkt.
+local function faceTarget(record, targetPosition: Vector3)
+	local pivot = record.Model:GetPivot()
+	local from = pivot.Position
+	local flatTarget = Vector3.new(targetPosition.X, from.Y, targetPosition.Z)
+	if (flatTarget - from).Magnitude < 0.05 then
+		return
+	end
+	record.Model:PivotTo(CFrame.lookAt(from, flatTarget))
+end
+
+local function getMuzzlePosition(record): Vector3
+	if record.Muzzle and record.Muzzle.Parent then
+		return record.Muzzle.Position
+	end
+	return record.Position + Vector3.new(0, MUZZLE_FALLBACK_HEIGHT, 0)
+end
+
+local function step(deltaTime: number)
+	if not WaveService.IsMatchActive() then
+		return
+	end
+
+	for _, record in ipairs(GuardianService.GetGuardians()) do
+		record.Cooldown -= deltaTime
+		if record.Cooldown <= 0 then
+			local stats = record.Stats
+			local _, humanoid, root = EnemyService.FindFirstInRange(record.Position, stats.Range)
+			if humanoid and root then
+				record.Cooldown = stats.AttackInterval
+				local targetPosition = root.Position
+				faceTarget(record, targetPosition)
+				humanoid:TakeDamage(stats.Damage)
+				firedRemote:FireAllClients(record.Model, getMuzzlePosition(record), targetPosition)
+			else
+				-- Niemand in range: klaar om meteen te schieten zodra er iemand komt.
+				record.Cooldown = 0
+			end
+		end
+	end
+end
+
+-- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
+function CombatService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	local existing = remotes:FindFirstChild("GuardianFired")
+	if existing then
+		firedRemote = existing
+	else
+		firedRemote = Instance.new("RemoteEvent")
+		firedRemote.Name = "GuardianFired"
+		firedRemote.Parent = remotes
+	end
+
+	RunService.Heartbeat:Connect(step)
+end
+
+return CombatService
