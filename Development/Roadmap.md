@@ -1,0 +1,37 @@
+# Roadmap
+
+Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fase begint pas als de mijlpaal van de vorige fase gehaald is.
+
+| Fase | Onderdeel | Weken | Klaar als | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Game Design Document | 1 | De kernkeuzes zijn goedgekeurd | In review |
+| 2 | Technische architectuur | 2-3 | Studio start zonder fouten en elke service meldt zich in de Output | Nog niet gestart |
+| 3 | Basis Tower Defense | 4-8 | Solo een volledig potje zonder fouten, met 4 Guardians en 4 vijandtypes | Prototype aanwezig |
+| 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Nog niet gestart |
+| 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Nog niet gestart |
+| 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
+| 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Nog niet gestart |
+| 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | Nog niet gestart |
+| 9 | Quests, trading, events | 27-30 | Trading doorstaat een test met opzettelijke scam-pogingen | Nog niet gestart |
+| 10 | Testen en lancering | 31-34 | 60 fps op een middenklasse telefoon; geen kritieke bugs open | Nog niet gestart |
+
+## Mijlpalen
+
+| Week | Mijlpaal |
+| --- | --- |
+| 8 | Solo speelbaar |
+| 17 | 4 spelers samen |
+| 26 | Closed alpha met vrienden |
+| 34 | Publieke lancering |
+
+## Bewust uitgesteld
+
+- **v1.x (maand 1-3 na lancering):** Convergence, Elite-affixen, Boss Rush, Challenge Mode, clans, events, rate-up-banners, skins, Realm Pass, Purification van boss 2 en 3, World 2 Emberfall.
+- **Later:** Ranked, Fusion, Celestial en Transcendent, World 3-5, clan-toernooien.
+
+## Systemen die klaar zijn
+
+| Systeem | Bestand | Sinds |
+| --- | --- | --- |
+| Wave-configuratie (prototype) | `Roblox/ReplicatedStorage/Modules/WaveConfig.lua` | Voor v0.1 |
+| Wave-spawner (prototype) | `Roblox/ServerScriptService/WaveManager.server.lua` | Voor v0.1 |

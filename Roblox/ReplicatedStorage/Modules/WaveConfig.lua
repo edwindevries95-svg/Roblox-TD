@@ -1,0 +1,64 @@
+local WaveConfig = {}
+
+WaveConfig.EnemyTypes = {
+	CinderRunner = {
+		DisplayName = "Cinder Runner",
+		ModelName = "CinderRunner",
+		MaxHealth = 65,
+		WalkSpeed = 16,
+		RewardCash = 12,
+		BaseDamage = 1,
+	},
+	ObsidianBrute = {
+		DisplayName = "Obsidian Brute",
+		ModelName = "ObsidianBrute",
+		MaxHealth = 260,
+		WalkSpeed = 8,
+		RewardCash = 28,
+		BaseDamage = 3,
+	},
+	EmberFiend = {
+		DisplayName = "Ember Fiend",
+		ModelName = "EmberFiend",
+		MaxHealth = 120,
+		WalkSpeed = 12,
+		RewardCash = 18,
+		BaseDamage = 2,
+	},
+}
+
+-- Elke wave bevat een lijst met groepen: { Type, Count, Interval, DelayAfter }
+WaveConfig.Waves = {
+	[1] = {
+		{ Type = "CinderRunner", Count = 6, Interval = 1.1, DelayAfter = 2.0 },
+	},
+	[2] = {
+		{ Type = "CinderRunner", Count = 8, Interval = 0.9, DelayAfter = 2.5 },
+		{ Type = "EmberFiend", Count = 3, Interval = 1.4, DelayAfter = 2.0 },
+	},
+	[3] = {
+		{ Type = "CinderRunner", Count = 10, Interval = 0.75, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 2, Interval = 2.2, DelayAfter = 3.0 },
+		{ Type = "EmberFiend", Count = 5, Interval = 1.1, DelayAfter = 0 },
+	},
+}
+
+-- Optionele scaling voor waves boven WaveConfig.Waves
+function WaveConfig.GetWaveGroups(waveNumber: number)
+	if WaveConfig.Waves[waveNumber] then
+		return WaveConfig.Waves[waveNumber]
+	end
+
+	local extra = waveNumber - #WaveConfig.Waves
+	return {
+		{ Type = "CinderRunner", Count = 10 + extra * 3, Interval = 0.65, DelayAfter = 2.0 },
+		{ Type = "EmberFiend", Count = 5 + extra * 2, Interval = 1.0, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 2 + math.floor(extra * 1.5), Interval = 1.8, DelayAfter = 0 },
+	}
+end
+
+function WaveConfig.GetHealthMultiplier(waveNumber: number): number
+	return 1 + (waveNumber - 1) * 0.22
+end
+
+return WaveConfig
