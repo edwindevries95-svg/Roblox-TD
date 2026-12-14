@@ -46,9 +46,9 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 
 ## Huidige objecten in Studio die geen script zijn
 
-- `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend` en `ObsidianBrute` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
+- `ReplicatedStorage > EnemyTemplates`: modellen `CinderRunner`, `EmberFiend`, `ObsidianBrute`, `PrismSentinel`, `Mossmender`, `VoidHatcher`, `Voidling` en `RuneboundColossus` (met Humanoid en HumanoidRootPart). Voor nu tijdelijke blokken uit `Import/TestSetup/`.
 - `ReplicatedStorage > GuardianTemplates`: modellen van alle 14 Guardians: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder`, `Sparkwright`, `MossbackTender`, `Brakka`, `Lyra`, `Hexa`, `Seraphine`, `Ignar`, `Vesper`, `Sylvaran`, `Kael` (tijdelijk, van blokken; uit `Import/TestSetup/`). Moet een PrimaryPart hebben; een onzichtbaar part `Muzzle` geeft aan waar pijlen vandaan komen.
-- Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianAction`, `GuardianFired`, `RequestEarlyStart`, `ProfileRequest`, `ProfileChanged`, `ShopRequest`, `BoxOpened`), `Workspace > Lobby` (Prism Haven, met Kistenhoek en Teamzuil), `Workspace > Map` (versiering van de arena), het terrain, `Workspace > Waypoints` (het pad van de map), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
+- Door de server gemaakt tijdens het spelen: `ReplicatedStorage > Remotes` (`PlaceGuardian`, `GuardianAction`, `GuardianFired`, `RequestEarlyStart`, `ProfileRequest`, `ProfileChanged`, `ShopRequest`, `BoxOpened`, `EnemyEffect`), `Workspace > Lobby` (Prism Haven, met Kistenhoek en Teamzuil), `Workspace > Map` (versiering van de arena), het terrain, `Workspace > Waypoints` (het pad van de map), `Workspace > ActiveEnemies`, `Workspace > ActiveGuardians`.
 - Alleen in de testmodus (`WaveConfig.Match.AutoStart = true`): `Workspace > Waypoints` uit `Import/TestSetup/`, met Parts `1`, `2`, `3`, ...
 - Optioneel: `Workspace > PlacementZones` met Parts. Bestaat die map, dan mag je alleen daarop Guardians plaatsen.
 - Spelersdata: DataStore `SR_PlayerData_v1` (Coins, Guardians, team, gratis kisten, aankopen). Werkt in Studio alleen met **Game Settings > Security > Enable Studio Access to API Services** in een gepubliceerde game.

@@ -202,6 +202,11 @@ end
 -- Geeft iedere speler de volledige wave-bonus.
 function EssenceService.AwardWaveBonus(waveNumber: number)
 	local bonus = math.floor(settings.WaveBonusBase + settings.WaveBonusPerWave * waveNumber)
+	-- Rustwave: extra Essence (WaveConfig.RestWaves).
+	local restBonus = WaveConfig.RestWaves and WaveConfig.RestWaves[waveNumber]
+	if type(restBonus) == "number" and restBonus > 0 and restBonus == restBonus and restBonus ~= math.huge then
+		bonus += math.floor(restBonus)
+	end
 	for _, player in ipairs(Players:GetPlayers()) do
 		EssenceService.Add(player, bonus, "wave-bonus")
 	end

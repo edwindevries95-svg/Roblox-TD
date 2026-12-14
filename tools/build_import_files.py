@@ -163,6 +163,11 @@ TEST_ENEMIES = [
     ("CinderRunner", (2, 3, 2), (255, 130, 40)),
     ("EmberFiend", (2.5, 3.5, 2.5), (200, 45, 45)),
     ("ObsidianBrute", (4, 6, 3), (70, 60, 90)),
+    ("PrismSentinel", (2.6, 4.2, 2.6), (150, 225, 245)),
+    ("Mossmender", (3, 3.6, 3), (90, 140, 70)),
+    ("VoidHatcher", (3.2, 3.2, 3.2), (120, 60, 170)),
+    ("Voidling", (1.4, 1.6, 1.4), (70, 30, 110)),
+    ("RuneboundColossus", (6.4, 9.6, 4.8), (55, 45, 75)),
 ]
 
 # Tijdelijk model van de Boogschutter, naar de concept-art in Art/Guardians/Concept_Boogschutter.jpg.

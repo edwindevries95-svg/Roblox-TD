@@ -15,6 +15,14 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **Balans voor 15 waves** (doorgerekend met een simulatie op Lanternroot Glade; details in GDD v1.3, hoofdstuk 8/9):
+  - Vijanden +10% HP per wave (was +22%, `WaveConfig.HealthPerWave`). Wave-bonus 150 + 25 × wave (was 100 + 10 × wave).
+  - Starters sterker: Lavahamer 30 schade per 1,6 s (was 20 per 2 s), Kristalmagiër 8 (was 5), Gehoornde Ridder 45 per 1,4 s (was 38 per 1,6 s).
+  - Nieuwe Guardians op het power-budget van de GDD: Sparkwright 15, Brakka 50, Lyra 70, Hexa 18 schade.
+  - Epic en hoger 30% goedkoper (en 30% minder schade), zodat je ze halverwege het potje kunt plaatsen: Seraphine 600, Ignar 700, Sylvaran 900, Vesper 1.000, Kael 1.550.
+  - Mossback Tender oogst 60 / 120 / 195 / 285 / 390.
+- `EnemyService`: schild, genezen, vuur, splitsen, snelheids-aura en grondslag. `DealDamage` heeft een extra argument voor vuurschade. Nieuw signaal `EnemySlam` en functie `GetShield`.
+- `CombatService`: vuurschade (`Burns` in `GuardianConfig`) en uitgeschakelde Guardians na een grondslag.
 - `GuardianService`: je kunt alleen Guardians uit je team plaatsen; het maximum per Guardian hangt af van de rarity; aura-Guardians krijgen een cirkel.
 - `CombatService` opnieuw opgebouwd voor de nieuwe soorten aanvallen (ketting, stun, fracture, lava, MinRange, executie, aura, hybride, support, farm). De oude 4 Guardians werken hetzelfde als eerst.
 - `EnemyService`: nieuwe functies `ApplyStun`, `ApplyFracture`, `DealDamage` en `IsSlowed`. `FindTargets` kent nu ook een minimale afstand.
@@ -42,6 +50,14 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Fase 3 afronden: 15 waves en 4 nieuwe vijanden** (eigenaar: "ga maar verder", 14-12-2026; gebouwd zonder dat de vorige updates al in Studio getest zijn).
+  - **Prism Sentinel** (vanaf wave 6): schild dat eerst kapot moet (lichtblauwe gloed); slows en stuns werken half zolang het schild er is. Executie (Vesper) werkt niet door het schild.
+  - **Mossmender** (vanaf wave 8): geneest 4% per seconde na 2 s zonder schade. Vuur (Lavahamer, Ignar en zijn lava) houdt dat 4 s tegen.
+  - **Void Hatcher** (vanaf wave 12): valt bij zijn dood uiteen in 3 snelle **Voidlings**.
+  - **Runebound Colossus** (elite, wave 10 en 2x in wave 15): vijanden om hem heen +20% sneller. Op 50% HP een grondslag: Guardians binnen 8 studs 2 s uit (grijs), met een paarse schokgolf.
+  - **15 waves** (was 5). Iedere nieuwe vijand komt eerst alleen. Rustwaves 5 en 11 met extra Essence.
+  - Nieuw: `Remotes > EnemyEffect` (schokgolf). Blokmodellen voor de nieuwe vijanden in `TestSetup/EnemyTemplates.rbxmx`.
+  - Getest met 21 tests in de nagebootste omgeving, waaronder een nieuwe vaste test "starters winnen de 15 waves", en `luau-compile`. **Nog niet getest in Roblox Studio.**
 - **Team, kisten en 10 nieuwe Guardians** (verzoek eigenaar 14-12-2026). Gebouwd terwijl de lobby-update (tegels en sfeer) nog niet in Studio getest is; de eigenaar vroeg hier zelf om.
   - **Opslag** (`DataService`, nieuw): Coins, welke Guardians je hebt, je team en je gratis kisten blijven bewaard in een DataStore. Opslaan bij weggaan, bij het afsluiten van de server, iedere 60 seconden en na iedere kist. Lukt laden niet, dan speel je met een tijdelijk profiel dat nooit wordt opgeslagen (zo raak je je echte gegevens niet kwijt). Nieuwe spelers: 500 Coins en de 4 starters. Instellingen in `ProfileConfig` (nieuw).
   - **Team kiezen** (`LoadoutController`, nieuw): knop **Team** linksboven in de lobby, of E bij de **Teamzuil** (west). Kies maximaal 5 Guardians die je hebt. In het potje staan alleen die onderin, en de server weigert andere Guardians.

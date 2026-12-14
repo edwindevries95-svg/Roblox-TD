@@ -16,16 +16,22 @@ Iedere vijand stelt de speler één vraag, en iedere vraag heeft minstens twee a
 | 2 | Cinder Runner | Fast | 40 (was 65) | 13 (was 16) | 12 | 1 | Komt in zwermen | 1 | Frostpup, Sparkwright, Emberkit |
 | 3 | Obsidian Brute | Tank | 220 (was 260) | 8 | 28 | 3 | Armor 40% tegen Physical | 3 | Lyra, Hexa, Arcane-schade |
 | 4 | Gloomwisp | Flying | 90 | 11 | 15 | 2 | Alleen te raken door Guardians met "lucht" | 5 | Shardwing, Thornling, Lyra |
-| 5 | Prism Sentinel | Shielded | 150 + 200 schild | 9 | 30 | 3 | Schild eerst. Slows en stuns half zolang het schild er is. | 7 | Sparkwright, Seraphine, Arcane |
-| 6 | Mossmender | Regenerating | 220 | 10 | 24 | 2 | 4% max HP per seconde terug na 2 s zonder schade. Burn blokkeert dit. | 9 | Emberkit, constante schade |
-| 7 | Void Hatcher | Splitter | 300 | 8 | 20 | 3 | Valt bij dood uiteen in 3 Voidlings (40 HP, snelheid 14) | 12 | Splash, Ignar, Brakka |
+| 5 | Prism Sentinel | Shielded | 110 + 140 schild (GDD 150 + 200) | 9 | 30 | 3 | Schild eerst. Slows en stuns half zolang het schild er is. | 6 | Sparkwright, Seraphine, Arcane |
+| 6 | Mossmender | Regenerating | 160 (GDD 220) | 10 | 24 | 2 | 4% max HP per seconde terug na 2 s zonder schade. Burn (Lavahamer, Ignar, lava) blokkeert dit 4 s. | 8 | Emberkit, constante schade |
+| 7 | Void Hatcher | Splitter | 220 (GDD 300) | 8 | 20 | 3 | Valt bij dood uiteen in 3 Voidlings (30 HP, snelheid 14) | 12 | Splash, Ignar, Brakka |
 | 8 | Riftstalker | Blink | 160 | 11 | 22 | 2 | Springt elke 5 s 8 studs vooruit, behalve als hij vertraagd of gestund is | 14 | Frostpup, Brakka, Sylvaran |
 | 9 | Hollow Shade | Veiled | 140 | 12 | 25 | 2 | Onzichtbaar tot een Guardian met True Sight hem ziet | 16 | Shardwing Scout, Kael (pad A) |
-| 10 | Runebound Colossus | Elite | 2.400 | 6 | 200 | 15 | Armor 40%. Aura: vijanden in de buurt +20% snelheid. Op 50% HP: grondslag, Guardians binnen 8 studs 2 s uitgeschakeld. | 10 en 20 | Hexa + Lyra, Vesper, focus |
+| 10 | Runebound Colossus | Elite | 900 (GDD 2.400) | 6 | 200 | 10 (GDD 15) | Armor 40% (nog niet gebouwd). Aura: vijanden in de buurt +20% snelheid. Op 50% HP: grondslag, Guardians binnen 8 studs 2 s uitgeschakeld. | 10 en 15 | Hexa + Lyra, Vesper, focus |
+
+**Gebouwd 14-12-2026 (Fase 3 afronden):** Prism Sentinel, Mossmender, Void Hatcher (met Voidling) en Runebound Colossus. Een potje op Lanternroot Glade heeft nu 15 waves (`WaveConfig`). Omdat er nog geen Guardian-levels, evolutie of 30 waves zijn, zijn de getallen afgestemd met een simulatie op de echte map:
+- HP-groei per wave **+10%** in plaats van +22% (`WaveConfig.HealthPerWave`).
+- Wave-bonus **150 + 25 × wave** in plaats van 100 + 10 × wave. Rustwaves 5 en 11 geven 150 en 250 extra.
+- Doel: een team van alleen starters (Boogschutter, Lavahamer, Kristalmagiër, Gehoornde Ridder) wint met goed spel; alleen Boogschutters halen het net niet.
+- Nog niet gebouwd: Gloomwisp (vliegend), Riftstalker (springen), Hollow Shade (onzichtbaar) en Armor tegen Physical. Die hebben schadetypes en "lucht"/True Sight nodig.
 
 **Playtest 14-12-2026 (Fase 3):** de eerste drie vijanden zijn langzamer en zwakker gemaakt (BUG-006). Met de oude waarden haalde je wave 1 niet met het startbudget. De andere vijanden zijn nog niet gebouwd; hun waarden stellen we bij als ze er zijn.
 
-HP is de waarde op wave 1. De HP op wave *w* is HP × (1 + 0,22 × (w − 1)): op wave 30 dus 7,4 keer zo veel. Dat is de formule die al in `WaveConfig.GetHealthMultiplier` staat.
+HP is de waarde op wave 1. De HP op wave *w* is HP × (1 + 0,22 × (w − 1)): op wave 30 dus 7,4 keer zo veel. (Prototype met 15 waves: 0,10 in plaats van 0,22.) Dat is de formule die al in `WaveConfig.GetHealthMultiplier` staat.
 
 **Voorstel Obsidian Brute:** met 260 HP is hij maar 2,2 keer zo sterk als een Ember Fiend. Met Armor erbij is dat prima voor wave 3. Wil je dat hij als echte tank voelt, verhoog dan naar 450 HP. Die keuze maken we in de playtest van Fase 3.
 

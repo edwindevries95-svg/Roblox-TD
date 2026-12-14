@@ -25,6 +25,52 @@ WaveConfig.EnemyTypes = {
 		RewardCash = 18,
 		BaseDamage = 2,
 	},
+	-- Nieuwe vijanden (GDD hoofdstuk 9). HP is de waarde op wave 1, net als hierboven.
+	PrismSentinel = {
+		DisplayName = "Prism Sentinel",
+		ModelName = "PrismSentinel",
+		MaxHealth = 110,
+		Shield = 140, -- schild gaat eerst kapot; zolang het er is werken slows en stuns half
+		WalkSpeed = 9,
+		RewardCash = 30,
+		BaseDamage = 3,
+	},
+	Mossmender = {
+		DisplayName = "Mossmender",
+		ModelName = "Mossmender",
+		MaxHealth = 160,
+		Regen = { Percent = 0.04, Delay = 2 }, -- 4% van max HP per seconde, na 2 s zonder schade. Vuur stopt dit.
+		WalkSpeed = 10,
+		RewardCash = 24,
+		BaseDamage = 2,
+	},
+	VoidHatcher = {
+		DisplayName = "Void Hatcher",
+		ModelName = "VoidHatcher",
+		MaxHealth = 220,
+		SplitInto = { Type = "Voidling", Count = 3 }, -- valt bij zijn dood uiteen
+		WalkSpeed = 8,
+		RewardCash = 20,
+		BaseDamage = 3,
+	},
+	Voidling = {
+		DisplayName = "Voidling",
+		ModelName = "Voidling",
+		MaxHealth = 30,
+		WalkSpeed = 14,
+		RewardCash = 4,
+		BaseDamage = 1,
+	},
+	RuneboundColossus = {
+		DisplayName = "Runebound Colossus",
+		ModelName = "RuneboundColossus",
+		MaxHealth = 900, -- GDD: 2.400 (voor 30 waves); afgestemd op 15 waves
+		SpeedAura = { Radius = 12, Bonus = 0.2 }, -- vijanden in de buurt +20% snelheid
+		Slam = { AtHealth = 0.5, Radius = 8, Duration = 2 }, -- op 50% HP: Guardians binnen 8 studs 2 s uit
+		WalkSpeed = 6,
+		RewardCash = 200,
+		BaseDamage = 10, -- GDD: 15
+	},
 }
 
 -- Elke wave bevat een lijst met groepen: { Type, Count, Interval, DelayAfter }
@@ -42,6 +88,79 @@ WaveConfig.Waves = {
 		{ Type = "ObsidianBrute", Count = 2, Interval = 2.2, DelayAfter = 3.0 },
 		{ Type = "EmberFiend", Count = 5, Interval = 1.1, DelayAfter = 0 },
 	},
+	[4] = {
+		{ Type = "EmberFiend", Count = 7, Interval = 1.1, DelayAfter = 2.0 },
+		{ Type = "CinderRunner", Count = 8, Interval = 0.7, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 2, Interval = 2.2, DelayAfter = 0 },
+	},
+	[5] = {
+		-- Rustwave: makkelijke vijanden en extra Essence (RestWaves) om te upgraden.
+		{ Type = "CinderRunner", Count = 14, Interval = 0.7, DelayAfter = 0 },
+	},
+	[6] = {
+		-- Nieuw: Prism Sentinel. Eerst één alleen, dan een kleine groep.
+		{ Type = "PrismSentinel", Count = 1, Interval = 1.0, DelayAfter = 4.0 },
+		{ Type = "EmberFiend", Count = 6, Interval = 1.0, DelayAfter = 2.0 },
+		{ Type = "PrismSentinel", Count = 3, Interval = 2.5, DelayAfter = 0 },
+	},
+	[7] = {
+		{ Type = "CinderRunner", Count = 12, Interval = 0.55, DelayAfter = 2.0 },
+		{ Type = "PrismSentinel", Count = 3, Interval = 2.0, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 3, Interval = 2.0, DelayAfter = 0 },
+	},
+	[8] = {
+		-- Nieuw: Mossmender. Constante schade en vuur houden hem klein.
+		{ Type = "Mossmender", Count = 1, Interval = 1.0, DelayAfter = 4.0 },
+		{ Type = "EmberFiend", Count = 8, Interval = 0.9, DelayAfter = 2.0 },
+		{ Type = "Mossmender", Count = 3, Interval = 2.0, DelayAfter = 0 },
+	},
+	[9] = {
+		{ Type = "Mossmender", Count = 4, Interval = 1.8, DelayAfter = 2.0 },
+		{ Type = "PrismSentinel", Count = 3, Interval = 2.0, DelayAfter = 2.0 },
+		{ Type = "CinderRunner", Count = 14, Interval = 0.5, DelayAfter = 0 },
+	},
+	[10] = {
+		-- Elite: Runebound Colossus met begeleiding.
+		{ Type = "EmberFiend", Count = 6, Interval = 1.0, DelayAfter = 1.0 },
+		{ Type = "RuneboundColossus", Count = 1, Interval = 1.0, DelayAfter = 1.0 },
+		{ Type = "EmberFiend", Count = 6, Interval = 1.0, DelayAfter = 0 },
+	},
+	[11] = {
+		-- Rustwave
+		{ Type = "CinderRunner", Count = 16, Interval = 0.6, DelayAfter = 2.0 },
+		{ Type = "EmberFiend", Count = 6, Interval = 1.0, DelayAfter = 0 },
+	},
+	[12] = {
+		-- Nieuw: Void Hatcher. Splash-schade ruimt de Voidlings op.
+		{ Type = "VoidHatcher", Count = 1, Interval = 1.0, DelayAfter = 5.0 },
+		{ Type = "CinderRunner", Count = 12, Interval = 0.6, DelayAfter = 2.0 },
+		{ Type = "VoidHatcher", Count = 3, Interval = 2.5, DelayAfter = 0 },
+	},
+	[13] = {
+		{ Type = "VoidHatcher", Count = 3, Interval = 2.2, DelayAfter = 2.0 },
+		{ Type = "PrismSentinel", Count = 4, Interval = 1.8, DelayAfter = 2.0 },
+		{ Type = "Mossmender", Count = 3, Interval = 1.8, DelayAfter = 0 },
+	},
+	[14] = {
+		{ Type = "CinderRunner", Count = 18, Interval = 0.45, DelayAfter = 2.0 },
+		{ Type = "ObsidianBrute", Count = 5, Interval = 1.6, DelayAfter = 2.0 },
+		{ Type = "VoidHatcher", Count = 3, Interval = 2.0, DelayAfter = 2.0 },
+		{ Type = "PrismSentinel", Count = 4, Interval = 1.6, DelayAfter = 0 },
+	},
+	[15] = {
+		-- Finale: twee Colossi met alles door elkaar.
+		{ Type = "PrismSentinel", Count = 3, Interval = 1.5, DelayAfter = 1.0 },
+		{ Type = "RuneboundColossus", Count = 1, Interval = 1.0, DelayAfter = 6.0 },
+		{ Type = "Mossmender", Count = 2, Interval = 1.5, DelayAfter = 2.0 },
+		{ Type = "VoidHatcher", Count = 2, Interval = 2.0, DelayAfter = 4.0 },
+		{ Type = "RuneboundColossus", Count = 1, Interval = 1.0, DelayAfter = 0 },
+	},
+}
+
+-- Rustwaves (GDD hoofdstuk 9): na deze waves krijgt iedere speler extra Essence.
+WaveConfig.RestWaves = {
+	[5] = 150,
+	[11] = 250,
 }
 
 -- Instellingen voor het verloop van een potje. Pas deze getallen aan in plaats van de code.
@@ -49,7 +168,7 @@ WaveConfig.Waves = {
 WaveConfig.Match = {
 	AutoStart = false, -- false: spelers kiezen eerst een wereld in de lobby. true: testmodus, het potje start meteen op de Waypoints uit de testopstelling
 	StartDelay = 30, -- seconden voorbereiding voor wave 1 (Guardians plaatsen). "Start nu" kan dit inkorten
-	TotalWaves = 5, -- aantal waves in een potje (het GDD gaat uit van 30 per map)
+	TotalWaves = 15, -- aantal waves in een potje (was 5; het GDD gaat uit van 30 per map)
 	Intermission = 5, -- seconden pauze tussen twee waves
 	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)
 }
@@ -58,8 +177,8 @@ WaveConfig.Match = {
 -- Een kill levert de RewardCash van het vijandtype op (zie EnemyTypes hierboven).
 WaveConfig.Essence = {
 	Start = 500, -- startbudget per speler
-	WaveBonusBase = 100, -- wave-bonus = WaveBonusBase + WaveBonusPerWave x wavenummer
-	WaveBonusPerWave = 10,
+	WaveBonusBase = 150, -- wave-bonus = WaveBonusBase + WaveBonusPerWave x wavenummer (was 100; GDD: 100)
+	WaveBonusPerWave = 25, -- was 10 (GDD: 10). Hoger zodat 15 waves met de starters te halen zijn.
 	CoopKillMultiplier = 1.25, -- co-op: kill-Essence gedeeld door het aantal spelers, maal dit getal
 }
 
@@ -77,8 +196,16 @@ function WaveConfig.GetWaveGroups(waveNumber: number)
 	}
 end
 
+-- Hoeveel sterker vijanden per wave worden (0,10 = +10% HP per wave). Het GDD (hoofdstuk 9)
+-- noemt 0,22, maar dat is voor 30 waves met Guardian-levels en evolutie, die er nog niet zijn.
+WaveConfig.HealthPerWave = 0.10 -- was 0.22: afgestemd op 15 waves (simulatie 14-12-2026)
+
 function WaveConfig.GetHealthMultiplier(waveNumber: number): number
-	return 1 + (waveNumber - 1) * 0.22
+	local perWave = WaveConfig.HealthPerWave
+	if type(perWave) ~= "number" or perWave ~= perWave or perWave < 0 or perWave > 5 then
+		perWave = 0.22
+	end
+	return 1 + (waveNumber - 1) * perWave
 end
 
 return WaveConfig

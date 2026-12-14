@@ -28,6 +28,16 @@
 	- ApplyFracture() maakt een vijand kwetsbaarder (Hexa): iedere stapel = meer schade van alles.
 	  Attribuut Fracture op het model (aantal stapels).
 	- DealDamage() is de manier om schade te doen: telt Fracture mee en kan afmaken (Vesper).
+
+	Speciale vijanden (GDD hoofdstuk 9), ingesteld in WaveConfig.EnemyTypes:
+	- Shield (Prism Sentinel): een schild dat eerst kapot moet. Zolang het er is, werken
+	  slows en stuns maar half. Attributen Shield en MaxShield op het model.
+	- Regen (Mossmender): na een tijdje zonder schade geneest hij zichzelf. Vuur (lava,
+	  Lavahamer) houdt dat even tegen. Attribuut Burning op het model.
+	- SplitInto (Void Hatcher): valt bij zijn dood uiteen in kleinere vijanden.
+	- SpeedAura (Runebound Colossus): vijanden in de buurt lopen sneller.
+	- Slam (Runebound Colossus): zakt hij onder een deel van zijn HP, dan vuurt het signaal
+	  EnemySlam; de CombatService schakelt dan Guardians in de buurt even uit.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -56,6 +66,12 @@ EnemyService.EnemyReachedEnd = Signal.new()
 -- Vuurt één keer als een vijand doodgaat (Health op 0).
 -- Argumenten: enemyTypeKey (string), reward (number, RewardCash uit WaveConfig), model (Model)
 EnemyService.EnemyKilled = Signal.new()
+
+-- Vuurt één keer als een vijand met Slam onder zijn grens zakt (Runebound Colossus).
+-- Argumenten: model, positie (Vector3), straal (studs), duur (seconden)
+EnemyService.EnemySlam = Signal.new()
+
+local BURN_BLOCK_TIME = 4 -- seconden dat vuurschade genezing tegenhoudt (langer dan de 2 s wachttijd van een Mossmender)
 
 local initialized = false
 local enemiesFolder: Folder
@@ -236,6 +252,15 @@ local function step(deltaTime: number)
 	local parts = {}
 	local cframes = {}
 
+	-- Vijanden met een snelheids-aura (Colossus): eerst die verzamelen.
+	local auras = nil
+	for _, enemy in ipairs(activeEnemies) do
+		if enemy.SpeedAura and enemy.Alive then
+			auras = auras or {}
+			table.insert(auras, enemy)
+		end
+	end
+
 	local index = 1
 	while index <= #activeEnemies do
 		local enemy = activeEnemies[index]
@@ -245,6 +270,33 @@ local function step(deltaTime: number)
 			removeActiveEnemyAt(index)
 		else
 			local speed = math.max(enemy.Humanoid.WalkSpeed, 0)
+			if auras then
+				local position = enemy.Root.Position
+				for _, source in ipairs(auras) do
+					if source ~= enemy then
+						local offset = source.Root.Position - position
+						local radius = source.SpeedAura.Radius
+						if offset.X * offset.X + offset.Z * offset.Z <= radius * radius then
+							speed *= 1 + source.SpeedAura.Bonus
+							break
+						end
+					end
+				end
+			end
+			-- Genezen (Mossmender): niet als hij net geraakt is of brandt.
+			enemy.TimeSinceDamage += deltaTime
+			if enemy.BurnTimeLeft > 0 then
+				enemy.BurnTimeLeft -= deltaTime
+				if enemy.BurnTimeLeft <= 0 then
+					enemy.Model:SetAttribute("Burning", false)
+				end
+			end
+			if enemy.Regen and enemy.TimeSinceDamage >= enemy.Regen.Delay and enemy.BurnTimeLeft <= 0 then
+				local humanoid = enemy.Humanoid
+				if humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth then
+					humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * enemy.Regen.Percent * deltaTime)
+				end
+			end
 			if enemy.FractureStacks > 0 then
 				enemy.FractureTimeLeft -= deltaTime
 				if enemy.FractureTimeLeft <= 0 then
@@ -355,8 +407,8 @@ end
 local TARGET_SCORES = {
 	First = function(enemy) return enemy.Distance end,
 	Last = function(enemy) return -enemy.Distance end,
-	Strongest = function(enemy) return enemy.Humanoid.Health end,
-	Weakest = function(enemy) return -enemy.Humanoid.Health end,
+	Strongest = function(enemy) return enemy.Humanoid.Health + enemy.Shield end,
+	Weakest = function(enemy) return -(enemy.Humanoid.Health + enemy.Shield) end,
 	Closest = function(_enemy, distanceSquared) return -distanceSquared end,
 }
 
@@ -407,6 +459,9 @@ function EnemyService.ApplyStun(model: Model, duration: number)
 	if not enemy or not enemy.Alive or not isFinitePositive(duration) then
 		return
 	end
+	if enemy.Shield > 0 then
+		duration /= 2 -- schild: stuns werken half
+	end
 	if duration > enemy.StunTimeLeft then
 		enemy.StunTimeLeft = duration
 		model:SetAttribute("Stunned", true)
@@ -426,9 +481,11 @@ function EnemyService.ApplyFracture(model: Model, step: number, maxStacks: numbe
 	model:SetAttribute("Fracture", enemy.FractureStacks)
 end
 
--- Doet schade aan een vijand. Telt Fracture mee. executeBelow (0-1): zakt de vijand daarna
--- onder dit deel van zijn max HP, dan gaat hij direct dood. Geeft de gedane schade terug.
-function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?): number
+-- Doet schade aan een vijand. Telt Fracture mee. Een schild (Prism Sentinel) vangt eerst
+-- de schade op. executeBelow (0-1): zakt de vijand daarna onder dit deel van zijn max HP,
+-- dan gaat hij direct dood (niet zolang hij een schild heeft). burns = vuurschade: houdt
+-- genezing (Mossmender) even tegen. Geeft de gedane schade terug (schild + HP).
+function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?, burns: boolean?): number
 	local enemy = enemyByModel[model]
 	if not enemy or not enemy.Alive or not isFinitePositive(amount) then
 		return 0
@@ -437,13 +494,42 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 	if humanoid.Health <= 0 then
 		return 0
 	end
+	enemy.TimeSinceDamage = 0
+	if burns then
+		if enemy.BurnTimeLeft <= 0 then
+			model:SetAttribute("Burning", true)
+		end
+		enemy.BurnTimeLeft = BURN_BLOCK_TIME
+	end
 	local total = amount * (1 + enemy.FractureStacks * enemy.FractureStep)
+	local absorbed = 0
+	if enemy.Shield > 0 then
+		absorbed = math.min(enemy.Shield, total)
+		enemy.Shield -= absorbed
+		total -= absorbed
+		model:SetAttribute("Shield", math.ceil(enemy.Shield))
+		if total <= 0 then
+			return absorbed
+		end
+	end
 	local before = humanoid.Health
 	humanoid:TakeDamage(total)
 	if executeBelow and executeBelow > 0 and humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth * executeBelow then
 		humanoid:TakeDamage(humanoid.Health)
 	end
-	return before - humanoid.Health
+	-- Grondslag (Colossus): één keer, als hij onder de grens zakt.
+	local slam = enemy.Slam
+	if slam and not enemy.SlamDone and humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth * slam.AtHealth then
+		enemy.SlamDone = true
+		EnemyService.EnemySlam:Fire(model, enemy.Root.Position, slam.Radius, slam.Duration)
+	end
+	return absorbed + before - humanoid.Health
+end
+
+-- Hoeveel schild heeft deze vijand nog? (0 als hij geen schild heeft)
+function EnemyService.GetShield(model: Model): number
+	local enemy = enemyByModel[model]
+	return if enemy then enemy.Shield else 0
 end
 
 -- Is deze vijand nu vertraagd? (voor Lyra: extra schade tegen vertraagde vijanden)
@@ -461,6 +547,9 @@ function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
 		return
 	end
 	percent = math.clamp(percent, 0, 90)
+	if enemy.Shield > 0 then
+		percent /= 2 -- schild: slows werken half
+	end
 	if percent <= 0 or duration <= 0 then
 		return
 	end
@@ -498,7 +587,8 @@ function EnemyService.ClearAll()
 end
 
 -- Spawnt één vijand aan het begin van het pad. Geeft het model terug, of nil bij een fout.
-function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
+-- startDistance (optioneel): hoe ver langs het pad hij begint (voor Voidlings uit een Void Hatcher).
+function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDistance: number?): Model?
 	assert(initialized, "EnemyService.Init() moet eerst worden aangeroepen")
 
 	if pathLength <= 0 then
@@ -532,6 +622,12 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 	humanoid.MaxHealth = scaledHp
 	humanoid.Health = scaledHp
 	humanoid.WalkSpeed = stats.WalkSpeed
+	local shield = 0
+	if type(stats.Shield) == "number" and stats.Shield > 0 then
+		shield = math.round(stats.Shield * WaveConfig.GetHealthMultiplier(waveNumber))
+		model:SetAttribute("MaxShield", shield)
+		model:SetAttribute("Shield", shield)
+	end
 
 	model:SetAttribute("EnemyType", enemyTypeKey)
 	model:SetAttribute("RewardCash", stats.RewardCash)
@@ -554,7 +650,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		BaseDamage = stats.BaseDamage,
 		Reward = stats.RewardCash,
 		HeightOffset = getHeightOffset(template, templateRoot),
-		Distance = 0,
+		Distance = math.clamp(startDistance or 0, 0, pathLength * 0.999),
 		Segment = 1,
 		Alive = true,
 		SlowPercent = 0,
@@ -563,6 +659,15 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 		FractureStacks = 0,
 		FractureStep = 0,
 		FractureTimeLeft = 0,
+		Wave = waveNumber,
+		Shield = shield,
+		Regen = stats.Regen,
+		TimeSinceDamage = 0,
+		BurnTimeLeft = 0,
+		SplitInto = stats.SplitInto,
+		SpeedAura = stats.SpeedAura,
+		Slam = stats.Slam,
+		SlamDone = false,
 	}
 	enemyByModel[model] = enemy
 
@@ -585,6 +690,13 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number): Model?
 			return
 		end
 		enemy.Alive = false
+		-- Void Hatcher: uiteenvallen in kleinere vijanden, net achter zijn plek.
+		local split = enemy.SplitInto
+		if split and type(split.Type) == "string" and type(split.Count) == "number" then
+			for index = 1, math.floor(split.Count) do
+				EnemyService.Spawn(split.Type, enemy.Wave, enemy.Distance - (index - 1) * 1.5)
+			end
+		end
 		EnemyService.EnemyKilled:Fire(enemy.TypeKey, enemy.Reward, model)
 		task.delay(DEATH_CLEANUP_DELAY, function()
 			if model.Parent then

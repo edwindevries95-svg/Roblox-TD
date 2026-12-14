@@ -1,5 +1,7 @@
 # Shattered Realms: Tower Defense – Game Design Document v1.0
 
+Versie 1.3 – 14 december 2026 (prototype: 15 waves, 4 nieuwe vijanden, balans aangepast; zie hieronder)
+
 Versie 1.2 – 14 december 2026 (kisten in de lobby met Coins, gratis en Robux; team van 5 kiezen; 14 Guardians in het prototype)
 
 Versie 1.1 – 14 december 2026 (Gems te koop met Robux; Guardians zijn personages)
@@ -650,6 +652,21 @@ Story-Links verbinden personages met een gedeeld verleden. Ze geven een gezamenl
 - **Collectie krijgt richting:** spelers jagen op een specifieke Guardian om een Link te maken, niet alleen op de hoogste rarity.
 - **Verhaal wordt gameplay:** spelers leren de relaties tussen personages kennen door ze te gebruiken.
 - **Technisch eenvoudig:** de server controleert Links alleen bij plaatsen, verkopen of upgraden. Er is geen berekening per frame nodig.
+
+### Balans van het prototype (v1.3, 14-12-2026)
+
+Het prototype heeft 15 waves op Lanternroot Glade, zonder Guardian-levels en evolutie. Daarom wijken deze getallen af van de rest van dit document. Ze staan in de config-bestanden, dus terugzetten kan altijd.
+
+| Onderdeel | GDD | Prototype | Waarom |
+| --- | --- | --- | --- |
+| HP-groei vijanden per wave | +22% | +10% | 22% is voor 30 waves met levels en evolutie |
+| Wave-bonus | 100 + 10 × wave | 150 + 25 × wave, rustwave 5 en 11: +150 / +250 | Genoeg Essence voor 15 waves |
+| Kosten Epic, Legendary, Mythic | Seraphine 850, Ignar 1.000, Sylvaran 1.300, Vesper 1.400, Kael 2.200 | 600, 700, 900, 1.000, 1.550 (schade ook ×0,7) | Halverwege het potje te plaatsen; even efficiënt per Essence |
+| Starters | Lavahamer 20 per 2 s, Kristalmagiër 5, Gehoornde Ridder 38 per 1,6 s | 30 per 1,6 s, 8, 45 per 1,4 s | Ze deden te weinig voor hun prijs (power-budget) |
+| Nieuwe Guardians (schade) | Sparkwright 10, Brakka 30, Lyra 60, Hexa 6 | 15, 50, 70, 18 | Power-budget: per 100 Essence ongeveer zoveel als een Common, plus 4-20% |
+| Mossback Tender oogst | 40 / 80 / 130 / 190 / 260 | 60 / 120 / 195 / 285 / 390 | In 15 waves verdien je hem anders niet terug |
+
+Gecontroleerd met een simulatie: alleen starters winnen met 19 van de 100 levens; met Ignar of Vesper erbij ruim 70; met Sylvaran of Kael ruim 30. Nog niet in Studio gespeeld.
 
 ## 9. De eerste 10 vijanden
 

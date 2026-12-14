@@ -6,7 +6,7 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | --- | --- | --- | --- | --- |
 | 1 | Game Design Document | 1 | De kernkeuzes zijn goedgekeurd | In review |
 | 2 | Technische architectuur | 2-3 | Studio start zonder fouten en elke service meldt zich in de Output | Nog niet gestart |
-| 3 | Basis Tower Defense | 4-8 | Solo een volledig potje zonder fouten, met 4 Guardians en 4 vijandtypes | Prototype aanwezig |
+| 3 | Basis Tower Defense | 4-8 | Solo een volledig potje zonder fouten, met 4 Guardians en 4 vijandtypes | Gebouwd: 15 waves, 14 Guardians, 8 vijandtypes. Wacht op Studio-test |
 | 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Eerste versie (kisten, team, opslag) vervroegd op verzoek eigenaar |
 | 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Nog niet gestart |
 | 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
@@ -52,3 +52,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Team van 5 kiezen | `DataService.lua`, `LoadoutController.lua`, `PlacementController.lua` | Kisten en team (wacht op Studio-test) |
 | 10 nieuwe Guardians (ketting, stun, fracture, lava, executie, aura, support, farm, hybride) | `GuardianConfig.lua`, `CombatService.lua`, `EnemyService.lua` | Kisten en team (wacht op Studio-test) |
 | Coins na een potje | `MatchService.lua` | Kisten en team (wacht op Studio-test) |
+| 4 nieuwe vijanden (schild, genezen, splitsen, elite met aura en grondslag) | `WaveConfig.lua`, `EnemyService.lua`, `CombatService.lua` | Fase 3 afronden (wacht op Studio-test) |
+| Potje van 15 waves met rustwaves, balans doorgerekend | `WaveConfig.lua`, `EssenceService.lua` | Fase 3 afronden (wacht op Studio-test) |

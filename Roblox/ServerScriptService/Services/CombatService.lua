@@ -16,6 +16,11 @@
 	  * Support: valt niet aan; Guardians in de cirkel doen meer schade en krijgen meer range
 	    (Seraphine). De sterkste Support telt, ze stapelen niet.
 	  * Farm: valt niet aan; geeft de eigenaar na iedere wave Essence (Mossback Tender).
+	- Vuur (Burns in GuardianConfig: Lavahamer, Ignar en de lava) houdt de genezing van een
+	  Mossmender even tegen.
+	- Grondslag van een Runebound Colossus (EnemyService.EnemySlam): Guardians binnen de straal
+	  vallen een paar seconden niet aan. Attribuut Disabled op het Guardian-model, en
+	  Remotes > EnemyEffect("Slam", positie, straal) voor de client.
 	- Na iedere aanval stuurt de server Remotes > GuardianFired(model, van, naar) naar alle
 	  clients. De client tekent het effect (zie VFXController). Alleen voor het oog.
 
@@ -32,6 +37,7 @@ local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
+local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
 local MAX_AREA_TARGETS = 100
@@ -42,8 +48,15 @@ local CombatService = {}
 
 local initialized = false
 local firedRemote: RemoteEvent
+local effectRemote: RemoteEvent
 local attacksThisWave = 0
 local firstAttackLogged = false
+
+-- Doet deze Guardian vuurschade? (houdt de genezing van een Mossmender tegen)
+local function burns(record): boolean
+	local base = GuardianConfig.Guardians[record.GuardianId]
+	return base ~= nil and base.Burns == true
+end
 
 -- Lavaplassen van Ignar: { Position, Radius, Dps, TimeLeft, TickTimer }
 local lavaPools = {}
@@ -118,6 +131,7 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	local muzzlePosition = getMuzzlePosition(record)
 	local stunNow = stats.StunEvery > 0 and record.AttackCount % stats.StunEvery == 0
 	local alreadyHit = {}
+	local isBurning = burns(record)
 
 	local function hit(enemy, amount: number)
 		if alreadyHit[enemy.Model] then
@@ -137,7 +151,7 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 		if stunNow then
 			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
 		end
-		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow)
+		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning)
 	end
 
 	local damage = stats.Damage * damageFactor
@@ -213,6 +227,15 @@ local function stepGuardian(record, deltaTime: number, guardians)
 	if kind == "Support" or kind == "Farm" then
 		return
 	end
+	-- Uitgeschakeld door de grondslag van een Colossus.
+	if record.DisabledTime and record.DisabledTime > 0 then
+		record.DisabledTime -= deltaTime
+		if record.DisabledTime <= 0 then
+			record.DisabledTime = 0
+			record.Model:SetAttribute("Disabled", false)
+		end
+		return
+	end
 
 	record.Cooldown -= deltaTime
 	if record.Cooldown > 0 then
@@ -251,7 +274,7 @@ local function stepLava(deltaTime: number)
 		if pool.TickTimer <= 0 then
 			pool.TickTimer += LAVA_TICK
 			for _, target in ipairs(EnemyService.FindTargets(pool.Position, pool.Radius, "First", MAX_AREA_TARGETS)) do
-				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK)
+				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK, nil, true)
 			end
 		end
 		if pool.TimeLeft <= 0 then
@@ -308,7 +331,25 @@ function CombatService.Init()
 		firedRemote.Parent = remotes
 	end
 
+	effectRemote = Instance.new("RemoteEvent")
+	effectRemote.Name = "EnemyEffect"
+	effectRemote.Parent = remotes
+
 	RunService.Heartbeat:Connect(step)
+
+	-- Grondslag van een Runebound Colossus: Guardians in de buurt even uitgeschakeld.
+	EnemyService.EnemySlam:Connect(function(_model, position: Vector3, radius: number, duration: number)
+		local count = 0
+		for _, record in ipairs(GuardianService.GetGuardians()) do
+			if horizontalDistance(record.Position, position) <= radius then
+				record.DisabledTime = math.max(record.DisabledTime or 0, duration)
+				record.Model:SetAttribute("Disabled", true)
+				count += 1
+			end
+		end
+		effectRemote:FireAllClients("Slam", position, radius)
+		print(string.format("%s Grondslag van een Colossus: %d Guardian(s) %d s uitgeschakeld", LOG_PREFIX, count, duration))
+	end)
 
 	WaveService.MatchStarted:Connect(function()
 		attacksThisWave = 0
