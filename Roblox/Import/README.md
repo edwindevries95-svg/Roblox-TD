@@ -26,3 +26,10 @@ De blokvijanden en de blok-Guardians worden later vervangen door de echte modell
 1. Verwijder in Studio eerst de oude versies van deze scripts en mappen, anders staan ze er dubbel.
 2. Klik met de rechtermuisknop (Mac: met twee vingers klikken) op de map uit de tabel en kies **Insert from File…**
 3. Kies het bestand. De inhoud verschijnt in die map.
+
+## Lukt "Insert from File…" niet?
+
+1. Staat het spel nog op Play? Klik eerst op **Stop**.
+2. Zit de optie een niveau dieper? Kijk onder **Insert** of **Insert Object** naar **From File…**.
+3. Is het bestand grijs in het kiesvenster? Dan eindigt de naam niet precies op `.rbxmx` (bijvoorbeeld `.rbxmx.txt` of `.rbxmx.download`). Pas de naam aan in Finder.
+4. Laatste redmiddel: sleep het bestand vanuit Finder naar het 3D-scherm van Studio. Het komt dan in Workspace terecht. Sleep de onderdelen daarna in de Explorer naar de juiste plek uit de tabellen hierboven.
