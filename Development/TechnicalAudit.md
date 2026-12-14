@@ -72,8 +72,8 @@ Regels tijdens het oplossen:
 
 | Stap | Status |
 | --- | --- |
-| 1 | Code klaar, wacht op test in Studio |
-| 2 | Code klaar, wacht op test in Studio |
-| 3 | Code klaar, wacht op test in Studio |
+| 1 | BUG-001 getest in Studio; BUG-002 nog controleren |
+| 2 | Getest in Studio (14-12-2026) |
+| 3 | Wave 1 getest in Studio; volledig potje nog testen |
 
-Alle drie de stappen zijn getest in een nagebootste Roblox-omgeving (Luau met gesimuleerde Roblox-objecten en tijd). Ze zijn nog niet getest in Roblox Studio.
+Alle drie de stappen zijn getest in een nagebootste Roblox-omgeving (Luau met gesimuleerde Roblox-objecten en tijd). Op 14-12-2026 is in Roblox Studio wave 1 getest op een testpad van 360 studs (zie de BugTracker).

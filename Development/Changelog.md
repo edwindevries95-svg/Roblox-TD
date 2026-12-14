@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Getest in Roblox Studio
+- 14-12-2026: BUG-001 en BUG-003 getest en goedgekeurd (testpad 360 studs, wave 1). BUG-002 en BUG-004 nog niet volledig getest.
+
 ### Opgelost
 - **BUG-004 (Laag):** het verloop van een potje is nu in te stellen in `WaveConfig.Match` en wordt gestart door de nieuwe WaveService. Een potje eindigt nu ook: Victory, Defeat of Stopped.
 - **BUG-003 (Middel):** vijanden die het einde van het pad halen, doen nu hun `BaseDamage` als schade aan de basis (100 levens). Bij 0 levens is het potje verloren (Defeat) en worden alle vijanden verwijderd.
