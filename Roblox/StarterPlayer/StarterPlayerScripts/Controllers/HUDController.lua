@@ -17,8 +17,11 @@
 	- Op een klein scherm wordt alles samen kleiner (UITheme.ScaledRoot).
 	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
 	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
+	- In de wave-kaart rechtsboven de speltimer (mm:ss vanaf "BATTLE START").
 	- Na het potje: een groot scherm "OVERWINNING!" of "VERLOREN" met de beloning en
 	  wanneer je terug naar de lobby gaat (eigen ScreenGui "MatchResult", boven alles).
+	  Ernaast de statistieken (Remotes > MatchSummary): per Guardian van jou en per speler
+	  de schade, AOE-schade, bossschade en kills.
 
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
@@ -35,6 +38,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
@@ -215,6 +219,34 @@ function HUDController.Init()
 	local waveState = UITheme.Text(waveCard, "", 14, Colors.Muted)
 	waveState.Position = UDim2.fromOffset(0, 50)
 	waveState.Size = UDim2.new(1, 0, 0, 18)
+
+	-- Speltimer: hoe lang het gevecht al duurt (stopt aan het einde van het potje).
+	-- Een klein label rechts naast de wave-kaart, zodat het de titel niet raakt.
+	local timeLabel = UITheme.Text(waveCard, "", 15, Colors.Text, UITheme.Fonts.Title)
+	timeLabel.Name = "Time"
+	timeLabel.Position = UDim2.new(1, 8, 0, 6)
+	timeLabel.Size = UDim2.fromOffset(74, 26)
+	timeLabel.BackgroundColor3 = Colors.PanelBottom
+	timeLabel.BackgroundTransparency = 0.15
+	timeLabel.Visible = false
+	UITheme.Corner(timeLabel, 13)
+	UITheme.Stroke(timeLabel, Colors.Outline, 2)
+	local function formatTime(seconds: number): string
+		seconds = math.max(0, math.floor(seconds))
+		return string.format("%02d:%02d", seconds // 60, seconds % 60)
+	end
+	local function updateTimer()
+		local startedAt = Workspace:GetAttribute("BattleStartedAt")
+		if type(startedAt) ~= "number" then
+			timeLabel.Text = ""
+			timeLabel.Visible = false
+			return
+		end
+		local endedAt = Workspace:GetAttribute("BattleEndedAt")
+		local until_ = if type(endedAt) == "number" then endedAt else Workspace:GetServerTimeNow()
+		timeLabel.Text = "⏱ " .. formatTime(until_ - startedAt)
+		timeLabel.Visible = true
+	end
 
 	local enemiesFolder: Instance? = nil
 	local function updateWave()
@@ -676,6 +708,130 @@ function HUDController.Init()
 	resultTimer.Position = UDim2.fromOffset(0, 224)
 	resultTimer.Size = UDim2.new(1, 0, 0, 40)
 
+	-- Statistieken naast de uitslag (alleen als de server een samenvatting stuurde).
+	local STAT_COLUMNS = { { "", 0.34 }, { "Schade", 0.18 }, { "AOE", 0.16 }, { "Boss", 0.16 }, { "Kills", 0.16 } }
+	local statsPanel = Instance.new("Frame")
+	statsPanel.Name = "Stats"
+	statsPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	statsPanel.Position = UDim2.new(0.5, 240, 0.5, 0)
+	statsPanel.Size = UDim2.fromOffset(460, 296)
+	statsPanel.Visible = false
+	statsPanel.Parent = resultOverlay
+	UITheme.StylePanel(statsPanel)
+	local statsTitle = UITheme.Title(statsPanel, "Statistieken", 24, Colors.Gold)
+	statsTitle.Position = UDim2.fromOffset(0, 8)
+	statsTitle.Size = UDim2.new(1, 0, 0, 28)
+	local statsList = Instance.new("ScrollingFrame")
+	statsList.Name = "List"
+	statsList.BackgroundTransparency = 1
+	statsList.BorderSizePixel = 0
+	statsList.Position = UDim2.fromOffset(14, 42)
+	statsList.Size = UDim2.new(1, -28, 1, -54)
+	statsList.CanvasSize = UDim2.new()
+	statsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	statsList.ScrollBarThickness = 5
+	statsList.Parent = statsPanel
+	local statsLayout = Instance.new("UIListLayout")
+	statsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	statsLayout.Padding = UDim.new(0, 2)
+	statsLayout.Parent = statsList
+
+	local function statsRow(order: number, cells: { string }, color: Color3, bold: boolean?)
+		local row = Instance.new("Frame")
+		row.Name = "Row"
+		row.BackgroundTransparency = 1
+		row.Size = UDim2.new(1, 0, 0, 20)
+		row.LayoutOrder = order
+		row.Parent = statsList
+		local x = 0
+		for index, column in ipairs(STAT_COLUMNS) do
+			local cell = UITheme.Text(row, cells[index] or "", 14, color, if bold then nil else UITheme.Fonts.Light)
+			cell.Name = "Cell" .. index
+			cell.Position = UDim2.fromScale(x, 0)
+			cell.Size = UDim2.fromScale(column[2], 1)
+			cell.TextXAlignment = if index == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+			cell.TextTruncate = Enum.TextTruncate.AtEnd
+			x += column[2]
+		end
+		return row
+	end
+
+	local function numbers(entry): { string }
+		return {
+			tostring(entry.Damage or 0),
+			tostring(entry.AOEDamage or 0),
+			tostring(entry.BossDamage or 0),
+			tostring(entry.Kills or 0),
+		}
+	end
+
+	-- Met statistieken staat de uitslag links en de statistieken rechts; anders in het midden.
+	local function placeResult()
+		resultCard.Position = if statsPanel.Visible then UDim2.new(0.5, -240, 0.5, 0) else UDim2.fromScale(0.5, 0.5)
+	end
+
+	-- Bouwt de lijst op uit de samenvatting van de server.
+	local function fillStats(summary)
+		for _, child in ipairs(statsList:GetChildren()) do
+			if not child:IsA("UIListLayout") then
+				child:Destroy()
+			end
+		end
+		if type(summary) ~= "table" or type(summary.Players) ~= "table" or #summary.Players == 0 then
+			statsPanel.Visible = false
+			placeResult()
+			return
+		end
+		local order = 0
+		local function add(cells, color, bold)
+			order += 1
+			return statsRow(order, cells, color, bold)
+		end
+		local mine = nil
+		for _, entry in ipairs(summary.Players) do
+			if entry.UserId == player.UserId then
+				mine = entry
+			end
+		end
+		local header = { "", "Schade", "AOE", "Boss", "Kills" }
+		if mine and type(mine.Guardians) == "table" then
+			header[1] = "Jouw Guardians"
+			add(header, Colors.Gold, true)
+			for _, guardian in ipairs(mine.Guardians) do
+				local config = GuardianConfig.Guardians[guardian.Id]
+				local cells = numbers(guardian)
+				table.insert(cells, 1, if config then config.DisplayName else tostring(guardian.Id))
+				add(cells, Colors.Text)
+			end
+		end
+		if #summary.Players > 1 then
+			header = { "Spelers", "Schade", "AOE", "Boss", "Kills" }
+			add({ "" }, Colors.Text)
+			add(header, Colors.Gold, true)
+			for _, entry in ipairs(summary.Players) do
+				local cells = numbers(entry)
+				table.insert(cells, 1, tostring(entry.Name))
+				add(cells, if entry.UserId == player.UserId then Colors.Good else Colors.Text)
+			end
+		end
+		if type(summary.Duration) == "number" and summary.Duration > 0 then
+			add({ "" }, Colors.Text)
+			add({ "Speeltijd " .. formatTime(summary.Duration) }, Colors.Muted)
+		end
+		statsPanel.Visible = true
+		placeResult()
+	end
+
+	local lastSummary = nil
+	task.spawn(function()
+		local remotes = ReplicatedStorage:WaitForChild("Remotes")
+		local remote = remotes:WaitForChild("MatchSummary") :: RemoteEvent
+		remote.OnClientEvent:Connect(function(summary)
+			lastSummary = summary
+			fillStats(summary)
+		end)
+	end)
+
 	local RESULT_STYLE = {
 		Victory = { Text = "OVERWINNING!", Top = Color3.fromRGB(255, 250, 200), Bottom = Color3.fromRGB(255, 175, 40), Border = Colors.Gold },
 		Defeat = { Text = "VERLOREN", Top = Color3.fromRGB(255, 170, 170), Bottom = Color3.fromRGB(200, 40, 60), Border = Colors.Bad },
@@ -699,6 +855,7 @@ function HUDController.Init()
 				then string.format("Alle %d waves tegengehouden", total)
 				else string.format("Gehaald tot wave %d van %d", wave, total)
 			resultOverlay.Visible = true
+			fillStats(lastSummary)
 			UITheme.Pop(resultCard)
 			updateResultXP()
 			-- De beloning telt op vanaf 0.
@@ -715,6 +872,7 @@ function HUDController.Init()
 		if shownResult then
 			shownResult = nil
 			resultOverlay.Visible = false
+			lastSummary = nil
 		end
 	end
 
@@ -852,6 +1010,7 @@ function HUDController.Init()
 		if elapsed >= 0.2 then
 			elapsed = 0
 			updateBanner()
+			updateTimer()
 		elseif countdownLabel.Visible or Workspace:GetAttribute("MatchPhase") == "Countdown" then
 			updateCountdown() -- de 3-2-1 precies op tijd
 		end

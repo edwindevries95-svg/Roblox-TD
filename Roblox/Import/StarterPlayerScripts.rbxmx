@@ -49,8 +49,11 @@ end
 	- Op een klein scherm wordt alles samen kleiner (UITheme.ScaledRoot).
 	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
 	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
+	- In de wave-kaart rechtsboven de speltimer (mm:ss vanaf "BATTLE START").
 	- Na het potje: een groot scherm "OVERWINNING!" of "VERLOREN" met de beloning en
 	  wanneer je terug naar de lobby gaat (eigen ScreenGui "MatchResult", boven alles).
+	  Ernaast de statistieken (Remotes > MatchSummary): per Guardian van jou en per speler
+	  de schade, AOE-schade, bossschade en kills.
 
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
@@ -67,6 +70,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
@@ -247,6 +251,34 @@ function HUDController.Init()
 	local waveState = UITheme.Text(waveCard, "", 14, Colors.Muted)
 	waveState.Position = UDim2.fromOffset(0, 50)
 	waveState.Size = UDim2.new(1, 0, 0, 18)
+
+	-- Speltimer: hoe lang het gevecht al duurt (stopt aan het einde van het potje).
+	-- Een klein label rechts naast de wave-kaart, zodat het de titel niet raakt.
+	local timeLabel = UITheme.Text(waveCard, "", 15, Colors.Text, UITheme.Fonts.Title)
+	timeLabel.Name = "Time"
+	timeLabel.Position = UDim2.new(1, 8, 0, 6)
+	timeLabel.Size = UDim2.fromOffset(74, 26)
+	timeLabel.BackgroundColor3 = Colors.PanelBottom
+	timeLabel.BackgroundTransparency = 0.15
+	timeLabel.Visible = false
+	UITheme.Corner(timeLabel, 13)
+	UITheme.Stroke(timeLabel, Colors.Outline, 2)
+	local function formatTime(seconds: number): string
+		seconds = math.max(0, math.floor(seconds))
+		return string.format("%02d:%02d", seconds // 60, seconds % 60)
+	end
+	local function updateTimer()
+		local startedAt = Workspace:GetAttribute("BattleStartedAt")
+		if type(startedAt) ~= "number" then
+			timeLabel.Text = ""
+			timeLabel.Visible = false
+			return
+		end
+		local endedAt = Workspace:GetAttribute("BattleEndedAt")
+		local until_ = if type(endedAt) == "number" then endedAt else Workspace:GetServerTimeNow()
+		timeLabel.Text = "⏱ " .. formatTime(until_ - startedAt)
+		timeLabel.Visible = true
+	end
 
 	local enemiesFolder: Instance? = nil
 	local function updateWave()
@@ -708,6 +740,130 @@ function HUDController.Init()
 	resultTimer.Position = UDim2.fromOffset(0, 224)
 	resultTimer.Size = UDim2.new(1, 0, 0, 40)
 
+	-- Statistieken naast de uitslag (alleen als de server een samenvatting stuurde).
+	local STAT_COLUMNS = { { "", 0.34 }, { "Schade", 0.18 }, { "AOE", 0.16 }, { "Boss", 0.16 }, { "Kills", 0.16 } }
+	local statsPanel = Instance.new("Frame")
+	statsPanel.Name = "Stats"
+	statsPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	statsPanel.Position = UDim2.new(0.5, 240, 0.5, 0)
+	statsPanel.Size = UDim2.fromOffset(460, 296)
+	statsPanel.Visible = false
+	statsPanel.Parent = resultOverlay
+	UITheme.StylePanel(statsPanel)
+	local statsTitle = UITheme.Title(statsPanel, "Statistieken", 24, Colors.Gold)
+	statsTitle.Position = UDim2.fromOffset(0, 8)
+	statsTitle.Size = UDim2.new(1, 0, 0, 28)
+	local statsList = Instance.new("ScrollingFrame")
+	statsList.Name = "List"
+	statsList.BackgroundTransparency = 1
+	statsList.BorderSizePixel = 0
+	statsList.Position = UDim2.fromOffset(14, 42)
+	statsList.Size = UDim2.new(1, -28, 1, -54)
+	statsList.CanvasSize = UDim2.new()
+	statsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	statsList.ScrollBarThickness = 5
+	statsList.Parent = statsPanel
+	local statsLayout = Instance.new("UIListLayout")
+	statsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	statsLayout.Padding = UDim.new(0, 2)
+	statsLayout.Parent = statsList
+
+	local function statsRow(order: number, cells: { string }, color: Color3, bold: boolean?)
+		local row = Instance.new("Frame")
+		row.Name = "Row"
+		row.BackgroundTransparency = 1
+		row.Size = UDim2.new(1, 0, 0, 20)
+		row.LayoutOrder = order
+		row.Parent = statsList
+		local x = 0
+		for index, column in ipairs(STAT_COLUMNS) do
+			local cell = UITheme.Text(row, cells[index] or "", 14, color, if bold then nil else UITheme.Fonts.Light)
+			cell.Name = "Cell" .. index
+			cell.Position = UDim2.fromScale(x, 0)
+			cell.Size = UDim2.fromScale(column[2], 1)
+			cell.TextXAlignment = if index == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+			cell.TextTruncate = Enum.TextTruncate.AtEnd
+			x += column[2]
+		end
+		return row
+	end
+
+	local function numbers(entry): { string }
+		return {
+			tostring(entry.Damage or 0),
+			tostring(entry.AOEDamage or 0),
+			tostring(entry.BossDamage or 0),
+			tostring(entry.Kills or 0),
+		}
+	end
+
+	-- Met statistieken staat de uitslag links en de statistieken rechts; anders in het midden.
+	local function placeResult()
+		resultCard.Position = if statsPanel.Visible then UDim2.new(0.5, -240, 0.5, 0) else UDim2.fromScale(0.5, 0.5)
+	end
+
+	-- Bouwt de lijst op uit de samenvatting van de server.
+	local function fillStats(summary)
+		for _, child in ipairs(statsList:GetChildren()) do
+			if not child:IsA("UIListLayout") then
+				child:Destroy()
+			end
+		end
+		if type(summary) ~= "table" or type(summary.Players) ~= "table" or #summary.Players == 0 then
+			statsPanel.Visible = false
+			placeResult()
+			return
+		end
+		local order = 0
+		local function add(cells, color, bold)
+			order += 1
+			return statsRow(order, cells, color, bold)
+		end
+		local mine = nil
+		for _, entry in ipairs(summary.Players) do
+			if entry.UserId == player.UserId then
+				mine = entry
+			end
+		end
+		local header = { "", "Schade", "AOE", "Boss", "Kills" }
+		if mine and type(mine.Guardians) == "table" then
+			header[1] = "Jouw Guardians"
+			add(header, Colors.Gold, true)
+			for _, guardian in ipairs(mine.Guardians) do
+				local config = GuardianConfig.Guardians[guardian.Id]
+				local cells = numbers(guardian)
+				table.insert(cells, 1, if config then config.DisplayName else tostring(guardian.Id))
+				add(cells, Colors.Text)
+			end
+		end
+		if #summary.Players > 1 then
+			header = { "Spelers", "Schade", "AOE", "Boss", "Kills" }
+			add({ "" }, Colors.Text)
+			add(header, Colors.Gold, true)
+			for _, entry in ipairs(summary.Players) do
+				local cells = numbers(entry)
+				table.insert(cells, 1, tostring(entry.Name))
+				add(cells, if entry.UserId == player.UserId then Colors.Good else Colors.Text)
+			end
+		end
+		if type(summary.Duration) == "number" and summary.Duration > 0 then
+			add({ "" }, Colors.Text)
+			add({ "Speeltijd " .. formatTime(summary.Duration) }, Colors.Muted)
+		end
+		statsPanel.Visible = true
+		placeResult()
+	end
+
+	local lastSummary = nil
+	task.spawn(function()
+		local remotes = ReplicatedStorage:WaitForChild("Remotes")
+		local remote = remotes:WaitForChild("MatchSummary") :: RemoteEvent
+		remote.OnClientEvent:Connect(function(summary)
+			lastSummary = summary
+			fillStats(summary)
+		end)
+	end)
+
 	local RESULT_STYLE = {
 		Victory = { Text = "OVERWINNING!", Top = Color3.fromRGB(255, 250, 200), Bottom = Color3.fromRGB(255, 175, 40), Border = Colors.Gold },
 		Defeat = { Text = "VERLOREN", Top = Color3.fromRGB(255, 170, 170), Bottom = Color3.fromRGB(200, 40, 60), Border = Colors.Bad },
@@ -731,6 +887,7 @@ function HUDController.Init()
 				then string.format("Alle %d waves tegengehouden", total)
 				else string.format("Gehaald tot wave %d van %d", wave, total)
 			resultOverlay.Visible = true
+			fillStats(lastSummary)
 			UITheme.Pop(resultCard)
 			updateResultXP()
 			-- De beloning telt op vanaf 0.
@@ -747,6 +904,7 @@ function HUDController.Init()
 		if shownResult then
 			shownResult = nil
 			resultOverlay.Visible = false
+			lastSummary = nil
 		end
 	end
 
@@ -884,6 +1042,7 @@ function HUDController.Init()
 		if elapsed >= 0.2 then
 			elapsed = 0
 			updateBanner()
+			updateTimer()
 		elseif countdownLabel.Visible or Workspace:GetAttribute("MatchPhase") == "Countdown" then
 			updateCountdown() -- de 3-2-1 precies op tijd
 		end
@@ -2273,7 +2432,9 @@ return LobbyController
 	   De server controleert alles opnieuw en beslist. Het antwoord verschijnt in beeld.
 	4. Annuleren: druk op Q, of klik nog een keer op dezelfde kaart.
 
-	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
+	Op een telefoon of tablet: tik op de kaart en tik daarna op de plek. Het voorbeeld gaat
+	daarheen en er verschijnen twee knoppen: "Plaats" (bevestigen) en "Annuleer". Zo zet je
+	niet per ongeluk een Guardian neer met een verkeerde tik (battle-start stap 2).
 
 	In de lobby (speler-attribuut Location = "Lobby") is de knoppenbalk verborgen.
 
@@ -2313,6 +2474,8 @@ local placeRemote: RemoteFunction
 local messageLabel: TextLabel
 local messageStroke: UIStroke
 local hintLabel: TextLabel
+local touchBar: Frame -- "Plaats" / "Annuleer" op telefoon en tablet
+local touchPlace: TextButton
 -- Per Guardian de kaart en de onderdelen die verversen.
 type Card = {
 	Button: TextButton,
@@ -2465,6 +2628,25 @@ local function looksValid(stats, result: RaycastResult): boolean
 	return true
 end
 
+-- Alleen aanraken (telefoon/tablet, geen muis): dan bevestig je met de knop "Plaats".
+local function touchOnly(): boolean
+	return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+end
+
+-- Toont de knoppen "Plaats" en "Annuleer" tijdens het plaatsen op een touchscherm.
+-- "Plaats" is grijs zolang er nog geen plek gekozen is.
+local function refreshTouchBar()
+	if not touchBar then
+		return
+	end
+	touchBar.Visible = selectedId ~= nil and touchOnly()
+	hintLabel.Text = if touchOnly()
+		then "Tik op de grond en druk op Plaats."
+		else "Klik op de grond om te plaatsen. Q = stoppen."
+	local ready = currentPosition ~= nil and not busy
+	touchPlace.BackgroundColor3 = if ready then UITheme.ButtonColors.Green else UITheme.ButtonColors.Gray
+end
+
 local function updateFromRay(ray: Ray)
 	if not selectedId or not ghost or not rangeCircle then
 		return
@@ -2491,6 +2673,7 @@ local function updateFromRay(ray: Ray)
 		ghostHighlight.FillColor = rangeCircle.Color
 		ghostHighlight.OutlineColor = rangeCircle.Color
 	end
+	refreshTouchBar()
 end
 
 local function stopPlacing()
@@ -2510,6 +2693,7 @@ local function stopPlacing()
 		rangeCircle = nil
 	end
 	refreshButtons()
+	refreshTouchBar()
 end
 
 local function startPlacing(guardianId: string)
@@ -2572,6 +2756,7 @@ local function startPlacing(guardianId: string)
 
 	selectedId = guardianId
 	refreshButtons()
+	refreshTouchBar()
 
 	-- Met een muis volgt het voorbeeld de muis iedere frame.
 	if UserInputService.MouseEnabled then
@@ -2588,11 +2773,13 @@ local function requestPlace()
 		return
 	end
 	busy = true
+	refreshTouchBar()
 	local guardianId = selectedId
 	local ok, success, message = pcall(function()
 		return placeRemote:InvokeServer(guardianId, currentPosition)
 	end)
 	busy = false
+	refreshTouchBar()
 
 	if not ok then
 		showMessage("Geen antwoord van de server.", INVALID_COLOR)
@@ -2736,9 +2923,6 @@ local function buildGui()
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
 	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
 	hintLabel.Size = UDim2.fromOffset(460, 22)
-	hintLabel.Text = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-		then "Tik op de grond om te plaatsen. Tik de kaart opnieuw om te stoppen."
-		else "Klik op de grond om te plaatsen. Q = stoppen."
 	hintLabel.Visible = false
 
 	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
@@ -2754,6 +2938,36 @@ local function buildGui()
 	messageLabel.Visible = false
 	UITheme.Corner(messageLabel, 18)
 	messageStroke = UITheme.Stroke(messageLabel, TEXT_COLOR, 2.5)
+	-- Telefoon/tablet: bevestigen of annuleren, net boven de kaarten.
+	touchBar = Instance.new("Frame")
+	touchBar.Name = "TouchConfirm"
+	touchBar.AnchorPoint = Vector2.new(0.5, 1)
+	touchBar.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 108)
+	touchBar.Size = UDim2.fromOffset(300, 54)
+	touchBar.BackgroundTransparency = 1
+	touchBar.Visible = false
+	touchBar.Parent = root
+	local touchLayout = Instance.new("UIListLayout")
+	touchLayout.FillDirection = Enum.FillDirection.Horizontal
+	touchLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	touchLayout.Padding = UDim.new(0, 14)
+	touchLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	touchLayout.Parent = touchBar
+	touchPlace = UITheme.Button(touchBar, "Plaats", "Green", 22)
+	touchPlace.Name = "Place"
+	touchPlace.Size = UDim2.fromOffset(140, 54)
+	touchPlace.LayoutOrder = 1
+	touchPlace.Activated:Connect(function()
+		if currentPosition and not busy then
+			requestPlace()
+		end
+	end)
+	local touchCancel = UITheme.Button(touchBar, "Annuleer", "Red", 22)
+	touchCancel.Name = "Cancel"
+	touchCancel.Size = UDim2.fromOffset(140, 54)
+	touchCancel.LayoutOrder = 2
+	touchCancel.Activated:Connect(stopPlacing)
+
 	local messagePadding = Instance.new("UIPadding")
 	messagePadding.PaddingLeft = UDim.new(0, 16)
 	messagePadding.PaddingRight = UDim.new(0, 16)
@@ -2829,7 +3043,11 @@ function PlacementController.Init()
 		elseif input.UserInputType == Enum.UserInputType.Touch then
 			local camera = Workspace.CurrentCamera
 			updateFromRay(camera:ScreenPointToRay(input.Position.X, input.Position.Y))
-			requestPlace()
+			-- Alleen aanraken: eerst kijken, dan op "Plaats" drukken. Met muis én touch
+			-- (laptop met touchscreen) plaatst een tik meteen, zoals een klik.
+			if not touchOnly() then
+				requestPlace()
+			end
 		end
 	end)
 end
@@ -5192,6 +5410,46 @@ local function guardianGround(model: Model): Vector3
 	return Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 2, boxCFrame.Position.Z)
 end
 
+-- Eigen Guardians herkennen (battle-start stap 2): onder je eigen Guardians ligt een groene
+-- ring. Wijs je de Guardian van een ander aan, dan zie je van wie hij is. Alleen op de client.
+local OWN_RING_COLOR = Color3.fromRGB(90, 230, 130)
+local function markOwner(model: Model)
+	local ownerId = model:GetAttribute("OwnerUserId")
+	local Players = game:GetService("Players")
+	local localPlayer = Players.LocalPlayer
+	if type(ownerId) ~= "number" or not localPlayer then
+		return
+	end
+	if ownerId == localPlayer.UserId then
+		if model:FindFirstChild("OwnerRing") then
+			return
+		end
+		local boxCFrame, boxSize = model:GetBoundingBox()
+		local ring = makeEffectPart("OwnerRing", Vector3.new(0.12, 3.6, 3.6), OWN_RING_COLOR)
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Transparency = 0.35
+		local bottom = boxCFrame.Position - Vector3.new(0, boxSize.Y / 2, 0)
+		ring.CFrame = CFrame.new(bottom + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Parent = model -- draait en beweegt mee met de Guardian
+		return
+	end
+	if model:FindFirstChild("OwnerTag") then
+		return
+	end
+	local owner = Players:GetPlayerByUserId(ownerId)
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "OwnerTag"
+	tag.Size = UDim2.fromOffset(160, 26)
+	tag.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+	tag.AlwaysOnTop = true
+	tag.Enabled = false
+	tag.Adornee = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+	local label = UITheme.Text(tag, "Van " .. (if owner then owner.DisplayName else "een andere speler"), 15, UITheme.Colors.Text)
+	label.Size = UDim2.fromScale(1, 1)
+	UITheme.TextStroke(label)
+	tag.Parent = model
+end
+
 local function watchGuardianEffects(model: Model, isNew: boolean)
 	local function rarityColor(): Color3
 		local base = GuardianConfig.Guardians[model:GetAttribute("GuardianId") or ""]
@@ -5210,6 +5468,12 @@ local function watchGuardianEffects(model: Model, isNew: boolean)
 			harvest(ground, color)
 		end)
 	end
+	-- De server zet OwnerUserId net na het toevoegen.
+	task.defer(markOwner, model)
+	model:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
+		markOwner(model)
+	end)
+
 	local lastLevel = model:GetAttribute("Level") or 0
 	model:GetAttributeChangedSignal("Level"):Connect(function()
 		local level = model:GetAttribute("Level") or 0
@@ -5430,6 +5694,45 @@ function VFXController.Init()
 		for _, child in ipairs(guardians:GetChildren()) do
 			watchGuardian(child, false)
 		end
+
+		-- Aanwijzen met de muis: het label "Van ..." boven de Guardian van een ander.
+		local UserInputService = game:GetService("UserInputService")
+		local shownTag: BillboardGui? = nil
+		local hoverElapsed = 0
+		RunService.Heartbeat:Connect(function(deltaTime)
+			hoverElapsed += deltaTime
+			if hoverElapsed < 0.1 then
+				return
+			end
+			hoverElapsed = 0
+			local camera = Workspace.CurrentCamera
+			local found: BillboardGui? = nil
+			if camera and UserInputService.MouseEnabled then
+				local mouse = UserInputService:GetMouseLocation()
+				local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Include
+				params.FilterDescendantsInstances = { guardians }
+				local result = Workspace:Raycast(ray.Origin, ray.Direction * 500, params)
+				local hit = result and result.Instance
+				while hit and hit.Parent ~= guardians do
+					hit = hit.Parent
+				end
+				local tag = hit and hit:FindFirstChild("OwnerTag")
+				if tag and tag:IsA("BillboardGui") then
+					found = tag
+				end
+			end
+			if found ~= shownTag then
+				if shownTag then
+					shownTag.Enabled = false
+				end
+				if found then
+					found.Enabled = true
+				end
+				shownTag = found
+			end
+		end)
 	end)
 
 	task.spawn(function()

@@ -27,6 +27,12 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Battle-start stap 2: speltimer, statistiekenscherm, eigen Guardians herkenbaar, mobiele knoppen** (Architectuurvoorstel 8.3 en 8.5). Backup vooraf: branch `backup/voor-battlestart2`. Nog niet getest in Studio.
+  - Speltimer: een klein label "⏱ 00:00" rechts naast de wave-kaart. Loopt vanaf "BATTLE START!" en staat stil aan het einde van het potje (nieuw Workspace-attribuut `BattleEndedAt`).
+  - Statistiekenscherm: na het potje staat naast de uitslag een paneel "Statistieken" met per Guardian van jou en (met 2+ spelers) per speler: schade, AOE-schade, bossschade en kills, plus de speeltijd. De server telt alles (`CombatService.GetMatchSummary`, uit dezelfde schadetelling als `GetMatchStats`; geen dubbel systeem) en stuurt het via de nieuwe remote `MatchSummary`. Alleen weergave: het verandert geen beloningen en geen ranglijsten.
+  - Eigen Guardians: een groene ring op de grond onder jouw Guardians. Wijs je met de muis de Guardian van een andere speler aan, dan zie je "Van <naam>". Alleen op de client.
+  - Telefoon en tablet (alleen aanraken): een tik op de grond verplaatst het voorbeeld, daarna bevestig je met "Plaats" of stop je met "Annuleer". Met een muis werkt alles zoals eerst.
+  - Geen combatwaarden veranderd.
 - **Battle-start stap 1: iedereen Klaar, overzicht en 3-2-1 "BATTLE START!"** (Architectuurvoorstel 8.2-8.5). Backup vooraf: branch `backup/voor-battlestart1`. Nog niet getest in Studio.
   - Server (`WaveService`): de voorbereiding heeft nu twee fases (Workspace-attribuut `MatchPhase`): `Deployment` (plaatsen) en `Countdown` (3-2-1). `MatchState` blijft `Starting`, zodat bestaande code gewoon werkt.
   - **Alle** spelers in de arena moeten "Klaar" zijn (vroeger een meerderheid). Plus een minimale plaatstijd van 10 s.

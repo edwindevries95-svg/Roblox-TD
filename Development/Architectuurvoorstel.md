@@ -404,7 +404,7 @@ Onder de stats komt een regel, bijvoorbeeld "Aanval: Cirkel · straal 5 · max 1
 
 ## Deel 8: Start van een gevecht (audit en plan)
 
-Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 8.5. Start 1-4 worden samen getest bij **mijlpaal 1** (besluit eigenaar 15-12-2026). Start 1 is gebouwd: `MatchState` blijft `Starting` voor bestaande code, de fase staat in het nieuwe attribuut `MatchPhase`.
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 8.5. Start 1-4 worden samen getest bij **mijlpaal 1** (besluit eigenaar 15-12-2026). Start 1 en Start 2 zijn gebouwd (Start 2: speltimer, statistiekenscherm, eigenaarsring en mobiele knoppen). Bij Start 1: `MatchState` blijft `Starting` voor bestaande code, de fase staat in het nieuwe attribuut `MatchPhase`.
 
 ### 8.1 Audit: wat er al is
 

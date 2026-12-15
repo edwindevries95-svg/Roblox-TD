@@ -15,7 +15,9 @@
 	   De server controleert alles opnieuw en beslist. Het antwoord verschijnt in beeld.
 	4. Annuleren: druk op Q, of klik nog een keer op dezelfde kaart.
 
-	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
+	Op een telefoon of tablet: tik op de kaart en tik daarna op de plek. Het voorbeeld gaat
+	daarheen en er verschijnen twee knoppen: "Plaats" (bevestigen) en "Annuleer". Zo zet je
+	niet per ongeluk een Guardian neer met een verkeerde tik (battle-start stap 2).
 
 	In de lobby (speler-attribuut Location = "Lobby") is de knoppenbalk verborgen.
 
@@ -55,6 +57,8 @@ local placeRemote: RemoteFunction
 local messageLabel: TextLabel
 local messageStroke: UIStroke
 local hintLabel: TextLabel
+local touchBar: Frame -- "Plaats" / "Annuleer" op telefoon en tablet
+local touchPlace: TextButton
 -- Per Guardian de kaart en de onderdelen die verversen.
 type Card = {
 	Button: TextButton,
@@ -207,6 +211,25 @@ local function looksValid(stats, result: RaycastResult): boolean
 	return true
 end
 
+-- Alleen aanraken (telefoon/tablet, geen muis): dan bevestig je met de knop "Plaats".
+local function touchOnly(): boolean
+	return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+end
+
+-- Toont de knoppen "Plaats" en "Annuleer" tijdens het plaatsen op een touchscherm.
+-- "Plaats" is grijs zolang er nog geen plek gekozen is.
+local function refreshTouchBar()
+	if not touchBar then
+		return
+	end
+	touchBar.Visible = selectedId ~= nil and touchOnly()
+	hintLabel.Text = if touchOnly()
+		then "Tik op de grond en druk op Plaats."
+		else "Klik op de grond om te plaatsen. Q = stoppen."
+	local ready = currentPosition ~= nil and not busy
+	touchPlace.BackgroundColor3 = if ready then UITheme.ButtonColors.Green else UITheme.ButtonColors.Gray
+end
+
 local function updateFromRay(ray: Ray)
 	if not selectedId or not ghost or not rangeCircle then
 		return
@@ -233,6 +256,7 @@ local function updateFromRay(ray: Ray)
 		ghostHighlight.FillColor = rangeCircle.Color
 		ghostHighlight.OutlineColor = rangeCircle.Color
 	end
+	refreshTouchBar()
 end
 
 local function stopPlacing()
@@ -252,6 +276,7 @@ local function stopPlacing()
 		rangeCircle = nil
 	end
 	refreshButtons()
+	refreshTouchBar()
 end
 
 local function startPlacing(guardianId: string)
@@ -314,6 +339,7 @@ local function startPlacing(guardianId: string)
 
 	selectedId = guardianId
 	refreshButtons()
+	refreshTouchBar()
 
 	-- Met een muis volgt het voorbeeld de muis iedere frame.
 	if UserInputService.MouseEnabled then
@@ -330,11 +356,13 @@ local function requestPlace()
 		return
 	end
 	busy = true
+	refreshTouchBar()
 	local guardianId = selectedId
 	local ok, success, message = pcall(function()
 		return placeRemote:InvokeServer(guardianId, currentPosition)
 	end)
 	busy = false
+	refreshTouchBar()
 
 	if not ok then
 		showMessage("Geen antwoord van de server.", INVALID_COLOR)
@@ -478,9 +506,6 @@ local function buildGui()
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
 	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
 	hintLabel.Size = UDim2.fromOffset(460, 22)
-	hintLabel.Text = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-		then "Tik op de grond om te plaatsen. Tik de kaart opnieuw om te stoppen."
-		else "Klik op de grond om te plaatsen. Q = stoppen."
 	hintLabel.Visible = false
 
 	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
@@ -496,6 +521,36 @@ local function buildGui()
 	messageLabel.Visible = false
 	UITheme.Corner(messageLabel, 18)
 	messageStroke = UITheme.Stroke(messageLabel, TEXT_COLOR, 2.5)
+	-- Telefoon/tablet: bevestigen of annuleren, net boven de kaarten.
+	touchBar = Instance.new("Frame")
+	touchBar.Name = "TouchConfirm"
+	touchBar.AnchorPoint = Vector2.new(0.5, 1)
+	touchBar.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 108)
+	touchBar.Size = UDim2.fromOffset(300, 54)
+	touchBar.BackgroundTransparency = 1
+	touchBar.Visible = false
+	touchBar.Parent = root
+	local touchLayout = Instance.new("UIListLayout")
+	touchLayout.FillDirection = Enum.FillDirection.Horizontal
+	touchLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	touchLayout.Padding = UDim.new(0, 14)
+	touchLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	touchLayout.Parent = touchBar
+	touchPlace = UITheme.Button(touchBar, "Plaats", "Green", 22)
+	touchPlace.Name = "Place"
+	touchPlace.Size = UDim2.fromOffset(140, 54)
+	touchPlace.LayoutOrder = 1
+	touchPlace.Activated:Connect(function()
+		if currentPosition and not busy then
+			requestPlace()
+		end
+	end)
+	local touchCancel = UITheme.Button(touchBar, "Annuleer", "Red", 22)
+	touchCancel.Name = "Cancel"
+	touchCancel.Size = UDim2.fromOffset(140, 54)
+	touchCancel.LayoutOrder = 2
+	touchCancel.Activated:Connect(stopPlacing)
+
 	local messagePadding = Instance.new("UIPadding")
 	messagePadding.PaddingLeft = UDim.new(0, 16)
 	messagePadding.PaddingRight = UDim.new(0, 16)
@@ -571,7 +626,11 @@ function PlacementController.Init()
 		elseif input.UserInputType == Enum.UserInputType.Touch then
 			local camera = Workspace.CurrentCamera
 			updateFromRay(camera:ScreenPointToRay(input.Position.X, input.Position.Y))
-			requestPlace()
+			-- Alleen aanraken: eerst kijken, dan op "Plaats" drukken. Met muis én touch
+			-- (laptop met touchscreen) plaatst een tik meteen, zoals een klik.
+			if not touchOnly() then
+				requestPlace()
+			end
 		end
 	end)
 end

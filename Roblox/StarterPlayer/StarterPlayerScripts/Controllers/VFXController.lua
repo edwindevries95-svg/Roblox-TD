@@ -692,6 +692,46 @@ local function guardianGround(model: Model): Vector3
 	return Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 2, boxCFrame.Position.Z)
 end
 
+-- Eigen Guardians herkennen (battle-start stap 2): onder je eigen Guardians ligt een groene
+-- ring. Wijs je de Guardian van een ander aan, dan zie je van wie hij is. Alleen op de client.
+local OWN_RING_COLOR = Color3.fromRGB(90, 230, 130)
+local function markOwner(model: Model)
+	local ownerId = model:GetAttribute("OwnerUserId")
+	local Players = game:GetService("Players")
+	local localPlayer = Players.LocalPlayer
+	if type(ownerId) ~= "number" or not localPlayer then
+		return
+	end
+	if ownerId == localPlayer.UserId then
+		if model:FindFirstChild("OwnerRing") then
+			return
+		end
+		local boxCFrame, boxSize = model:GetBoundingBox()
+		local ring = makeEffectPart("OwnerRing", Vector3.new(0.12, 3.6, 3.6), OWN_RING_COLOR)
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Transparency = 0.35
+		local bottom = boxCFrame.Position - Vector3.new(0, boxSize.Y / 2, 0)
+		ring.CFrame = CFrame.new(bottom + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Parent = model -- draait en beweegt mee met de Guardian
+		return
+	end
+	if model:FindFirstChild("OwnerTag") then
+		return
+	end
+	local owner = Players:GetPlayerByUserId(ownerId)
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "OwnerTag"
+	tag.Size = UDim2.fromOffset(160, 26)
+	tag.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+	tag.AlwaysOnTop = true
+	tag.Enabled = false
+	tag.Adornee = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+	local label = UITheme.Text(tag, "Van " .. (if owner then owner.DisplayName else "een andere speler"), 15, UITheme.Colors.Text)
+	label.Size = UDim2.fromScale(1, 1)
+	UITheme.TextStroke(label)
+	tag.Parent = model
+end
+
 local function watchGuardianEffects(model: Model, isNew: boolean)
 	local function rarityColor(): Color3
 		local base = GuardianConfig.Guardians[model:GetAttribute("GuardianId") or ""]
@@ -710,6 +750,12 @@ local function watchGuardianEffects(model: Model, isNew: boolean)
 			harvest(ground, color)
 		end)
 	end
+	-- De server zet OwnerUserId net na het toevoegen.
+	task.defer(markOwner, model)
+	model:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
+		markOwner(model)
+	end)
+
 	local lastLevel = model:GetAttribute("Level") or 0
 	model:GetAttributeChangedSignal("Level"):Connect(function()
 		local level = model:GetAttribute("Level") or 0
@@ -930,6 +976,45 @@ function VFXController.Init()
 		for _, child in ipairs(guardians:GetChildren()) do
 			watchGuardian(child, false)
 		end
+
+		-- Aanwijzen met de muis: het label "Van ..." boven de Guardian van een ander.
+		local UserInputService = game:GetService("UserInputService")
+		local shownTag: BillboardGui? = nil
+		local hoverElapsed = 0
+		RunService.Heartbeat:Connect(function(deltaTime)
+			hoverElapsed += deltaTime
+			if hoverElapsed < 0.1 then
+				return
+			end
+			hoverElapsed = 0
+			local camera = Workspace.CurrentCamera
+			local found: BillboardGui? = nil
+			if camera and UserInputService.MouseEnabled then
+				local mouse = UserInputService:GetMouseLocation()
+				local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Include
+				params.FilterDescendantsInstances = { guardians }
+				local result = Workspace:Raycast(ray.Origin, ray.Direction * 500, params)
+				local hit = result and result.Instance
+				while hit and hit.Parent ~= guardians do
+					hit = hit.Parent
+				end
+				local tag = hit and hit:FindFirstChild("OwnerTag")
+				if tag and tag:IsA("BillboardGui") then
+					found = tag
+				end
+			end
+			if found ~= shownTag then
+				if shownTag then
+					shownTag.Enabled = false
+				end
+				if found then
+					found.Enabled = true
+				end
+				shownTag = found
+			end
+		end)
 	end)
 
 	task.spawn(function()

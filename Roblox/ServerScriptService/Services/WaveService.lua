@@ -21,7 +21,8 @@
 	  Gaat een speler weg of terug naar de lobby, dan telt hij niet meer mee.
 	  Workspace-attributen voor de HUD: MatchPhase, PhaseEndsAt (servertijd waarop de fase
 	  eindigt), PrepEndsAt (hetzelfde, voor oudere code), MinDeployEndsAt, ReadyCount,
-	  ReadyNeeded en BattleStartedAt (servertijd van "BATTLE START"). Speler-attribuut Ready.
+	  ReadyNeeded, BattleStartedAt (servertijd van "BATTLE START") en BattleEndedAt (einde
+	  van het potje, voor de speltimer). Speler-attribuut Ready.
 
 	De wave-logica (groepen, Interval, DelayAfter, wachten tot alle vijanden weg zijn)
 	is precies dezelfde als in de oude WaveManager.
@@ -277,6 +278,9 @@ local function endMatch(result: string)
 	end
 	runId += 1
 	clearPreparation()
+	if type(Workspace:GetAttribute("BattleStartedAt")) == "number" then
+		Workspace:SetAttribute("BattleEndedAt", Workspace:GetServerTimeNow()) -- de speltimer stopt
+	end
 	setState(result)
 	if result ~= WaveService.State.Victory then
 		EnemyService.ClearAll()
@@ -429,6 +433,7 @@ function WaveService.Start(): boolean
 	-- Uniek ID per potje: schade, kills en (later) quests en statistieken horen bij dit potje.
 	matchId = HttpService:GenerateGUID(false)
 	Workspace:SetAttribute("BattleStartedAt", nil)
+	Workspace:SetAttribute("BattleEndedAt", nil)
 	setWave(0)
 	setState(WaveService.State.Starting)
 	print(string.format("%s Potje gestart: %d waves, %s levens", LOG_PREFIX, settings.TotalWaves, tostring(settings.BaseMaxHealth)))

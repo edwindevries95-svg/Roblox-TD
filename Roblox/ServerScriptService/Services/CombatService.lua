@@ -46,6 +46,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
@@ -70,8 +71,12 @@ local critRandom = Random.new() -- alleen de server bepaalt crits
 local attackCounter = 0 -- aanval-ID's: iedere aanval een eigen nummer
 
 -- Schade-overzicht van dit potje: [GuardianId] = { Damage, ShieldDamage, BossDamage, DotDamage,
--- Hits, AOEHits, DotHits, Crits, Kills, Attacks }
+-- AOEDamage, Hits, AOEHits, DotHits, Crits, Kills, Attacks }
 local matchStats = {}
+-- Per speler: [UserId] = { UserId, Name, Damage, AOEDamage, DotDamage, BossDamage, Kills,
+-- Guardians = { [GuardianId] = { Damage, AOEDamage, DotDamage, BossDamage, Kills } } }
+local playerStats = {}
+local summaryRemote: RemoteEvent? = nil
 
 -- Doet deze Guardian vuurschade? (houdt de genezing van een Mossmender tegen)
 local function burns(record): boolean
@@ -149,7 +154,7 @@ end
 local function statsFor(guardianId: string)
 	local entry = matchStats[guardianId]
 	if not entry then
-		entry = { Damage = 0, ShieldDamage = 0, BossDamage = 0, DotDamage = 0, Hits = 0, AOEHits = 0, DotHits = 0, Crits = 0, Kills = 0, Attacks = 0 }
+		entry = { Damage = 0, ShieldDamage = 0, BossDamage = 0, DotDamage = 0, AOEDamage = 0, Hits = 0, AOEHits = 0, DotHits = 0, Crits = 0, Kills = 0, Attacks = 0 }
 		matchStats[guardianId] = entry
 	end
 	return entry
@@ -502,6 +507,46 @@ function CombatService.GetMatchStats()
 	return copy
 end
 
+local function newTally()
+	return { Damage = 0, AOEDamage = 0, DotDamage = 0, BossDamage = 0, Kills = 0 }
+end
+
+-- Telt een treffer bij een speler en bij zijn Guardian (voor het statistiekenscherm).
+local function tallyPlayer(info, damage: number)
+	local userId = info.UserId
+	if type(userId) ~= "number" then
+		return
+	end
+	local entry = playerStats[userId]
+	if not entry then
+		local owner = info.Player
+		entry = newTally()
+		entry.UserId = userId
+		entry.Name = if typeof(owner) == "Instance" then owner.DisplayName else tostring(userId)
+		entry.Guardians = {}
+		playerStats[userId] = entry
+	end
+	local guardian = entry.Guardians[info.GuardianId]
+	if not guardian then
+		guardian = newTally()
+		entry.Guardians[info.GuardianId] = guardian
+	end
+	for _, tally in ipairs({ entry, guardian }) do
+		tally.Damage += damage
+		if info.HitType == "AOE" then
+			tally.AOEDamage += damage
+		elseif info.HitType == "DoT" then
+			tally.DotDamage += damage
+		end
+		if info.IsBoss then
+			tally.BossDamage += damage
+		end
+		if info.Killed then
+			tally.Kills += 1
+		end
+	end
+end
+
 local function onDamageDealt(info)
 	if type(info) ~= "table" or type(info.GuardianId) ~= "string" then
 		return
@@ -511,8 +556,10 @@ local function onDamageDealt(info)
 	entry.Damage += damage
 	entry.ShieldDamage += info.ShieldDamage or 0
 	entry.Hits += 1
+	tallyPlayer(info, damage)
 	if info.HitType == "AOE" then
 		entry.AOEHits += 1
+		entry.AOEDamage += damage
 	elseif info.HitType == "DoT" then
 		entry.DotDamage += damage
 		entry.DotHits += 1
@@ -526,6 +573,44 @@ local function onDamageDealt(info)
 	if info.Killed then
 		entry.Kills += 1
 	end
+end
+
+-- De samenvatting voor het statistiekenscherm na het potje (afgeronde getallen).
+-- { MatchId, Result, Wave, Duration, Players = { { UserId, Name, Damage, AOEDamage, DotDamage,
+--   BossDamage, Kills, Guardians = { { Id, Damage, AOEDamage, DotDamage, BossDamage, Kills } } } } }
+function CombatService.GetMatchSummary(result: string?, wave: number?)
+	local function round(tally, into)
+		for _, key in ipairs({ "Damage", "AOEDamage", "DotDamage", "BossDamage" }) do
+			into[key] = math.floor((tally[key] or 0) + 0.5)
+		end
+		into.Kills = tally.Kills or 0
+		return into
+	end
+	local players = {}
+	for userId, entry in pairs(playerStats) do
+		local guardians = {}
+		for guardianId, tally in pairs(entry.Guardians) do
+			table.insert(guardians, round(tally, { Id = guardianId }))
+		end
+		table.sort(guardians, function(a, b)
+			return a.Damage > b.Damage
+		end)
+		local row = round(entry, { UserId = userId, Name = entry.Name })
+		row.Guardians = guardians
+		table.insert(players, row)
+	end
+	table.sort(players, function(a, b)
+		return a.Damage > b.Damage
+	end)
+	local startedAt = Workspace:GetAttribute("BattleStartedAt")
+	local endedAt = Workspace:GetAttribute("BattleEndedAt") or Workspace:GetServerTimeNow()
+	return {
+		MatchId = WaveService.GetMatchId(),
+		Result = result,
+		Wave = wave,
+		Duration = if type(startedAt) == "number" then math.max(0, math.floor(endedAt - startedAt)) else 0,
+		Players = players,
+	}
 end
 
 local function printMatchStats()
@@ -573,6 +658,12 @@ function CombatService.Init()
 	effectRemote.Name = "EnemyEffect"
 	effectRemote.Parent = remotes
 
+	-- Statistiekenscherm na het potje: de server stuurt iedereen de samenvatting.
+	local summary = Instance.new("RemoteEvent")
+	summary.Name = "MatchSummary"
+	summary.Parent = remotes
+	summaryRemote = summary
+
 	-- AOE-debug bestaat alleen in Studio; in een gepubliceerde game is er geen remote.
 	if RunService:IsStudio() then
 		local remote = Instance.new("RemoteEvent")
@@ -603,9 +694,13 @@ function CombatService.Init()
 		firstAttackLogged = false
 		table.clear(lavaPools)
 		table.clear(matchStats)
+		table.clear(playerStats)
 	end)
-	WaveService.MatchEnded:Connect(function()
+	WaveService.MatchEnded:Connect(function(result, lastWave)
 		printMatchStats()
+		if summaryRemote then
+			summaryRemote:FireAllClients(CombatService.GetMatchSummary(result, lastWave))
+		end
 	end)
 	WaveService.WaveCompleted:Connect(function(waveNumber)
 		payFarms()
