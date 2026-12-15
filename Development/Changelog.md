@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "de tests kloppen". Boss Thornmaw getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Randen om het veld (BUG-007), rustiger scherm (BUG-008) en de vijanden komen weer (BUG-009). Ook de gelikte UI is daarmee getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Fase 3 afronden (15 waves, 4 nieuwe vijanden, balans), kisten en team getest.
 - 14-12-2026: stap F getest door de eigenaar: lobby, wereld kiezen, map met pad, potje tot Defeat in wave 5 en terug naar de lobby. Geen foutmeldingen in de Output. Guardians schieten (BUG-005).
@@ -55,6 +56,13 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Levels voor Guardians** (GDD hoofdstuk 7, eerste stadium: level 1-20):
+  - Na ieder potje krijgen alle Guardians in je team XP: 10 per gehaalde wave, +50 bij winst. Guardians die je echt plaatste krijgen 50% extra. Het uitslagscherm toont "+200 XP voor je team".
+  - Is de XP-balk vol (40 + 20 × level), dan kun je in het Team-scherm een level omhoog voor 25 × het nieuwe level aan Coins (1 naar 20: 5.225 Coins). Daarna stopt de XP tot je een level omhoog gaat.
+  - Elk level geeft +1,2% schade (en lava, lichtgolf, oogst en buff). Level 20 = +22,8%. Range en aanvalssnelheid blijven gelijk.
+  - Team-scherm: "Lv 3" op iedere kaart (goud = klaar voor een level omhoog), en rechtsonder level, XP-balk en de knop "Level up". Het upgradepaneel in het potje toont "Lv 3".
+  - Nieuw: `ProfileConfig.Levels` met `GetXPToNext`, `GetLevelCost` en `GetLevelMultiplier`; `GuardianConfig.GetStats` heeft een extra argument voor de level-bonus; `DataService.GetGuardianLevel`, `AddXP` en `TryLevelUp`; `Remotes > ProfileRequest "LevelUp"` (alleen in de lobby); speler-attribuut `LastXP`; Guardian-attribuut `GuardianLevel`.
+  - Bestaande profielen krijgen vanzelf alle Guardians op level 1.
 - **Boss Thornmaw, de Overwoekering** (GDD hoofdstuk 10) als finale van wave 15 op Lanternroot Glade:
   - Fase 1 (100-60%) *Doornmuur*: iedere 12 s raakt één Guardian 4 s ingesloten en valt niet aan. Liefst een Guardian die aanvalt.
   - Fase 2 (60-25%) *Zaadstorm*: iedere 9 s laat hij 2 Mossmenders achter.

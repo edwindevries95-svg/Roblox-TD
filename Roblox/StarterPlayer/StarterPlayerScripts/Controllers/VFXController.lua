@@ -42,6 +42,7 @@ local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local ProfileConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ProfileConfig"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local PROJECTILE_SPEED = 70 -- studs per seconde (niet te snel, zodat je de pijl ziet vliegen)
@@ -156,7 +157,8 @@ end
 local function statsFor(model: Instance, guardianId: string)
 	local level = model:GetAttribute("Level") or 0
 	local path = model:GetAttribute("Path")
-	return GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path)
+	local levelMultiplier = ProfileConfig.GetLevelMultiplier(model:GetAttribute("GuardianLevel"))
+	return GuardianConfig.GetStats(guardianId, level, if path == "" then nil else path, levelMultiplier)
 end
 
 -- Een bliksemflits: een paar korte, schuine stukjes tussen twee punten.

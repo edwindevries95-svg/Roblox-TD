@@ -22,7 +22,7 @@
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
 	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
-	- de attributen Essence, Coins, LastReward, Location, QueueWorld en QueueEndsAt op je eigen Player
+	- de attributen Essence, Coins, LastReward, LastXP, Location, QueueWorld en QueueEndsAt op je eigen Player
 	- het aantal kinderen van Workspace > ActiveEnemies
 ]]
 
@@ -550,7 +550,7 @@ function HUDController.Init()
 	local resultCard = Instance.new("Frame")
 	resultCard.AnchorPoint = Vector2.new(0.5, 0.5)
 	resultCard.Position = UDim2.fromScale(0.5, 0.5)
-	resultCard.Size = UDim2.fromOffset(460, 270)
+	resultCard.Size = UDim2.fromOffset(460, 296)
 	resultCard.Parent = resultOverlay
 	UITheme.StylePanel(resultCard)
 
@@ -567,8 +567,18 @@ function HUDController.Init()
 	rewardPill.AnchorPoint = Vector2.new(0.5, 0)
 	rewardPill.Position = UDim2.new(0.5, 0, 0, 126)
 
+	-- XP voor de Guardians in je team (geplaatste Guardians krijgen 50% extra).
+	local resultXP = UITheme.Title(resultCard, "", 18, Colors.Good)
+	resultXP.Name = "XP"
+	resultXP.Position = UDim2.fromOffset(0, 182)
+	resultXP.Size = UDim2.new(1, 0, 0, 22)
+	local function updateResultXP()
+		local xp = player:GetAttribute("LastXP")
+		resultXP.Text = if type(xp) == "number" and xp > 0 then string.format("+%d XP voor je team", xp) else ""
+	end
+
 	local resultTimer = UITheme.Text(resultCard, "", 16, Colors.Text, UITheme.Fonts.Light)
-	resultTimer.Position = UDim2.fromOffset(0, 200)
+	resultTimer.Position = UDim2.fromOffset(0, 224)
 	resultTimer.Size = UDim2.new(1, 0, 0, 40)
 
 	local RESULT_STYLE = {
@@ -595,6 +605,7 @@ function HUDController.Init()
 				else string.format("Gehaald tot wave %d van %d", wave, total)
 			resultOverlay.Visible = true
 			UITheme.Pop(resultCard)
+			updateResultXP()
 			-- De beloning telt op vanaf 0.
 			local reward = player:GetAttribute("LastReward")
 			UITheme.CountTo(rewardLabel, 0, "+%d Coins", true)
@@ -611,6 +622,8 @@ function HUDController.Init()
 			resultOverlay.Visible = false
 		end
 	end
+
+	player:GetAttributeChangedSignal("LastXP"):Connect(updateResultXP)
 
 	-- LastReward komt soms net na de uitslag binnen: dan opnieuw laten optellen.
 	player:GetAttributeChangedSignal("LastReward"):Connect(function()

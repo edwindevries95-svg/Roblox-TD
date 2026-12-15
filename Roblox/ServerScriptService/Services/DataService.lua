@@ -6,6 +6,7 @@
 	- Coins
 	- welke Guardians je hebt (Owned)
 	- je team voor het volgende potje (Loadout, maximaal ProfileConfig.LoadoutSize)
+	- het level en de XP van iedere Guardian (Levels, GDD hoofdstuk 7)
 	- hoeveel gratis kisten je vandaag al opende
 	- welke Robux-aankopen al verwerkt zijn (zodat niemand iets twee keer krijgt)
 
@@ -19,8 +20,9 @@
 	opgeslagen, zodat je echte gegevens niet overschreven worden.
 
 	Remotes:
-	- ProfileRequest (RemoteFunction): de client vraagt "Get" (alles ophalen) of
-	  "SetLoadout" (nieuw team, alleen in de lobby).
+	- ProfileRequest (RemoteFunction): de client vraagt "Get" (alles ophalen),
+	  "SetLoadout" (nieuw team, alleen in de lobby) of "LevelUp" (Guardian een level
+	  omhoog voor Coins, alleen in de lobby, alleen als zijn XP-balk vol is).
 	- ProfileChanged (RemoteEvent, server -> client): stuurt het nieuwe overzicht na iedere wijziging.
 	Het speler-attribuut Coins staat altijd gelijk aan je Coins (voor de HUD).
 
@@ -80,7 +82,27 @@ local function newProfile()
 		FreeBoxes = { Day = today(), Used = {} },
 		Purchases = {},
 		Stats = { BoxesOpened = 0, MatchesPlayed = 0 },
+		Levels = {}, -- [guardianId] = { Level = 1, XP = 0 }
 	}
+end
+
+-- Zorgt dat een level-record klopt (geen onzin uit een oud of kapot profiel).
+local function cleanLevel(entry)
+	if type(entry) ~= "table" then
+		return { Level = 1, XP = 0 }
+	end
+	local level = tonumber(entry.Level) or 1
+	if level ~= level then
+		level = 1
+	end
+	level = math.clamp(math.floor(level), 1, ProfileConfig.Levels.MaxLevel)
+	local xp = tonumber(entry.XP) or 0
+	if xp ~= xp or xp < 0 then
+		xp = 0
+	end
+	-- Niet meer XP bewaren dan nodig voor het volgende level.
+	xp = math.min(math.floor(xp), ProfileConfig.GetXPToNext(level))
+	return { Level = level, XP = xp }
 end
 
 -- Vult ontbrekende velden aan (bijvoorbeeld na een nieuwe versie) en haalt onzin weg.
@@ -115,6 +137,13 @@ local function reconcile(data)
 		cleanLoadout = table.clone(ProfileConfig.StarterGuardians)
 	end
 	data.Loadout = cleanLoadout
+	local cleanLevels = {}
+	for id, entry in pairs(data.Levels) do
+		if type(id) == "string" and GuardianConfig.Guardians[id] then
+			cleanLevels[id] = cleanLevel(entry)
+		end
+	end
+	data.Levels = cleanLevels
 	data.Version = ProfileConfig.Version
 	return data
 end
@@ -137,9 +166,15 @@ local function makeSnapshot(player: Player, data)
 			table.insert(owned, id)
 		end
 	end
+	local levels = {}
+	for _, id in ipairs(owned) do
+		local entry = data.Levels[id] or { Level = 1, XP = 0 }
+		levels[id] = { Level = entry.Level, XP = entry.XP }
+	end
 	return {
 		Coins = data.Coins,
 		Owned = owned,
+		Levels = levels,
 		Loadout = table.clone(data.Loadout),
 		LoadoutSize = ProfileConfig.LoadoutSize,
 		FreeUsed = table.clone(data.FreeBoxes.Used),
@@ -326,6 +361,68 @@ function DataService.SetLoadout(player: Player, list: any): (boolean, string)
 	return true, "Team opgeslagen."
 end
 
+-- Level van een Guardian (1 als hij nog geen XP heeft gehad of het profiel er niet is).
+function DataService.GetGuardianLevel(player: Player, guardianId: string): number
+	local profile = profiles[player]
+	local entry = profile and profile.Levels[guardianId]
+	return if entry then entry.Level else 1
+end
+
+-- Geeft XP aan een Guardian die de speler heeft. De XP stopt bij een volle balk:
+-- daarna moet de speler eerst een level omhoog. Geeft de XP terug die echt is bijgeschreven.
+function DataService.AddXP(player: Player, guardianId: string, amount: number): number
+	local profile = profiles[player]
+	if not profile or not profile.Owned[guardianId] or type(amount) ~= "number" or amount ~= amount or amount <= 0 then
+		return 0
+	end
+	local entry = cleanLevel(profile.Levels[guardianId])
+	local room = ProfileConfig.GetXPToNext(entry.Level) - entry.XP
+	if entry.Level >= ProfileConfig.Levels.MaxLevel then
+		room = 0
+	end
+	local added = math.clamp(math.floor(amount), 0, math.max(0, room))
+	entry.XP += added
+	profile.Levels[guardianId] = entry
+	return added
+end
+
+-- Guardian een level omhoog. Kan als de XP-balk vol is en de speler genoeg Coins heeft.
+-- Geeft (gelukt, bericht).
+function DataService.TryLevelUp(player: Player, guardianId: string): (boolean, string)
+	local profile = profiles[player]
+	if not profile then
+		return false, "Je gegevens worden nog geladen."
+	end
+	if type(guardianId) ~= "string" or #guardianId > MAX_ID_LENGTH or not GuardianConfig.Guardians[guardianId] then
+		return false, "Ongeldig verzoek."
+	end
+	if not profile.Owned[guardianId] then
+		return false, "Die Guardian heb je nog niet."
+	end
+	local entry = cleanLevel(profile.Levels[guardianId])
+	if entry.Level >= ProfileConfig.Levels.MaxLevel then
+		return false, string.format("Level %d is het maximum (Awakening komt later).", ProfileConfig.Levels.MaxLevel)
+	end
+	local needed = ProfileConfig.GetXPToNext(entry.Level)
+	if entry.XP < needed then
+		return false, string.format("Nog %d XP nodig. Speel potjes met deze Guardian in je team.", needed - entry.XP)
+	end
+	local newLevel = entry.Level + 1
+	local cost = ProfileConfig.GetLevelCost(newLevel)
+	if profile.Coins < cost then
+		return false, string.format("Je hebt %d Coins nodig.", cost)
+	end
+	profile.Coins -= cost
+	entry.Level = newLevel
+	entry.XP = 0
+	profile.Levels[guardianId] = entry
+	publishCoins(player, profile)
+	DataService.PushSnapshot(player)
+	local name = GuardianConfig.Guardians[guardianId].DisplayName
+	print(string.format("%s %s: %s naar level %d voor %d Coins", LOG_PREFIX, player.Name, name, newLevel, cost))
+	return true, string.format("%s is nu level %d!", name, newLevel)
+end
+
 -- Gratis kisten: hoeveel heeft de speler vandaag nog over?
 function DataService.GetFreeLeft(player: Player, boxId: string, perDay: number): number
 	local profile = profiles[player]
@@ -429,6 +526,12 @@ function DataService.Init()
 				return false, "Je team kies je in de lobby."
 			end
 			local success, message = DataService.SetLoadout(player, payload)
+			return success, message
+		elseif action == "LevelUp" then
+			if player:GetAttribute("Location") == "Arena" then
+				return false, "Level-ups doe je in de lobby."
+			end
+			local success, message = DataService.TryLevelUp(player, payload)
 			return success, message
 		end
 		return false, "Ongeldig verzoek."

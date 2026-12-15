@@ -560,7 +560,10 @@ GuardianConfig.Placement = {
 -- Geeft een tabel met alle stats terug (Damage, Range, AttackInterval, Targets, SplashRadius,
 -- SlowPercent, SlowDuration, en de speciale stats van de nieuwe Guardians), of nil als de
 -- Guardian niet bestaat. Een stat die een Guardian niet heeft is 0.
-function GuardianConfig.GetStats(guardianId: string, level: number, path: string?)
+-- level = upgrade in het potje (0-4), path = "A" of "B".
+-- levelMultiplier (optioneel): bonus van het blijvende level van de Guardian
+-- (ProfileConfig.GetLevelMultiplier). Werkt op schade, lava, lichtgolf, oogst en buff.
+function GuardianConfig.GetStats(guardianId: string, level: number, path: string?, levelMultiplier: number?)
 	local base = GuardianConfig.Guardians[guardianId]
 	if not base then
 		return nil
@@ -624,6 +627,15 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 			stats.PulseMinEnemies = change.PulseMinEnemies or stats.PulseMinEnemies
 		end
 	end
+	local bonus = levelMultiplier or 1
+	if type(bonus) ~= "number" or bonus ~= bonus or bonus < 1 or bonus > 3 then
+		bonus = 1
+	end
+	stats.Damage *= bonus
+	stats.LavaDps *= bonus
+	stats.PulseDamage *= bonus
+	stats.Income *= bonus
+	stats.BuffDamage *= bonus
 	stats.Damage = math.floor(stats.Damage * 10 + 0.5) / 10
 	stats.Range = math.floor(stats.Range * 10 + 0.5) / 10
 	stats.AttackInterval = math.floor(stats.AttackInterval * 100 + 0.5) / 100

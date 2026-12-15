@@ -25,6 +25,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
+local ProfileConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ProfileConfig"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
@@ -149,14 +150,17 @@ local function refreshPanel()
 	local mode = model:GetAttribute("TargetMode") or GuardianConfig.TargetModes[1]
 	local invested = model:GetAttribute("Invested") or base.Cost
 	local sameWave = model:GetAttribute("PlacedWave") == Workspace:GetAttribute("CurrentWave")
-	local stats = GuardianConfig.GetStats(guardianId, level, path)
+	-- Blijvend level van de Guardian (Team-scherm): bonus op schade, oogst en buff.
+	local guardianLevel = model:GetAttribute("GuardianLevel") or 1
+	local levelMultiplier = ProfileConfig.GetLevelMultiplier(guardianLevel)
+	local stats = GuardianConfig.GetStats(guardianId, level, path, levelMultiplier)
 	local essence = player:GetAttribute("Essence") or 0
 
 	local rarity = GuardianConfig.Rarities[base.Rarity]
 	titleLabel.Text = base.DisplayName
 	titleLabel.TextColor3 = if rarity then rarity.Color else TEXT_COLOR
 	local pathName = if path and base.Paths and base.Paths[path] then string.format("  ·  Pad %s: %s", path, base.Paths[path].DisplayName) else ""
-	subtitleLabel.Text = string.format("%s  ·  %s%s", if rarity then rarity.DisplayName else "", base.Role or "", pathName)
+	subtitleLabel.Text = string.format("Lv %d  ·  %s  ·  %s%s", guardianLevel, if rarity then rarity.DisplayName else "", base.Role or "", pathName)
 
 	-- Upgrade-niveau als bolletjes (goud = gehaald).
 	for _, pip in ipairs(pipsFrame:GetChildren()) do
@@ -172,7 +176,7 @@ local function refreshPanel()
 	-- Wat de volgende upgrade oplevert (niet bij een padkeuze: die staat op de knoppen).
 	local nextStats = nil
 	if cost and nextLevel <= GuardianConfig.MaxUpgrade and not choosingPath then
-		local ok, result = pcall(GuardianConfig.GetStats, guardianId, nextLevel, path)
+		local ok, result = pcall(GuardianConfig.GetStats, guardianId, nextLevel, path, levelMultiplier)
 		if ok then
 			nextStats = result
 		end

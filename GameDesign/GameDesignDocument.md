@@ -526,6 +526,8 @@ Iedere Guardian groeit in drie stadia: **Base (level 1-20), Awakened (21-40) en 
 - **Tomes:** XP-items uit quests en boss-drops, om Guardians te levelen die je weinig gebruikt.
 - **Level-cap:** op level 20 en 40 stopt een Guardian tot je hem evolueert.
 
+**Prototype (15-12-2026):** alleen het eerste stadium is gebouwd: level 1-20, daarna stopt een Guardian tot de Awakening (komt later). XP: 10 per gehaalde wave voor iedere Guardian in je team, +50 bij winst, +50% voor Guardians die je plaatste. Een level kost XP (40 + 20 × huidig level) en Coins (25 × nieuw level). De bonus van +1,2% per level geldt voor schade, lava, de lichtgolf, oogst en buff, niet voor range of snelheid. Tomes komen later. Instellingen in `ProfileConfig.Levels`.
+
 ### Evolutie-eisen
 
 | Stap | Level | Element Shards | Prism Shards | Void Tokens | Coins | Extra |

@@ -12,6 +12,9 @@
 	  te lezen.
 	- "Opslaan" stuurt het team naar de server (Remotes > ProfileRequest "SetLoadout").
 	  De server controleert of je de Guardians hebt en of je in de lobby bent.
+	- Levels (GDD hoofdstuk 7): iedere kaart toont "Lv 3" (goud = klaar voor een level omhoog).
+	  Klik je op een Guardian, dan zie je rechtsonder zijn level, XP-balk en de knop
+	  "Level up" (Remotes > ProfileRequest "LevelUp"). XP krijg je na ieder potje.
 
 	Er is steeds maar één scherm tegelijk open: dat regelt het lokale speler-attribuut
 	OpenPanel ("Loadout" of "Shop"). Alleen op de client, de server ziet het niet.
@@ -53,6 +56,12 @@ local cardsFrame: ScrollingFrame
 local detailLabel: TextLabel
 local messageLabel: TextLabel
 local saveButton: TextButton
+local levelBox: Frame
+local levelTitle: TextLabel
+local xpBar
+local levelButton: TextButton
+local selectedId: string? = nil
+local levelingUp = false
 
 local draft: { string } = {}
 local cards: { [string]: TextButton } = {}
@@ -120,6 +129,71 @@ end
 
 local refresh -- vooruit gedeclareerd
 
+-- Level en XP van een Guardian uit het profiel (level 1 zonder gegevens).
+local function levelInfo(guardianId: string): (number, number)
+	local profile = ProfileController.Get()
+	local entry = profile and profile.Levels and profile.Levels[guardianId]
+	if type(entry) == "table" then
+		return entry.Level or 1, entry.XP or 0
+	end
+	return 1, 0
+end
+
+local function canLevelUp(guardianId: string): boolean
+	local level, xp = levelInfo(guardianId)
+	return ProfileController.Owns(guardianId) and level < ProfileConfig.Levels.MaxLevel and xp >= ProfileConfig.GetXPToNext(level)
+end
+
+-- Het vak rechtsonder: level, XP-balk en de knop.
+local function refreshLevelBox()
+	local guardianId = selectedId
+	if not guardianId or not ProfileController.Owns(guardianId) then
+		levelBox.Visible = false
+		return
+	end
+	levelBox.Visible = true
+	local level, xp = levelInfo(guardianId)
+	local maxLevel = ProfileConfig.Levels.MaxLevel
+	local bonus = math.floor((ProfileConfig.GetLevelMultiplier(level) - 1) * 1000 + 0.5) / 10
+	levelTitle.Text = string.format("Level %d / %d  ·  +%s%% schade", level, maxLevel, tostring(bonus))
+	if level >= maxLevel then
+		xpBar.Set(1, "Maximum", UITheme.Colors.Gold)
+		levelButton.Text = "Awakening komt later"
+		levelButton.BackgroundColor3 = CLOSE_COLOR
+		return
+	end
+	local needed = ProfileConfig.GetXPToNext(level)
+	xpBar.Set(math.clamp(xp / needed, 0, 1), string.format("%d / %d XP", xp, needed), GOOD_COLOR)
+	local cost = ProfileConfig.GetLevelCost(level + 1)
+	if xp >= needed then
+		levelButton.Text = string.format("Level up  ·  %d Coins", cost)
+		levelButton.BackgroundColor3 = UITheme.ButtonColors.Gold
+	else
+		levelButton.Text = string.format("Nog %d XP nodig", needed - xp)
+		levelButton.BackgroundColor3 = CLOSE_COLOR
+	end
+end
+
+local function levelUp()
+	local guardianId = selectedId
+	if levelingUp or not guardianId or not canLevelUp(guardianId) then
+		return
+	end
+	levelingUp = true
+	levelButton.Text = "Bezig..."
+	local success, message = ProfileController.Request("LevelUp", guardianId)
+	levelingUp = false
+	showMessage(tostring(message or ""), if success then GOOD_COLOR else BAD_COLOR)
+	if success then
+		UITheme.Bounce(levelBox, 0.1)
+		local card = cards[guardianId]
+		if card then
+			UITheme.Bounce(card, 0.15)
+		end
+	end
+	refresh()
+end
+
 local function showDetails(guardianId: string)
 	local config = GuardianConfig.Guardians[guardianId]
 	if not config then
@@ -131,6 +205,8 @@ local function showDetails(guardianId: string)
 		config.DisplayName, rarity and rarity.DisplayName or "?", config.Role or "", config.Cost,
 		config.Description or "", if owned then "" else "\nNog niet in bezit: te vinden in kisten.")
 	detailLabel.TextColor3 = if owned then TEXT_COLOR else MUTED_COLOR
+	selectedId = guardianId
+	refreshLevelBox()
 end
 
 local function toggle(guardianId: string)
@@ -208,7 +284,15 @@ function refresh()
 		if locked then
 			locked.Visible = not owned
 		end
+		local levelLabel = card:FindFirstChild("Level") :: TextLabel?
+		if levelLabel then
+			local level = levelInfo(guardianId)
+			levelLabel.Visible = owned
+			levelLabel.Text = string.format("Lv %d", level)
+			levelLabel.TextColor3 = if canLevelUp(guardianId) then UITheme.Colors.Gold else TEXT_COLOR
+		end
 	end
+	refreshLevelBox()
 	local changed = profile ~= nil and not sameList(draft, profile.Loadout)
 	saveButton.Text = if changed then "Opslaan" else "Opgeslagen"
 	saveButton.BackgroundColor3 = if changed then SAVE_COLOR else CLOSE_COLOR
@@ -226,6 +310,7 @@ function LoadoutController.Open()
 	draft = table.clone(if profile then profile.Loadout else ProfileConfig.StarterGuardians)
 	showMessage(if profile then "Klik op een Guardian om hem toe te voegen of weg te halen." else "Je gegevens worden nog geladen...")
 	detailLabel.Text = ""
+	selectedId = nil
 	player:SetAttribute("OpenPanel", PANEL_NAME)
 	local wasVisible = panel.Visible
 	panel.Visible = true
@@ -369,6 +454,13 @@ local function buildGui()
 			check.Size = UDim2.new(1, -8, 0, 16)
 			check.TextXAlignment = Enum.TextXAlignment.Left
 			check.Visible = false
+			local levelLabel = label(card, "Lv 1", 12)
+			levelLabel.Name = "Level"
+			levelLabel.AnchorPoint = Vector2.new(1, 0)
+			levelLabel.Position = UDim2.new(1, -4, 0, 2)
+			levelLabel.Size = UDim2.fromOffset(40, 16)
+			levelLabel.TextXAlignment = Enum.TextXAlignment.Right
+			levelLabel.Visible = false
 			local locked = label(card, "In kisten", 13)
 			locked.Name = "Locked"
 			locked.TextColor3 = MUTED_COLOR
@@ -384,7 +476,30 @@ local function buildGui()
 
 	detailLabel = label(panel, "", 15, Enum.Font.Gotham)
 	detailLabel.Position = UDim2.fromOffset(20, 400)
-	detailLabel.Size = UDim2.new(1, -40, 0, 64)
+	detailLabel.Size = UDim2.new(1, -290, 0, 64)
+
+	-- Level, XP en de knop "Level up" (rechtsonder, alleen voor een Guardian die je hebt).
+	levelBox = Instance.new("Frame")
+	levelBox.Name = "LevelBox"
+	levelBox.BackgroundTransparency = 1
+	levelBox.AnchorPoint = Vector2.new(1, 0)
+	levelBox.Position = UDim2.new(1, -20, 0, 398)
+	levelBox.Size = UDim2.fromOffset(250, 64)
+	levelBox.Visible = false
+	levelBox.Parent = panel
+	levelTitle = label(levelBox, "", 14)
+	levelTitle.Name = "LevelTitle"
+	levelTitle.Size = UDim2.new(1, 0, 0, 18)
+	levelTitle.TextXAlignment = Enum.TextXAlignment.Left
+	xpBar = UITheme.Bar(levelBox, GOOD_COLOR, 250, 16)
+	xpBar.Frame.Name = "XPBar"
+	xpBar.Frame.Position = UDim2.fromOffset(0, 20)
+	xpBar.Label.TextXAlignment = Enum.TextXAlignment.Center
+	levelButton = UITheme.Button(levelBox, "Level up", UITheme.ButtonColors.Gold, 15)
+	levelButton.Name = "LevelUp"
+	levelButton.Position = UDim2.fromOffset(0, 38)
+	levelButton.Size = UDim2.new(1, 0, 0, 26)
+	levelButton.Activated:Connect(levelUp)
 	detailLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailLabel.TextYAlignment = Enum.TextYAlignment.Top
 

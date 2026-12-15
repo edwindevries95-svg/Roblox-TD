@@ -246,7 +246,28 @@ local function updateQueues(deltaTime: number)
 	end
 end
 
--- Coins voor iedereen in de arena: per gehaalde wave, plus een bonus bij Victory.
+-- Welke Guardians iedere speler in dit potje echt plaatste (voor extra XP).
+local placedThisMatch: { [Player]: { [string]: boolean } } = {}
+
+-- XP voor de Guardians in het team van een speler (GDD hoofdstuk 7).
+-- Geeft de XP terug die een niet-geplaatste Guardian kreeg (voor de uitslag op het scherm).
+local function awardXP(player: Player, result: string, wavesCleared: number): number
+	local levels = ProfileConfig.Levels
+	local xp = wavesCleared * levels.XPPerWave + (if result == "Victory" then levels.VictoryXP else 0)
+	if xp <= 0 then
+		return 0
+	end
+	local placed = placedThisMatch[player] or {}
+	local total = 0
+	for _, guardianId in ipairs(DataService.GetLoadout(player)) do
+		local amount = if placed[guardianId] then math.floor(xp * (1 + levels.PlacedBonus)) else xp
+		total += DataService.AddXP(player, guardianId, amount)
+	end
+	print(string.format("%s %s: +%d XP voor het team (%d bijgeschreven)", LOG_PREFIX, player.Name, xp, total))
+	return xp
+end
+
+-- Coins en XP voor iedereen in de arena: per gehaalde wave, plus een bonus bij Victory.
 local function awardCoins(result: string, lastWave: number?)
 	local wavesCleared = lastWave or 0
 	if result ~= "Victory" then
@@ -258,8 +279,11 @@ local function awardCoins(result: string, lastWave: number?)
 	end
 	for _, player in ipairs(Players:GetPlayers()) do
 		if testMode or player:GetAttribute("Location") == ARENA then
+			player:SetAttribute("LastXP", awardXP(player, result, wavesCleared))
 			if coins > 0 then
 				DataService.AddCoins(player, coins, result)
+			else
+				DataService.PushSnapshot(player) -- de nieuwe XP naar de client
 			end
 			player:SetAttribute("LastReward", coins)
 		end
@@ -353,6 +377,16 @@ function MatchService.Init(isTestMode: boolean?)
 
 	-- Coins na ieder potje, ook in testmodus.
 	WaveService.MatchEnded:Connect(awardCoins)
+	WaveService.MatchStarted:Connect(function()
+		table.clear(placedThisMatch)
+	end)
+	GuardianService.GuardianPlaced:Connect(function(player: Player, guardianId: string)
+		placedThisMatch[player] = placedThisMatch[player] or {}
+		placedThisMatch[player][guardianId] = true
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		placedThisMatch[player] = nil
+	end)
 
 	if not testMode then
 		MapService.BuildLobby()

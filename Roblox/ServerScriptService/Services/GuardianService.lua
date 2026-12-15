@@ -25,7 +25,8 @@
 	Guardians staan in Workspace > ActiveGuardians. Ze zijn helemaal anchored en
 	botsen nergens mee. Het aanvallen zit in de CombatService.
 	Ieder model heeft attributen die de client kan lezen: Uid, GuardianId, OwnerUserId,
-	Level, Path, TargetMode, Invested, PlacedWave.
+	Level (upgrade in het potje), GuardianLevel (blijvend level, geeft +1,2% per level),
+	Path, TargetMode, Invested, PlacedWave.
 
 	PlacementZones: maak je later een map Workspace > PlacementZones met Parts, dan mag
 	je alleen nog op die Parts plaatsen. Zonder die map mag het overal op de grond.
@@ -38,6 +39,7 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
@@ -198,7 +200,7 @@ end
 
 -- Zet de stats opnieuw na een upgrade en schrijft de attributen voor de client.
 local function refreshRecord(record)
-	record.Stats = GuardianConfig.GetStats(record.GuardianId, record.Level, record.Path)
+	record.Stats = GuardianConfig.GetStats(record.GuardianId, record.Level, record.Path, ProfileConfig.GetLevelMultiplier(record.GuardianLevel))
 	local model = record.Model
 	-- De cirkel van een aura-Guardian groeit mee met zijn range.
 	local ring = model:FindFirstChild("AuraRing")
@@ -206,6 +208,7 @@ local function refreshRecord(record)
 		ring.Size = Vector3.new(0.15, record.Stats.Range * 2, record.Stats.Range * 2)
 	end
 	model:SetAttribute("Level", record.Level)
+	model:SetAttribute("GuardianLevel", record.GuardianLevel)
 	model:SetAttribute("Path", record.Path or "")
 	model:SetAttribute("TargetMode", record.TargetMode)
 	model:SetAttribute("Invested", record.Invested)
@@ -321,6 +324,7 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 		OwnerUserId = player.UserId,
 		GuardianId = guardianId,
 		Level = 0,
+		GuardianLevel = DataService.GetGuardianLevel(player, guardianId), -- blijvend level (bonus op schade)
 		Path = nil,
 		TargetMode = stats.DefaultTargetMode or GuardianConfig.TargetModes[1],
 		Invested = stats.Cost,
