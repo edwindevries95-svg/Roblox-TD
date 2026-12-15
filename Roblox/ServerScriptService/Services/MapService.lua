@@ -23,6 +23,12 @@
 	Attributen op de prompt: BoxId (kist) of Kiosk = "Team".
 	Ook het licht (Lighting: zon, waas, bloom) en de wolken worden hier ingesteld.
 
+	Randen (MapConfig.Boundary): om de arena staan vier onzichtbare muren en om de lobby een
+	onzichtbare ronde muur, allemaal WallHeight studs hoog (standaard 200). Ze heten "Boundary"
+	en zijn niet te zien, niet te raken met klikken (CanQuery uit) en hebben geen schaduw.
+	MapService.IsInBounds(location, position) zegt of een punt binnen het veld ligt; de
+	MatchService gebruikt dat als vangnet.
+
 	Waarom terrain in code: terrain kan niet in een model in ServerStorage bewaard worden.
 	Daarom bouwt deze service het terrain bij de start van het potje. Een vaste seed zorgt
 	dat de map er iedere keer hetzelfde uitziet.
@@ -99,9 +105,36 @@ local function randomSpot(random: Random, map, margin: number): Vector3
 	return map.Center + Vector3.new(random:NextNumber(-half, half), 0, random:NextNumber(-half, half))
 end
 
+-- Een onzichtbare muur van de rand: niet te zien, niet te klikken, geen schaduw.
+local function makeBoundaryWall(parent: Instance, size: Vector3, cframe: CFrame): Part
+	local wall = makePart(parent, "Boundary", size, cframe, Color3.new(1, 1, 1), nil, false)
+	wall.Transparency = 1
+	wall.CastShadow = false
+	return wall
+end
+
 --------------------------------------------------------------------------------
 -- Onderdelen van de arena
 --------------------------------------------------------------------------------
+
+-- Vier onzichtbare muren precies langs de rand van het gras.
+local function buildArenaBoundary(folder: Instance, map)
+	local settings = MapConfig.Boundary
+	local half = map.Size / 2
+	local thickness = settings.WallThickness
+	local bottom = map.GroundHeight - GROUND_DEPTH - 2
+	local height = settings.WallHeight + GROUND_DEPTH + 2
+	local centerY = bottom + height / 2
+	local length = map.Size + thickness * 2
+	local boundary = Instance.new("Folder")
+	boundary.Name = "Boundary"
+	boundary.Parent = folder
+	for _, side in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+		local offset = Vector3.new(side[1], 0, side[2]) * (half + thickness / 2)
+		local size = if side[1] ~= 0 then Vector3.new(thickness, height, length) else Vector3.new(length, height, thickness)
+		makeBoundaryWall(boundary, size, CFrame.new(map.Center.X + offset.X, centerY, map.Center.Z + offset.Z))
+	end
+end
 
 local function buildGround(map, pathPoints: { Vector3 })
 	local terrain = Workspace.Terrain
@@ -380,6 +413,7 @@ function MapService.BuildMap(mapId: string): Folder?
 	markers.Parent = folder
 	buildPathMarkers(markers, map, pathPoints)
 	buildStartAndEnd(folder, map, pathPoints)
+	buildArenaBoundary(folder, map)
 
 	local view = map.Center + map.ViewPoint
 	arenaSpawnPosition = Vector3.new(view.X, groundHeightAt(view.X, view.Z, map.GroundHeight) + 3, view.Z)
@@ -597,12 +631,20 @@ function MapService.BuildLobby()
 		makePart(folder, "UnderCrystal", Vector3.new(1.6, length, 1.6), CFrame.new(center + offset - Vector3.new(0, LOBBY_FLOOR_THICKNESS + config.Radius * 0.55 + length / 2, 0)) * CFrame.Angles(0, angle, math.rad(random:NextNumber(-10, 10))), jade, Enum.Material.Neon, false)
 	end
 
-	-- Een onzichtbare rand zodat niemand er per ongeluk af loopt.
-	for index = 1, 16 do
-		local angle = math.rad(index * 22.5)
-		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (config.Radius + 0.5) + Vector3.new(0, 4, 0)
-		local wall = makePart(folder, "Edge", Vector3.new(1, 8, config.Radius * 0.42), CFrame.lookAt(position, center + Vector3.new(0, 4, 0)) * CFrame.Angles(0, math.rad(90), 0), Color3.new(1, 1, 1), nil, false)
-		wall.Transparency = 1
+	-- Een onzichtbare ronde muur (32 stukken die overlappen), zo hoog dat niemand eroverheen
+	-- springt of klimt, ook niet vanaf een boom of lantaarnpaal.
+	local boundary = Instance.new("Folder")
+	boundary.Name = "Boundary"
+	boundary.Parent = folder
+	local wallHeight = MapConfig.Boundary.WallHeight
+	local thickness = MapConfig.Boundary.WallThickness
+	local segments = 32
+	local segmentLength = 2 * math.pi * (config.Radius + thickness) / segments + 2
+	for index = 1, segments do
+		local angle = math.rad(index * 360 / segments)
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (config.Radius + thickness / 2) + Vector3.new(0, wallHeight / 2 - LOBBY_FLOOR_THICKNESS, 0)
+		local look = CFrame.lookAt(position, Vector3.new(center.X, position.Y, center.Z))
+		makeBoundaryWall(boundary, Vector3.new(segmentLength, wallHeight, thickness), look)
 	end
 
 	-- Plein van wit steen met een gouden rand rond de Heartshard.
@@ -806,6 +848,30 @@ function MapService.SetPadText(worldId: string, text: string)
 			pad.Label.Text = text
 		end
 	end
+end
+
+-- Ligt een punt binnen het speelveld? location: "Lobby" of "Arena".
+-- Buiten de rand (met OutsideMargin speling) of te ver onder de grond = false.
+-- Is er (nog) geen arena gebouwd, dan telt alles in de arena als binnen.
+function MapService.IsInBounds(location: string, position: Vector3): boolean
+	local settings = MapConfig.Boundary
+	if location == "Lobby" then
+		local config = MapConfig.Lobby
+		local dx, dz = position.X - config.Position.X, position.Z - config.Position.Z
+		if math.sqrt(dx * dx + dz * dz) > config.Radius + settings.OutsideMargin then
+			return false
+		end
+		return position.Y > config.Position.Y - LOBBY_FLOOR_THICKNESS - settings.FallDistance
+	end
+	local map = currentMapId and MapConfig.Maps[currentMapId]
+	if not map then
+		return true
+	end
+	local half = map.Size / 2 + settings.OutsideMargin
+	if math.abs(position.X - map.Center.X) > half or math.abs(position.Z - map.Center.Z) > half then
+		return false
+	end
+	return position.Y > map.GroundHeight - settings.FallDistance
 end
 
 -- Waar een speler neerkomt in de lobby en in de arena.

@@ -815,6 +815,7 @@ Nodes zijn gemarkeerd met een glinsterende cirkel. Er past maar één Guardian o
 - Plaatsingszones zijn onzichtbare Parts met de naam "PlacementZone". Alleen daarop mag je bouwen. Dat maakt de controle op de server eenvoudig en veilig.
 - Maps worden in ServerStorage bewaard en bij de start van een potje gekopieerd naar Workspace.
 - Maximaal ongeveer 5.000 parts per map, voor mobiele spelers.
+- Iedere map en de lobby hebben rondom een onzichtbare muur van 200 studs hoog (`MapConfig.Boundary`). Komt een speler toch buiten het veld of valt hij eronder, dan zet de server hem binnen een halve seconde terug op de startplek.
 
 ### Later in de wereld **\[v1.x\]**
 

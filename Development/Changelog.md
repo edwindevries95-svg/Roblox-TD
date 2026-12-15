@@ -16,6 +16,7 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **BUG-007 – randen om het veld:** rond de arena staan nu 4 onzichtbare muren van 200 studs hoog, rond de lobby 32 overlappende stukken muur (was 8 studs hoog). Daarnaast een vangnet in `MatchService`: wie toch buiten het veld komt of eronder valt, wordt binnen 0,5 s teruggezet. Nieuw: `MapConfig.Boundary` en `MapService.IsInBounds`.
 - **Balans voor 15 waves** (doorgerekend met een simulatie op Lanternroot Glade; details in GDD v1.3, hoofdstuk 8/9):
   - Vijanden +10% HP per wave (was +22%, `WaveConfig.HealthPerWave`). Wave-bonus 150 + 25 × wave (was 100 + 10 × wave).
   - Starters sterker: Lavahamer 30 schade per 1,6 s (was 20 per 2 s), Kristalmagiër 8 (was 5), Gehoornde Ridder 45 per 1,4 s (was 38 per 1,6 s).

@@ -4,6 +4,7 @@ Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (e
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
+| BUG-007 | 2026-12-15 | MapService | Gemeld door eigenaar: rond de arena zat geen rand, je kon van het veld af lopen of springen. De rand van de lobby was maar 8 studs hoog. | Middel | Opgelost, nog niet getest in Studio |
 | BUG-006 | 2026-12-14 | WaveConfig / GuardianConfig | Balans: in de eerste waves gaan vijanden er bijna allemaal doorheen. Simulatie op de echte map: met het startbudget (2 Boogschutters, beste plekken) komen 5 van de 6 vijanden in wave 1 erdoor. Oorzaak: vijanden te snel en te sterk voor het kleine stuk pad binnen de range. | Middel | Opgelost en getest in Studio (15-12-2026, met de balans voor 15 waves) |
 | BUG-005 | 2026-12-14 | CombatService / VFXController | Gemeld door eigenaar: "ik zie de poppetjes niet schieten". Na de extra meldingen en grotere pijlen ziet de eigenaar wel schade, maar te weinig (zie BUG-006). | Hoog | Schieten werkt volgens de eigenaar (14-12-2026). Pijlen beter zichtbaar gemaakt |
 | BUG-004 | 2026-12-14 | WaveManager | Waves 1-5 starten vast vanuit het script in plaats van vanuit een configureerbaar systeem. | Laag | Opgelost, getest in Studio (14-12-2026) |

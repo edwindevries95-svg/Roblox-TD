@@ -16,6 +16,11 @@
 	4. Na Victory, Defeat of Stopped gaan de spelers in de arena na MapConfig.ReturnToLobbyDelay
 	   seconden terug naar de lobby. De Guardians en vijanden worden opgeruimd.
 
+	Vangnet (MapConfig.Boundary): iedere CheckInterval seconden (standaard 0,5) kijkt de server
+	of iedere speler nog binnen het veld staat (MapService.IsInBounds). Zo niet (weggeslingerd,
+	van de rand gevallen, door een gat gezakt), dan gaat hij terug naar de startplek van de lobby
+	of de arena. De onzichtbare muren van de MapService houden spelers normaal al binnen.
+
 	Remote: ReplicatedStorage > Remotes > RequestEarlyStart (RemoteEvent). De knop "Start nu"
 	in de HUD vuurt deze af. De WaveService telt de stemmen.
 
@@ -283,6 +288,27 @@ local function onMatchEnded(result: string)
 	end)
 end
 
+-- Vangnet: zet spelers die buiten het veld zijn terug op de startplek.
+local function checkBounds()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			local location = player:GetAttribute("Location")
+			if location == LOBBY or location == ARENA then
+				if not MapService.IsInBounds(location, root.Position) then
+					local target = if location == ARENA then getArenaSpawn() else MapService.GetLobbySpawn()
+					if target then
+						root.AssemblyLinearVelocity = Vector3.zero
+						teleport(player, target)
+						print(LOG_PREFIX, player.Name, "was buiten het veld en is teruggezet")
+					end
+				end
+			end
+		end
+	end
+end
+
 local function onCharacterAdded(player: Player, character: Model)
 	-- Wacht een frame zodat Roblox het character eerst zelf neerzet.
 	task.defer(function()
@@ -337,6 +363,15 @@ function MatchService.Init(isTestMode: boolean?)
 				local ok, err = pcall(updateQueues, elapsed)
 				if not ok then
 					warn(LOG_PREFIX, "Fout in de wachtrij:", err)
+				end
+			end
+		end)
+		task.spawn(function()
+			while true do
+				task.wait(MapConfig.Boundary.CheckInterval)
+				local ok, err = pcall(checkBounds)
+				if not ok then
+					warn(LOG_PREFIX, "Fout in het vangnet:", err)
 				end
 			end
 		end)

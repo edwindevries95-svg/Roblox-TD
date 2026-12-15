@@ -93,6 +93,17 @@ MapConfig.Lobby = {
 	QueueSeconds = 5, -- zo lang moet je op de tegel staan voordat je naar de map gaat
 }
 
+-- Randen om het speelveld (arena en lobby): onzichtbare muren, zodat niemand eruit kan
+-- lopen, springen of klimmen. Plus een vangnet op de server: wie toch buiten het veld komt,
+-- gaat terug naar de startplek.
+MapConfig.Boundary = {
+	WallHeight = 200, -- zo hoog zijn de onzichtbare muren (springen gaat maar ~7 studs hoog)
+	WallThickness = 4, -- dikte van de muren
+	FallDistance = 20, -- zakt een speler zoveel studs onder de grond, dan gaat hij terug
+	OutsideMargin = 3, -- zoveel studs buiten de rand mag een speler komen voordat hij teruggaat
+	CheckInterval = 0.5, -- seconden tussen twee controles van het vangnet
+}
+
 -- Na het einde van een potje: zoveel seconden tot iedereen terug naar de lobby gaat.
 MapConfig.ReturnToLobbyDelay = 10
 
