@@ -467,6 +467,44 @@ GuardianConfig.Guardians = {
 	},
 
 	-- Boss-killer: snel en hard, maakt zwakke vijanden direct af.
+	-- Gifplas (Persistent AOE): gooit een sporenfles; waar die landt, blijft een gifplas liggen.
+	-- Geen inslagschade: alle schade komt uit de plas. Gif is geen vuur: Mossmenders genezen gewoon.
+	Grimspore = {
+		DisplayName = "Grimspore",
+		ModelName = "Grimspore",
+		Rarity = "Epic",
+		Element = "Verdant",
+		SecondaryElement = "Void",
+		Role = "Gifplas",
+		Description = "Gooit een sporenfles. Waar die landt, blijft 4 seconden een gifplas liggen: 16 schade per seconde voor iedereen erin. Sterk tegen groepen, zwak tegen snelle vijanden.",
+		Ability = {
+			Name = "Rottende sporen",
+			Description = "Iedere fles laat een gifplas achter (straal 5). Plassen stapelen: twee plassen op dezelfde plek doen dubbel.",
+		},
+		Cost = 700,
+		Damage = 0, -- geen inslag; de schade staat in AOE.DOTDamage
+		AttackInterval = 2.0,
+		Range = 20,
+		Targets = 1,
+		AOE = { Type = "Persistent", Radius = 5, DOTDamage = 16, DOTDuration = 4, DOTInterval = 0.5 },
+		Effect = "Flask",
+		EffectColor = Color3.fromRGB(140, 255, 90),
+		Paths = {
+			A = {
+				DisplayName = "Giftige nevel",
+				Description = "Plas +1,5 straal en +30% schade. Upgrade 4: plas duurt 2 s langer en +20% schade.",
+				[3] = { RadiusAdd = 1.5, DamageMult = 1.3 },
+				[4] = { LavaDurationAdd = 2, DamageMult = 1.2 },
+			},
+			B = {
+				DisplayName = "Sporenregen",
+				Description = "2 flessen tegelijk. Upgrade 4: +30% schade en sneller gooien.",
+				[3] = { Targets = 2 },
+				[4] = { DamageMult = 1.3, IntervalMult = 0.85 },
+			},
+		},
+	},
+
 	Vesper = {
 		DisplayName = "Vesper",
 		ModelName = "Vesper",
@@ -648,7 +686,7 @@ GuardianConfig.DefaultObtainableFrom = { "Boxes" }
 -- achter, op rarity en daarna op naam.
 GuardianConfig.ButtonOrder = {
 	"Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder", "Sparkwright", "MossbackTender",
-	"Brakka", "Lyra", "Hexa", "Seraphine", "Ignar", "Vesper", "Sylvaran", "Kael",
+	"Brakka", "Lyra", "Hexa", "Seraphine", "Ignar", "Grimspore", "Vesper", "Sylvaran", "Kael",
 }
 
 -- Hoeveel per speler op het veld mag: eigen MaxOnField, anders die van de rarity.

@@ -75,6 +75,7 @@ SoundConfig.EffectSounds = {
 	Slam = "ShotSlam",
 	Chain = "ShotChain",
 	Mortar = "ShotMortar",
+	Flask = "ShotMortar", -- Grimspore: zelfde geluid bij de inslag
 	Pulse = "Pulse",
 	Harvest = "Harvest",
 }

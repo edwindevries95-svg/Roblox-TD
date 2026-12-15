@@ -208,7 +208,12 @@ local function statLines(guardianId: string): string
 		add("Buff", string.format("+%d%% schade voor Guardians", math.floor(stats.BuffDamage * 100 + 0.5)))
 		add("Range", formatNumber(stats.Range) .. " studs")
 	else
-		add("Schade", formatNumber(stats.Damage))
+		if stats.AOEType == "Persistent" then
+			-- Geen inslag: de schade zit in het blijvende gebied.
+			add("Schade", formatNumber(stats.LavaDps) .. " per seconde in de plas")
+		else
+			add("Schade", formatNumber(stats.Damage))
+		end
 		add("Aanval elke", formatNumber(stats.AttackInterval) .. " s")
 		add("Range", formatNumber(stats.Range) .. " studs")
 		if stats.Targets > 1 then

@@ -246,6 +246,17 @@ Range is in studs. Ter vergelijking: een standaard Roblox-avatar is ongeveer 5 s
 - Ultimate *Realm Breaker:* splijt het scherm. Alle vijanden krijgen 8% van hun max HP als schade (bosses 3%). Gewone vijanden gaan 15 studs terug.
 - Waarom gebruiken: kan zich aanpassen aan elke wave. Moeilijk optimaal te spelen, dus een uitdaging voor ervaren spelers.
 
+### Na de eerste 15 toegevoegd
+
+**Grimspore** (Epic, Verdant/Void, gifplas): een sporen-alchemist met een paddenstoelhoed, snavelmasker, zeis, lantaarn en een kan vol gif. Ontwerp van de eigenaar (15-12-2026).
+
+- Gooit iedere 2 seconden een sporenfles (range 20). Die doet geen inslagschade. Waar hij landt, blijft 4 seconden een **gifplas** liggen (straal 5): 16 schade per seconde voor iedereen erin. Plassen stapelen.
+- Gif is geen vuur: Mossmenders genezen gewoon. Sterk tegen groepen en vijanden die stilstaan (stun van Brakka, slow), zwak tegen snelle vijanden.
+- Pad A *Giftige nevel:* plas +1,5 straal en +30% schade; upgrade 4: plas duurt 2 s langer, +20% schade.
+- Pad B *Sporenregen:* 2 flessen tegelijk; upgrade 4: +30% schade en sneller gooien.
+- Prijs 700 Essence, zoals Ignar. In de balanssimulatie ongeveer even sterk per Essence als Ignar.
+- Gebruikt `AOE = { Type = "Persistent" }` uit het AOE-systeem.
+
 ## 7. Evolution en progressie
 
 Iedere Guardian groeit in drie stadia: **Base (level 1-20), Awakened (21-40) en Ascended (41-60)**. Elk stadium voelt als een nieuw personage: ander model, nieuwe effecten en een sterkere ability. Daarnaast zijn er Mastery, talenten, Prismatic-varianten en de Codex.

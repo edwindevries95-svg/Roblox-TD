@@ -183,13 +183,14 @@ local function refreshPanel()
 	end
 
 	local lines = {
-		statLine("Schade", tidy(stats.Damage), nextStats and tidy(nextStats.Damage)),
+		-- Een gifplas (Persistent) heeft geen inslag: dan staat hier de schade per seconde.
+		if stats.AOEType == "Persistent" then statLine("Schade", tidy(stats.LavaDps), nextStats and tidy(nextStats.LavaDps), "/s") else statLine("Schade", tidy(stats.Damage), nextStats and tidy(nextStats.Damage)),
 		statLine("Range", tidy(stats.Range), nextStats and tidy(nextStats.Range), " studs"),
 		statLine("Aanval elke", tidy(stats.AttackInterval), nextStats and tidy(nextStats.AttackInterval), " s", true),
 		statLine("Doelen", stats.Targets, nextStats and nextStats.Targets),
 	}
 	if stats.SplashRadius > 0 then
-		table.insert(lines, statLine("Splash", tidy(stats.SplashRadius), nextStats and tidy(nextStats.SplashRadius), " studs"))
+		table.insert(lines, statLine(if stats.AOEType == "Persistent" then "Plas" else "Splash", tidy(stats.SplashRadius), nextStats and tidy(nextStats.SplashRadius), " studs"))
 	end
 	if stats.SlowPercent > 0 then
 		table.insert(lines, statLine("Vertraagt", tidy(stats.SlowPercent), nextStats and tidy(nextStats.SlowPercent), "%"))

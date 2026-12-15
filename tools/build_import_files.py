@@ -630,6 +630,43 @@ KAEL = figure((215, 180, 90), (150, 120, 60), (240, 215, 190), SUN, scale=1.15) 
     muzzle(1.45, 4.6, -0.9),
 ]
 
+SPORE = (140, 255, 90)
+CAP = (110, 85, 170)
+WOOD = (95, 70, 50)
+BRONZE = (150, 110, 60)
+GRIMSPORE = figure(WOOD, (70, 50, 35), (45, 35, 55), (205, 160, 255)) + [
+    ("Robe", (0, 1.4, 0.05), (2.0, 1.9, 1.35), (75, 55, 70)),
+    ("RobeTrim", (0, 0.5, 0.05), (2.05, 0.15, 1.4), SPORE, {"material": NEON, "transparency": 0.2}),
+    ("Hood", (0, 4.15, 0.12), (1.6, 1.3, 1.55), (70, 50, 75)),
+    ("BeakMask", (0, 3.8, -0.95), (0.35, 0.3, 0.75), BRONZE),
+    ("Belt", (0, 2.0, -0.6), (1.95, 0.3, 0.08), (110, 80, 50)),
+    ("BeltGem", (0, 2.0, -0.66), (0.35, 0.35, 0.06), BRONZE),
+    ("CapUnder", (0, 4.85, 0), (2.7, 0.12, 2.7), SPORE, {"material": NEON, "transparency": 0.1}),
+    ("CapBrim", (0, 5.05, 0), (3.0, 0.35, 3.0), CAP),
+    ("CapTop", (0, 5.45, 0), (2.2, 0.55, 2.2), CAP),
+    ("CapDome", (0, 5.8, 0), (1.3, 0.3, 1.3), CAP),
+    ("CapSpot1", (-0.7, 5.75, -0.4), (0.35, 0.1, 0.35), SPORE, {"material": NEON}),
+    ("CapSpot2", (0.6, 5.75, 0.3), (0.3, 0.1, 0.3), SPORE, {"material": NEON}),
+    ("CapSpot3", (0.1, 5.98, -0.1), (0.3, 0.1, 0.3), SPORE, {"material": NEON}),
+    ("ShoulderL", (-1.3, 3.55, 0), (1.0, 0.5, 1.1), (120, 95, 65)),
+    ("ShoulderR", (1.3, 3.55, 0), (1.0, 0.5, 1.1), (120, 95, 65)),
+    ("ShroomStemL", (-1.45, 3.95, 0.2), (0.15, 0.35, 0.15), (225, 215, 200)),
+    ("ShroomCapL", (-1.45, 4.15, 0.2), (0.5, 0.15, 0.5), CAP),
+    ("ShroomStemR", (1.4, 3.95, 0.25), (0.15, 0.3, 0.15), (225, 215, 200)),
+    ("ShroomCapR", (1.4, 4.12, 0.25), (0.45, 0.15, 0.45), CAP),
+    ("ScytheStaff", (-1.4, 2.8, -0.45), (0.22, 4.4, 0.22), WOOD),
+    ("ScytheBlade", (-2.0, 4.85, -0.45), (1.5, 0.22, 0.15), (150, 150, 160), {"rotation": (0, 0, -25)}),
+    ("ScytheSlime", (-2.35, 4.55, -0.45), (0.25, 0.5, 0.12), SPORE, {"material": NEON, "transparency": 0.15}),
+    ("Lantern", (-0.75, 1.75, -0.7), (0.4, 0.55, 0.4), SPORE, {"material": NEON, "transparency": 0.1}),
+    ("LanternCap", (-0.75, 2.07, -0.7), (0.5, 0.1, 0.5), BRONZE),
+    ("Potion1", (0.55, 1.75, -0.7), (0.35, 0.4, 0.35), SPORE, {"material": NEON, "transparency": 0.2}),
+    ("Potion2", (0.9, 1.7, -0.55), (0.3, 0.35, 0.3), SPORE, {"material": NEON, "transparency": 0.2}),
+    ("Jug", (1.45, 2.1, -0.7), (0.8, 0.8, 0.8), (110, 75, 45)),
+    ("JugSlime", (1.45, 1.25, -0.85), (0.3, 1.0, 0.3), SPORE, {"material": NEON, "transparency": 0.25}),
+    ("SlimePuddle", (1.45, 0.08, -0.9), (1.2, 0.1, 1.2), SPORE, {"material": NEON, "transparency": 0.35}),
+    muzzle(1.45, 2.5, -0.7),
+]
+
 TEST_GUARDIANS = [
     ("Boogschutter", BOOGSCHUTTER),
     ("Kristalmagier", KRISTALMAGIER),
@@ -642,6 +679,7 @@ TEST_GUARDIANS = [
     ("Hexa", HEXA),
     ("Seraphine", SERAPHINE),
     ("Ignar", IGNAR),
+    ("Grimspore", GRIMSPORE),
     ("Vesper", VESPER),
     ("Sylvaran", SYLVARAN),
     ("Kael", KAEL),

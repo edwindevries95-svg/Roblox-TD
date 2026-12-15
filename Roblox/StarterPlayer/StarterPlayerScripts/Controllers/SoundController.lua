@@ -262,7 +262,7 @@ local function onGuardianFired(model, from, to)
 		return
 	end
 	-- Een mortier klinkt waar hij inslaat, de rest waar de Guardian staat.
-	local position = if effect == "Mortar" then to else from
+	local position = if effect == "Mortar" or effect == "Flask" then to else from
 	SoundController.PlayAt(key, position)
 end
 

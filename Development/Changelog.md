@@ -22,6 +22,33 @@
 - **BUG-002 (Hoog):** vijanden worden nu volledig door de server bewogen. Het HumanoidRootPart is anchored, dus spelers kunnen nooit eigenaar worden van de beweging van een vijand.
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
+### Toegevoegd
+- **Nieuwe Guardian: Grimspore** (Epic, Verdant/Void). Ontwerp van de eigenaar; rarity en waarden gekozen door Claude. Nog niet getest in Studio.
+  - Backup vooraf: branch `backup/voor-grimspore`.
+  - **Gifplas (Persistent AOE):**
+    - een sporenfles zonder inslagschade, iedere 2 s, range 20;
+    - laat 4 s een plas achter met straal 5 en 16 schade per seconde;
+    - plassen stapelen;
+    - gif is geen vuur, dus Mossmenders genezen gewoon.
+  - Paden:
+    - A *Giftige nevel*: plas +1,5 straal en +30%; upgrade 4: +2 s en +20%.
+    - B *Sporenregen*: 2 flessen; upgrade 4: +30% en sneller gooien.
+  - Prijs 700 Essence. Max 3 op het veld (Epic). Kan uit de Kristalkist komen.
+  - Balanssimulatie: 60 s, een stroom vijanden, Guardian op dezelfde plek.
+
+    | Guardian | Schade per Essence |
+    | --- | --- |
+    | Grimspore, upgrade 0 | 3,21 |
+    | Ignar, upgrade 0 | 3,27 |
+    | Grimspore, upgrade 4 pad A | 1,92 |
+    | Grimspore, upgrade 4 pad B | 2,29 |
+    | Ignar, upgrade 4 pad A | 1,97 |
+    | Ignar, upgrade 4 pad B | 2,25 |
+  - Blokmodel in `TestSetup/GuardianTemplates.rbxmx`: paarse paddenstoelhoed met groene gloed, kap met snavelmasker, schouders met paddenstoeltjes, zeis met gif, lantaarn, flesjes en een kan waar gif uit loopt.
+  - Nieuw effect `"Flask"`: een fles in een boog en een groene gifplas, zo groot als de echte plas. Geluid: dat van de mortier, bij de inslag.
+  - Scherm: bij een Guardian met een gifplas staat bij "Schade" de schade per seconde in de plas (Team-scherm en upgrade-paneel). In het upgrade-paneel heet "Splash" daar "Plas".
+  - Bestaande Guardians zijn niet veranderd. De vergelijkingstest geeft dezelfde 959 treffers en de stats zijn gelijk.
+
 ### Gewijzigd
 - **AOE-stap 4: gebiedsinfo in het Team-scherm.** Nog niet getest in Studio.
   - In de details staat nu een regel **Gebied**, bijvoorbeeld:

@@ -13,6 +13,7 @@
 	- "Slash": een korte flits bij het doel (Gehoornde Ridder, Vesper)
 	- "Chain": een bliksemflits van doel naar doel (Sparkwright)
 	- "Mortar": een kogel in een boog, een ontploffing en een lavaplas die even blijft liggen (Ignar)
+	- "Flask":  een fles in een boog en een gifplas in de kleur van de Guardian (Grimspore)
 	- "Pulse": een golf rond de Guardian, zo groot als zijn range (Sylvaran)
 	- "Harvest": gouden vonkjes boven de Guardian na een wave (Mossback Tender)
 	- "None": niets (Seraphine: haar aura-ring staat al op het model)
@@ -226,8 +227,10 @@ local function harvest(center: Vector3, color: Color3)
 end
 
 -- Een kogel in een boog, dan een ontploffing en (als de Guardian dat heeft) een lavaplas.
-local function mortar(from: Vector3, to: Vector3, color: Color3, stats)
-	local shell = makeEffectPart("MortarShell", Vector3.new(1.2, 1.2, 1.2), color)
+-- poolColor (optioneel): kleur van de plas; standaard lava-oranje. isFlask: een kleine fles.
+local function mortar(from: Vector3, to: Vector3, color: Color3, stats, poolColor: Color3?, isFlask: boolean?)
+	local shellSize = if isFlask then Vector3.new(0.7, 0.9, 0.7) else Vector3.new(1.2, 1.2, 1.2)
+	local shell = makeEffectPart(if isFlask then "SporeFlask" else "MortarShell", shellSize, color)
 	shell.Shape = Enum.PartType.Ball
 	shell.CFrame = CFrame.new(from)
 	shell.Parent = Workspace
@@ -247,7 +250,7 @@ local function mortar(from: Vector3, to: Vector3, color: Color3, stats)
 			local lavaDuration = if stats then stats.LavaDuration else 0
 			if lavaDuration > 0 then
 				local diameter = math.max(radius, 3) * 2
-				local pool = makeEffectPart("LavaPool", Vector3.new(0.2, diameter, diameter), Color3.fromRGB(255, 80, 10))
+				local pool = makeEffectPart(if isFlask then "PoisonPool" else "LavaPool", Vector3.new(0.2, diameter, diameter), poolColor or Color3.fromRGB(255, 80, 10))
 				pool.Shape = Enum.PartType.Cylinder
 				pool.Transparency = 0.35
 				pool.CFrame = CFrame.new(to.X, to.Y - 1.9, to.Z) * CFrame.Angles(0, 0, math.rad(90))
@@ -347,6 +350,8 @@ local function onGuardianFired(model, from, to, shape)
 		lightning(from, to, color)
 	elseif effect == "Mortar" then
 		mortar(from, to, color, stats)
+	elseif effect == "Flask" then
+		mortar(from, to, color, stats, color, true)
 	else
 		flyProjectile(from, to, color, effect == "Bolt")
 	end
