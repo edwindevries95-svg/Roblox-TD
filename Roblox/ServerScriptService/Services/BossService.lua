@@ -29,6 +29,8 @@
 	    ("Bramble", positie, seconden)            doornmuur om een Guardian
 	    ("SeedBurst", positie)                    zaden bij de boss
 	    ("Phase", fasenummer, naam, uitleg)        nieuwe fase
+	    ("Intro", model, vijandtype)               boss verschijnt: naamkaart en camerashot
+	                                              (BossIntroController; WaveConfig.BossIntro)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -245,6 +247,8 @@ local function onEnemySpawned(model: Model, typeKey: string)
 	local boss: Boss = { Model = model, Humanoid = humanoid, Config = config, Phase = 1, Timer = 0, Pending = nil }
 	table.insert(bosses, boss)
 	enterPhase(boss, 1)
+	-- Boss-intro voor iedereen. Alleen beeld en geluid; de server wacht nergens op.
+	bossEvent:FireAllClients("Intro", model, typeKey)
 	print(string.format("%s %s is verschenen (%d HP)", LOG_PREFIX, config.Title or typeKey, humanoid.MaxHealth))
 end
 

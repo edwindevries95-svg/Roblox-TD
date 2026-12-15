@@ -27,6 +27,13 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Battle-start stap 3: boss-intro** (Architectuurvoorstel 8.2 punt 8). Backup vooraf: branch `backup/voor-battlestart3`. Nog niet getest in Studio.
+  - Verschijnt er een boss, dan stuurt `BossService` iedereen `BossEvent("Intro", model, type)`.
+  - Nieuwe `BossIntroController` (client): grote naamkaart "THORNMAW" met "de Overwoekering", knop "Overslaan", en een camerashot van 2 s op de boss. Daarna glijdt de camera terug. Ben je op dat moment een Guardian aan het plaatsen, dan geen camerashot (wel de kaart). De camera blijft 3D.
+  - `VFXController`: golf en schokring op de grond bij de boss, in de kleur van zijn intro. Bossmuziek en gebrul kwamen al van de `SoundController`.
+  - Het spel pauzeert niet; de server wacht nergens op.
+  - Instelbaar in `WaveConfig.BossIntro` (`Enabled`, `CardSeconds` 3,5, `CameraSeconds` 2, `CameraDistance`, `CameraHeight`, `Color`) en per boss in `Boss.Intro` (ook `Name` en `Subtitle`). Thornmaw heeft een groene kleur.
+  - Nog niet gebouwd: een profielinstelling "intro's altijd overslaan" (komt met Start 5, de wereldintro).
 - **Battle-start stap 2: speltimer, statistiekenscherm, eigen Guardians herkenbaar, mobiele knoppen** (Architectuurvoorstel 8.3 en 8.5). Backup vooraf: branch `backup/voor-battlestart2`. Nog niet getest in Studio.
   - Speltimer: een klein label "⏱ 00:00" rechts naast de wave-kaart. Loopt vanaf "BATTLE START!" en staat stil aan het einde van het potje (nieuw Workspace-attribuut `BattleEndedAt`).
   - Statistiekenscherm: na het potje staat naast de uitslag een paneel "Statistieken" met per Guardian van jou en (met 2+ spelers) per speler: schade, AOE-schade, bossschade en kills, plus de speeltijd. De server telt alles (`CombatService.GetMatchSummary`, uit dezelfde schadetelling als `GetMatchStats`; geen dubbel systeem) en stuurt het via de nieuwe remote `MatchSummary`. Alleen weergave: het verandert geen beloningen en geen ranglijsten.

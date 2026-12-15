@@ -883,8 +883,21 @@ local function onBossEvent(kind, ...)
 		if isFiniteVector(position) then
 			seedBurst(position)
 		end
+	elseif kind == "Intro" then
+		-- Boss verschijnt: een golf en een schokring in de kleur van zijn intro.
+		local model, typeKey = args[1], args[2]
+		local root = typeof(model) == "Instance" and model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("HumanoidRootPart"))
+		if root and root:IsA("BasePart") then
+			local stats = WaveConfig.EnemyTypes[typeKey]
+			local intro = stats and stats.Boss and stats.Boss.Intro
+			local color = (type(intro) == "table" and typeof(intro.Color) == "Color3" and intro.Color)
+				or (typeof(WaveConfig.BossIntro and WaveConfig.BossIntro.Color) == "Color3" and WaveConfig.BossIntro.Color)
+				or Color3.fromRGB(200, 110, 255)
+			pulse(root.Position, 14, color)
+			slam(root.Position, 9, color)
+		end
 	end
-	-- "Phase" laat de HUDController zien (grote aankondiging).
+	-- "Phase" laat de HUDController zien (grote aankondiging), "Intro" de BossIntroController.
 end
 
 local function onEnemyEffect(kind, position, radius)

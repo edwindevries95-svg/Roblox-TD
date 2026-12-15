@@ -2128,6 +2128,11 @@ WaveConfig.EnemyTypes = {
 		CrowdControlResist = 0.5, -- slows en stuns werken half
 		Boss = {
 			Title = "Thornmaw, de Overwoekering",
+			-- Boss-intro (battle-start stap 3). Alles is optioneel; wat ontbreekt komt uit
+			-- WaveConfig.BossIntro. Name/Subtitle: standaard de Title, gesplitst bij de komma.
+			Intro = {
+				Color = Color3.fromRGB(150, 220, 90), -- groen: overwoekering
+			},
 			-- Fases op vaste HP-percentages. Iedere aanval krijgt 2 s vooraf een waarschuwing.
 			Phases = {
 				{
@@ -2252,6 +2257,18 @@ WaveConfig.Match = {
 	TotalWaves = 15, -- aantal waves in een potje (was 5; het GDD gaat uit van 30 per map)
 	Intermission = 5, -- seconden pauze tussen twee waves
 	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)
+}
+
+-- Boss-intro (battle-start stap 3): zodra een boss verschijnt, zien alle spelers een grote
+-- naamkaart en een korte camerashot op de boss. Het spel pauzeert niet: de boss loopt gewoon.
+-- Per boss te overschrijven met Boss.Intro (zelfde namen) in EnemyTypes.
+WaveConfig.BossIntro = {
+	Enabled = true, -- false: geen intro, alleen de bossbalk zoals eerst
+	CardSeconds = 3.5, -- zo lang staat de naamkaart in beeld
+	CameraSeconds = 2, -- camerashot op de boss; 0 = geen camerashot
+	CameraDistance = 26, -- studs van de boss af
+	CameraHeight = 12, -- studs boven de boss
+	Color = Color3.fromRGB(200, 110, 255), -- kleur van de ondertitel en het effect
 }
 
 -- Essence: het geld tijdens een potje (GDD hoofdstuk 3). Alleen de server deelt het uit.

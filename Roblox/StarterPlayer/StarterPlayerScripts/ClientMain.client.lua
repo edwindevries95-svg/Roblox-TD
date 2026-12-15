@@ -18,6 +18,7 @@ local CONTROLLERS = {
 	"LoadoutController",
 	"ShopController",
 	"SoundController",
+	"BossIntroController",
 	"LobbyController",
 }
 
