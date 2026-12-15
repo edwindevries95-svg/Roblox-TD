@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar test Grimspore (Studio-test, 1 Essence): de plassen zijn niet altijd zichtbaar en zakken in de vloer. Gemeld als GitHub-issue #1. Eigenaar: "ga voor nu verder met het spel".
 - 15-12-2026: eigenaar: "ja klopt werkt goed". Grimspore met het blokmodel: zichtbaar in het Team-scherm en de kistenkaart, en te plaatsen. Het 3D-model (`Assets/Models/Grimspore/`) is op verzoek van de eigenaar uitgesteld.
 - 15-12-2026: eigenaar: "test zijn goed". Fase A stap 1 (profiel versie 2, sessie-lock, valuta's) getest.
 - 15-12-2026: eigenaar: "Tests zijn goed". Uitgebreide lobby Prism Haven, ranglijsten en "Mijn scores" getest.
@@ -25,6 +26,12 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Lavahamer: vuurring rond zichzelf** (keuze van de eigenaar, Architectuurvoorstel 8.6). Backup vooraf: branch `backup/voor-vuurring`. Nog niet getest in Studio.
+  - `AOE = { Type = "Circle", Center = "Self", Radius = "Range" }`: de ring is zo groot als zijn range (9) en groeit mee met range-upgrades. Pad A geeft +2 en daarna +1.
+  - Nieuw in de AOE-tabel: `Radius = "Range"`. Bruikbaar voor iedere Guardian.
+  - Schade (30), aanvalssnelheid (1,6 s), prijs (350) en range (9) zijn gelijk gebleven.
+  - Het effect (de vuurring) komt nu rond de Lavahamer zelf.
+  - Balans voor/na (nagebootst): potje van 15 waves met de starterset: voor 30 levens over, na 55 levens over. Stroom van 60 s, schade per Essence: upgrade 0 5,83 → 4,71; upgrade 4 pad A 1,79 → 2,52; pad B 3,01 → 3,16.
 - **Studio-testinstelling** (`GuardianConfig.StudioTest`): alleen in Roblox Studio is Grimspore vrijgespeeld en kost hij 1 Essence (op verzoek van de eigenaar, om te testen). Dit wordt niet opgeslagen, telt niet mee voor de ranglijst en doet niets in de live game. Uitzetten: `Enabled = false`. Backup vooraf: branch `backup/voor-studiotest`. Nog niet getest in Studio.
 - **Grimspore 3D-model** (`Assets/Models/Grimspore/`): de FBX van de eigenaar (versie "-2") klaargemaakt voor Roblox: 18.999 driehoeken, textuur 1024, zonder stenen sokkel, 6 studs hoog, gezicht naar −Z. Geen code gewijzigd. Nog niet getest in Studio.
 - **Nieuwe Guardian: Grimspore** (Epic, Verdant/Void). Ontwerp van de eigenaar; rarity en waarden gekozen door Claude. Nog niet getest in Studio.

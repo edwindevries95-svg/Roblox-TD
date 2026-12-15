@@ -4379,7 +4379,8 @@ return SoundController
 	Het effect hangt af van GuardianConfig (Effect en EffectColor):
 	- "Arrow": een pijl die naar het doel vliegt (Boogschutter)
 	- "Bolt":  een gloeiende bol die naar het doel vliegt (Kristalmagiër)
-	- "Slam":  een vuurring op de grond, zo groot als de splash-straal (Lavahamer)
+	- "Slam":  een vuurring op de grond, zo groot als de splash-straal; met AOE.Center = "Self"
+	           rond de Guardian zelf (Lavahamer)
 	- "Slash": een korte flits bij het doel (Gehoornde Ridder, Vesper)
 	- "Chain": een bliksemflits van doel naar doel (Sparkwright)
 	- "Mortar": een kogel in een boog, een ontploffing en een lavaplas die even blijft liggen (Ignar)
@@ -4713,7 +4714,13 @@ local function onGuardianFired(model, from, to, shape)
 		-- Golf rond de Guardian (Sylvaran, lichtgolf van Kael).
 		pulse(from, if stats then stats.Range else 10, color)
 	elseif effect == "Slam" then
-		slam(to, stats and stats.SplashRadius or 4, color)
+		local at = to
+		if stats and stats.AOECenter == "Self" and typeof(model) == "Instance" and model:IsA("Model") then
+			-- Vuurring rond de Guardian zelf (Lavahamer). slam() legt de ring 1,5 lager.
+			local boxCFrame, boxSize = model:GetBoundingBox()
+			at = Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 1.6, boxCFrame.Position.Z)
+		end
+		slam(at, stats and stats.SplashRadius or 4, color)
 	elseif effect == "Slash" then
 		slash(from, to, color)
 	elseif effect == "Chain" then

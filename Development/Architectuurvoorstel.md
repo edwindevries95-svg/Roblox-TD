@@ -554,10 +554,11 @@ Snelheid (Start 4) raakt alle timers van de server en heeft daarom het meeste ri
    - Een uitgebreid **statistiekenscherm na het potje**, met schade, AOE-schade, kills en bossschade per Guardian en per speler. Dit gebruikt het bestaande schade-overzicht (`CombatService.GetMatchStats`) en komt in Start 2.
 9. Alle bestaande damage- en AOE-waarden blijven gelijk. Iedere stap wordt apart getest, met een backup en een changelog.
 
-### 8.6 Wacht op de Studio-test: Lavahamer als vuurring
+### 8.6 Lavahamer als vuurring (gebouwd 15-12-2026, wacht op Studio-test)
 
 De eigenaar koos voor de Lavahamer (afbeelding met de vuurring) een **vuurring rond zichzelf** in plaats van een cirkel rond het doel. Dat wordt gebouwd na de Studio-test van de huidige versie:
 - `AOE = { Type = "Circle", Center = "Self" }`, met een straal die gelijk is aan zijn range (9, en mee met range-upgrades). Pad A geeft de ring +2 en daarna +1 studs.
 - Schade (30), aanvalssnelheid, prijs en range blijven gelijk.
 - Het effect op de client komt rond de Lavahamer zelf, zo groot als de ring.
 - Dit verandert de balans: hij raakt meer vijanden. Er komt een balanssimulatie voor en na.
+- **Gebouwd** met `Radius = "Range"` (nieuw in de AOE-tabel). Balans voor/na: potje van 15 waves met de starterset 30 → 55 levens over. Zie de Changelog.

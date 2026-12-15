@@ -1,9 +1,10 @@
 # Bug Tracker
 
-Nieuwe bugs bovenaan. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (exploit of grote fout), Middel (merkbaar), Laag (cosmetisch).
+Nieuwe bugs bovenaan. Vanaf 15-12-2026 komt iedere bug ook als issue op GitHub (https://github.com/edwindevries95-svg/Roblox-TD/issues), met wat er moet gebeuren. Ernst: Kritiek (game onspeelbaar of data-verlies), Hoog (exploit of grote fout), Middel (merkbaar), Laag (cosmetisch).
 
 | ID | Gevonden | Bestand | Beschrijving | Ernst | Status |
 | --- | --- | --- | --- | --- | --- |
+| BUG-011 | 2026-12-15 | VFXController | Gemeld door eigenaar: de gif- en lavaplassen (Grimspore, Ignar) zijn niet altijd zichtbaar en zakken in de vloer. Oorzaak: de plas komt op een vaste hoogte onder de vijand (−1,9) en is maar 0,2 dik. Alleen beeld, de schade klopt. Wat er moet gebeuren: zie [issue #1](https://github.com/edwindevries95-svg/Roblox-TD/issues/1). | Laag | Open (issue #1) |
 | BUG-010 | 2026-12-15 | UITheme | Gemeld door eigenaar (screenshot kistenkaart "Je kreeg Grimspore"): het vak voor het 3D-model was leeg, er stond alleen een stipje. Waarschijnlijke oorzaak: in het geïmporteerde Grimspore-model staat een onzichtbaar onderdeel (Root of Muzzle) ver van het model. De camera paste het hele kader in beeld, dus het model werd piepklein. Oplossing: de camera kijkt nu alleen naar zichtbare onderdelen. Werkt ook in het Team-scherm en de plaatskaarten. | Laag | Opgelost, nog niet getest in Studio |
 | BUG-009 | 2026-12-15 | (onderzoek) | Gemeld door eigenaar: "de enemies komen nu niet meer". De UI-update veranderde alleen client-scripts; die sturen precies dezelfde signalen naar de server als de geteste versie, en in de nagebootste omgeving komen de waves gewoon. Waarschijnlijke verklaring: alleen Mossback Tender (Farm) en Seraphine (Support) geplaatst, die vallen niet aan. Die kaarten hebben nu een label FARM / SUPPORT. | Middel | Getest in Studio (15-12-2026): de vijanden komen. Oorzaak was dat Mossback Tender en Seraphine niet aanvallen |
 | BUG-008 | 2026-12-15 | HUDController / PlacementController | Gemeld door eigenaar: "heel erg druk, kan amper wat plaatsen". In een klein venster bedekten het voorbereidingspaneel en de grote kaarten bijna het hele veld. | Middel | Opgelost en getest in Studio (15-12-2026) |

@@ -73,7 +73,8 @@ local GuardianConfig = {}
 --                   "Cone"       kegel vanaf de Guardian richting het doel
 --                   "Global"     iedere vijand op het veld (begrensd door MaxTargets)
 --   Enabled         (optioneel) false = de AOE staat uit, de Guardian valt gewoon één doel aan
---   Radius          straal in studs (Circle, Persistent)
+--   Radius          straal in studs (Circle, Persistent). "Range" = zo groot als de range van
+--                   de Guardian, en groeit mee met range-upgrades (RadiusAdd komt erbovenop)
 --   Center          "Target" (standaard) of "Self" (Circle)
 --   Width, Length   breedte en lengte in studs (Line; Length ook voor Cone). Standaard
 --                   Length = de range van de Guardian, Width = 2
@@ -141,21 +142,21 @@ GuardianConfig.Guardians = {
 		Rarity = "Common",
 		Element = "Flame",
 		Role = "Splash",
-		Description = "Slaat op de grond en raakt iedereen rond het doel. Vuur: Mossmenders genezen niet.",
+		Description = "Slaat met zijn hamer op de grond: een vuurring rond zichzelf raakt iedereen binnen zijn range. Vuur: Mossmenders genezen niet.",
 		Cost = 350,
 		Damage = 30, -- was 20 (balans 15 waves)
 		AttackInterval = 1.6, -- was 2.0
 		Range = 9,
 		MaxOnField = 5,
 		Targets = 1,
-		AOE = { Type = "Circle", Radius = 5 },
+		AOE = { Type = "Circle", Center = "Self", Radius = "Range" }, -- vuurring rond zichzelf (keuze eigenaar, 8.6)
 		Effect = "Slam",
 		EffectColor = Color3.fromRGB(255, 110, 30),
 		Burns = true, -- vuurschade: houdt de genezing van een Mossmender tegen
 		Paths = {
 			A = {
 				DisplayName = "Brede slag",
-				Description = "Splash-straal +2. Upgrade 4: nog +1 straal en +20% schade.",
+				Description = "Vuurring +2 studs. Upgrade 4: nog +1 en +20% schade.",
 				[3] = { RadiusAdd = 2 },
 				[4] = { RadiusAdd = 1, DamageMult = 1.2 },
 			},
@@ -851,6 +852,7 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 	-- AOE-tabel → dezelfde stats als de oude velden, zodat upgrades, scherm en effecten
 	-- precies zo blijven werken.
 	local aoe = GuardianConfig.GetAOE(guardianId)
+	local radiusFollowsRange = false
 	if aoe then
 		local aoeType = aoe.Type
 		stats.AOEType = aoeType
@@ -860,7 +862,12 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 			stats.ChainFalloff = aoe.DamageFalloff or 0
 			stats.ChainRange = aoe.ChainRange or 0
 		else
-			stats.SplashRadius = if aoeType == "Circle" or aoeType == "Persistent" then (aoe.Radius or 0) else 0
+			if aoe.Radius == "Range" then
+				radiusFollowsRange = true
+				stats.SplashRadius = 0 -- de range komt erbij na de upgrades
+			else
+				stats.SplashRadius = if aoeType == "Circle" or aoeType == "Persistent" then (aoe.Radius or 0) else 0
+			end
 			stats.AOEMaxTargets = aoe.MaxTargets or stats.AOEMaxTargets
 			stats.AOEFalloff = aoe.DamageFalloff or 0
 		end
@@ -928,6 +935,10 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 	stats.PulseDamage = math.floor(stats.PulseDamage * 10 + 0.5) / 10
 	stats.Income = math.floor(stats.Income + 0.5)
 	stats.CritChance = math.clamp(stats.CritChance, 0, GuardianConfig.Combat.MaxCritChance)
+	-- Een ring zo groot als de range (Radius = "Range") groeit mee met range-upgrades.
+	if radiusFollowsRange then
+		stats.SplashRadius += stats.Range
+	end
 	-- Een lijn of kegel zonder eigen lengte groeit mee met de range.
 	if lengthFollowsRange and stats.AOELength > 0 then
 		stats.AOELength = stats.Range
@@ -1278,7 +1289,7 @@ function GuardianConfig.Validate(): { string }
 					problem("onbekend AOE.Type " .. tostring(aoeType))
 				end
 				for _, field in ipairs({ "Radius", "Width", "Length", "ChainRange", "Cooldown", "DOTDamage", "DOTDuration" }) do
-					if aoe[field] ~= nil and not isNumber(aoe[field], 0) then
+					if aoe[field] ~= nil and not isNumber(aoe[field], 0) and not (field == "Radius" and aoe[field] == "Range") then
 						problem("AOE." .. field .. " moet een getal van 0 of meer zijn")
 					end
 				end
@@ -1300,7 +1311,7 @@ function GuardianConfig.Validate(): { string }
 				if aoe.Center ~= nil and aoe.Center ~= "Target" and aoe.Center ~= "Self" then
 					problem("AOE.Center moet Target of Self zijn")
 				end
-				if (aoeType == "Circle" or aoeType == "Persistent") and not isNumber(aoe.Radius, 0.1) then
+				if (aoeType == "Circle" or aoeType == "Persistent") and not isNumber(aoe.Radius, 0.1) and aoe.Radius ~= "Range" then
 					problem("AOE.Radius is nodig voor " .. aoeType)
 				end
 				if aoeType == "Chain" and not (isNumber(aoe.MaxTargets, 2) and isNumber(aoe.ChainRange, 0.1)) then
