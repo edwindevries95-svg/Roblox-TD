@@ -27,6 +27,7 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Testlijst mijlpaal 1** (`Development/Mijlpaal1-Testlijst.md`): alles wat sinds de laatste Studio-test gebouwd is (Guardian-database, AOE 1-4, vuurring, Studio-test Grimspore, issue #1, BUG-010 en battle-start 1-4), met de importbestanden en de stappen in Studio, alleen en met twee spelers.
 - **Battle-start stap 4: snelheid 1x/2x** (Architectuurvoorstel 8.2 punt 7). Backup vooraf: branch `backup/voor-battlestart4`. Nog niet getest in Studio.
   - Eén spelklok voor de hele server (`GameClock`, nieuw). Vijanden (lopen, branden, genezen, slow, stun), aanvallen van Guardians, lava en DoT, bosses en het verloop van de waves (spawns, pauzes) lopen allemaal via deze klok. Op 2x gaat alles twee keer zo snel; de schade per aanval verandert niet.
   - Niet versneld: de plaatstijd en het aftellen vóór "BATTLE START!", de speltimer, de terugweg naar de lobby, opslaan, ranglijsten en rate limits.

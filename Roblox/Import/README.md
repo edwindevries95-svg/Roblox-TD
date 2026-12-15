@@ -7,7 +7,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
-| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig`, `MapConfig`, `ProfileConfig` en `ShopConfig` |
+| `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig`, `GuardianModels`, `MapConfig`, `ProfileConfig`, `ShopConfig`, `EconomyConfig` en `SoundConfig` |
 | `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met alle services, en het Script `WaveManager` |
 | `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain`, map `Controllers` en map `UI` (met `UITheme`) |
 
