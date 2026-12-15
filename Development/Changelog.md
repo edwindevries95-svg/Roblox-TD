@@ -19,6 +19,7 @@
 - 14-12-2026: BUG-004 getest en goedgekeurd (volledig potje, Defeat in wave 5). Alle vier de bugs uit de audit zijn nu opgelost en getest.
 
 ### Opgelost
+- **BUG-011 / issue #1 (Laag):** gif- en lavaplassen, de vuurring, de golf en de AOE-debugcirkel zoeken nu de echte vloer op met een raycast recht omlaag (vijanden, Guardians en je eigen personage tellen niet mee). Een plas is iets dikker (0,3) en ligt met de bovenkant 0,15 boven de vloer, dus hij zakt niet meer weg en flikkert niet. Backup vooraf: branch `backup/voor-issue1`. Nog niet getest in Studio.
 - **BUG-010 (Laag):** het 3D-model in de kistenkaart, het Team-scherm en de plaatskaarten wordt nu ingekaderd op alleen de zichtbare onderdelen (`UITheme.ModelView`). Een onzichtbare Root of Muzzle die ver weg staat, maakt het model niet meer piepklein. Nog niet getest in Studio.
 - **BUG-004 (Laag):** het verloop van een potje is nu in te stellen in `WaveConfig.Match` en wordt gestart door de nieuwe WaveService. Een potje eindigt nu ook: Victory, Defeat of Stopped.
 - **BUG-003 (Middel):** vijanden die het einde van het pad halen, doen nu hun `BaseDamage` als schade aan de basis (100 levens). Bij 0 levens is het potje verloren (Defeat) en worden alle vijanden verwijderd.

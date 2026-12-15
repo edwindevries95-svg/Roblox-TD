@@ -4467,6 +4467,40 @@ local function makeEffectPart(name: string, size: Vector3, color: Color3): Part
 	return part
 end
 
+-- De hoogte van de vloer onder een punt (issue #1). Kijkt recht omlaag en slaat vijanden,
+-- Guardians en je eigen personage over (effecten hebben CanQuery uit). Lukt dat niet, dan de oude
+-- schatting: fallbackDrop studs onder het punt.
+local GROUND_RAY_UP = 2
+local GROUND_RAY_DOWN = 40
+local function groundY(position: Vector3, fallbackDrop: number): number
+	local exclude = {}
+	for _, name in ipairs({ "ActiveEnemies", "ActiveGuardians", "Waypoints" }) do
+		local folder = Workspace:FindFirstChild(name)
+		if folder then
+			table.insert(exclude, folder)
+		end
+	end
+	local localPlayer = game:GetService("Players").LocalPlayer
+	if localPlayer and localPlayer.Character then
+		table.insert(exclude, localPlayer.Character)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	local origin = position + Vector3.new(0, GROUND_RAY_UP, 0)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -(GROUND_RAY_UP + GROUND_RAY_DOWN), 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return position.Y - fallbackDrop
+end
+
+-- Een plat schijfje (cilinder) dat net boven de vloer ligt, met de bovenkant op lift studs.
+local function onGround(position: Vector3, thickness: number, lift: number, fallbackDrop: number): CFrame
+	local y = groundY(position, fallbackDrop) + lift - thickness / 2
+	return CFrame.new(position.X, y, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+end
+
 local function destroyAfter(part: Instance, seconds: number)
 	task.delay(seconds, function()
 		part:Destroy()
@@ -4510,7 +4544,7 @@ local function slam(at: Vector3, radius: number, color: Color3)
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Transparency = 0.3
 	-- Een cilinder ligt standaard op zijn zij; 90 graden draaien maakt hem plat.
-	ring.CFrame = CFrame.new(at.X, at.Y - 1.5, at.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = onGround(at, 0.3, 0.25, 1.5)
 	ring.Parent = Workspace
 
 	local duration = 0.3
@@ -4570,7 +4604,7 @@ local function pulse(center: Vector3, radius: number, color: Color3)
 	local ring = makeEffectPart("Pulse", Vector3.new(0.2, 2, 2), color)
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Transparency = 0.5
-	ring.CFrame = CFrame.new(center.X, center.Y - 1.8, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = onGround(center, 0.2, 0.2, 1.8)
 	ring.Parent = Workspace
 	local duration = 0.4
 	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -4621,10 +4655,11 @@ local function mortar(from: Vector3, to: Vector3, color: Color3, stats, poolColo
 			local lavaDuration = if stats then stats.LavaDuration else 0
 			if lavaDuration > 0 then
 				local diameter = math.max(radius, 3) * 2
-				local pool = makeEffectPart(if isFlask then "PoisonPool" else "LavaPool", Vector3.new(0.2, diameter, diameter), poolColor or Color3.fromRGB(255, 80, 10))
+				-- Iets dikker en met de bovenkant 0,15 boven de vloer: zakt niet weg en flikkert niet.
+				local pool = makeEffectPart(if isFlask then "PoisonPool" else "LavaPool", Vector3.new(0.3, diameter, diameter), poolColor or Color3.fromRGB(255, 80, 10))
 				pool.Shape = Enum.PartType.Cylinder
 				pool.Transparency = 0.35
-				pool.CFrame = CFrame.new(to.X, to.Y - 1.9, to.Z) * CFrame.Angles(0, 0, math.rad(90))
+				pool.CFrame = onGround(to, 0.3, 0.15, 1.9)
 				pool.Parent = Workspace
 				TweenService:Create(pool, TweenInfo.new(lavaDuration, Enum.EasingStyle.Linear), { Transparency = 1 }):Play()
 				destroyAfter(pool, lavaDuration)
@@ -4716,9 +4751,9 @@ local function onGuardianFired(model, from, to, shape)
 	elseif effect == "Slam" then
 		local at = to
 		if stats and stats.AOECenter == "Self" and typeof(model) == "Instance" and model:IsA("Model") then
-			-- Vuurring rond de Guardian zelf (Lavahamer). slam() legt de ring 1,5 lager.
+			-- Vuurring rond de Guardian zelf (Lavahamer). slam() zoekt de vloer eronder.
 			local boxCFrame, boxSize = model:GetBoundingBox()
-			at = Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 1.6, boxCFrame.Position.Z)
+			at = Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 1.5, boxCFrame.Position.Z)
 		end
 		slam(at, stats and stats.SplashRadius or 4, color)
 	elseif effect == "Slash" then
@@ -5206,7 +5241,7 @@ local function onAOEDebug(guardianId, shapes, hits)
 		if type(shape) == "table" and isFiniteVector(origin) then
 			if shape.Type == "Circle" and type(shape.Radius) == "number" then
 				local diameter = shape.Radius * 2
-				debugPart("AOEDebugCircle", Vector3.new(0.2, diameter, diameter), CFrame.new(origin.X, origin.Y - 1.5, origin.Z) * CFrame.Angles(0, 0, math.rad(90)), Enum.PartType.Cylinder)
+				debugPart("AOEDebugCircle", Vector3.new(0.2, diameter, diameter), onGround(origin, 0.2, 0.3, 1.5), Enum.PartType.Cylinder)
 			elseif (shape.Type == "Line" or shape.Type == "Cone") and isFiniteVector(shape.Direction) and type(shape.Length) == "number" then
 				local direction = Vector3.new(shape.Direction.X, 0, shape.Direction.Z)
 				if direction.Magnitude > 1e-3 then
