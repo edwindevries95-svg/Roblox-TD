@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "test zijn goed". Fase A stap 1 (profiel versie 2, sessie-lock, valuta's) getest.
 - 15-12-2026: eigenaar: "Tests zijn goed". Uitgebreide lobby Prism Haven, ranglijsten en "Mijn scores" getest.
 - 15-12-2026: eigenaar: "tests zijn goed". Team-scherm "Jouw Guardians" getest.
 - 15-12-2026: eigenaar: "de testresultaten waren goed". Geluid getest.
@@ -22,7 +23,19 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
-- **Fase A stap 1: veilig profiel (versie 2), sessie-lock en valuta's.** Nog niet getest in Studio.
+- **Fase A stap 2: uitgebreide Guardian-database.** Nog niet getest in Studio.
+  - Backup vooraf: branch `backup/voor-fase-A2` op GitHub.
+  - Geen schade-, range-, prijs- of andere gameplaywaarden veranderd. Bestaande ID's zijn niet veranderd.
+  - **Elementen** (Flame, Frost, Verdant, Storm, Radiant, Void) staan in `GuardianConfig.Elements`, met kleur en "sterk tegen". Iedere Guardian heeft een `Element`; Kael heeft ook een `SecondaryElement` (Void). Elementen hebben nog geen effect op schade.
+  - **9 rarities:** Common, Uncommon, Rare, Epic, Legendary, Mythic (getoond als "Mythical"), Celestial, Divine en Secret. Oude profielen blijven werken: de ID `Mythic` blijft.
+  - **Evolutiestadia** (`EvolutionStages`): Base (tot level 20), Awakened (tot 40, +10%) en Ascended (tot 60, +15%). Alleen de gegevens; evolueren zelf komt in Fase C.
+  - **Herkomst** (`ObtainableFrom`, `IsLimited`, `IsExclusive`): exclusieve of limited Guardians komen nooit uit een kist. De server waarschuwt bij het starten als een kist een kans heeft op een rarity zonder Guardians.
+  - **Guardian-packs:** nieuwe Guardians kunnen als losse ModuleScript in `ReplicatedStorage.Modules.GuardianPacks` staan. Ze komen automatisch in het spel, het Team-scherm en de kisten. Een dubbele ID wordt overgeslagen met een melding.
+  - **`GuardianConfig.Validate`** controleert alle Guardians bij het starten. In de Output: `Guardian-database: N Guardians, M problemen`.
+  - **Nieuw `GuardianModels`:** zoekt het model van een Guardian (ook per stadium, bijvoorbeeld `Lyra_Awakened`). Ontbreekt het model, dan komt er een kristallen placeholder, zodat er nooit een fout komt.
+  - Team-scherm: de regel onder de naam toont nu "RARITY · Rol · Element". De rarity-filters tonen alleen rarities die in het spel zitten.
+  - `EconomyConfig`: Coins voor een dubbele Celestial (4.000), Divine (8.000) en Secret (10.000).
+- **Fase A stap 1: veilig profiel (versie 2), sessie-lock en valuta's.** Getest 15-12-2026.
   - Backup vooraf: branch `backup/voor-fase-A1` op GitHub (de code van vóór deze stap).
   - **Profielversie 2** (`ProfileConfig.Version`). Nieuw: `ProfileMigrations` zet oude profielen om bij het laden. Voor het omzetten wordt het oude profiel één keer bewaard in DataStore `SR_PlayerData_Backup_v1` (sleutel `Player_<UserId>_v1`). Er gaat niets verloren: Coins, Guardians, levels, team, kisten, aankopen en statistieken blijven gelijk.
   - Een profiel dat nieuwer is dan de code (bijvoorbeeld na terugzetten van oude code) wordt nooit opgeslagen.

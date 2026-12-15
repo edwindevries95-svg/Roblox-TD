@@ -8,6 +8,22 @@
 
 	Startwaarden uit het GDD (hoofdstuk 4 en 5). De Boogschutter heeft de waarden van een
 	Common DPS-Guardian (gelijk aan Thornling).
+
+	Dit is DE Guardian-database (Fase A stap 2), gemaakt voor honderden Guardians:
+	- De sleutel (bijvoorbeeld "Boogschutter") is het permanente Guardian-ID. Dat staat in de
+	  opgeslagen profielen: NOOIT veranderen of hergebruiken. Een andere naam in beeld kan via
+	  DisplayName.
+	- Nieuwe Guardians kunnen hier, of in een eigen ModuleScript in de map
+	  ReplicatedStorage > Modules > GuardianPacks (bijvoorbeeld één pack per wereld of seizoen).
+	  Een pack geeft een tabel terug: { [GuardianId] = { ...dezelfde velden... } }.
+	- Nieuwe rarities en elementen: alleen een regel in Rarities/RarityOrder of Elements erbij.
+	- Bij het opstarten controleert de server alle gegevens (GuardianConfig.Validate). Fouten
+	  komen als waarschuwing in de Output.
+
+	Velden uit de opdracht en waar ze staan:
+	  BaseDamage = Damage, AttackSpeed = 1 / AttackInterval, SpecialAbility = Ability (of Role),
+	  Model = ModelName, EvolutionStages = Evolution, MasteryLevels = Mastery,
+	  AvailableSkins = Skins, UnlockRequirements, ObtainableFrom, IsLimited, IsExclusive.
 ]]
 
 local GuardianConfig = {}
@@ -28,6 +44,22 @@ local GuardianConfig = {}
 --   Effect          hoe de client de aanval tekent: "Arrow", "Bolt", "Slam" of "Slash"
 --   EffectColor     kleur van dat effect
 --   Burns           true = vuurschade (houdt de genezing van een Mossmender tegen)
+--   Rarity          sleutel uit GuardianConfig.Rarities (intern "Mythic", in beeld "Mythical")
+--   Element         sleutel uit GuardianConfig.Elements; SecondaryElement (optioneel) voor een tweede
+--   Role, Description  rol en uitleg in beeld
+--   Ability         (optioneel) { Name, Description }: de speciale vaardigheid in beeld
+--   Evolution       (optioneel) per stadium uit GuardianConfig.EvolutionStages een tabel
+--                   { DisplayName, ModelName, Ability }. Ontbreekt iets, dan geldt de standaard:
+--                   model "<ModelName>_<Stadium>" (bijvoorbeeld "Kael_Awakened"), en zolang dat
+--                   model er niet is het basismodel of een placeholder (zie GuardianModels).
+--   Variants        (optioneel) lijst met toegestane varianten; nil = alle standaardvarianten
+--   Skins           (optioneel) lijst met skin-ID's
+--   Animations      (optioneel) { Idle = "rbxassetid://...", Attack = "rbxassetid://..." }
+--   Mastery         (optioneel) eigen mastery-instellingen; nil = de standaard (komt in Fase C)
+--   ObtainableFrom  (optioneel) lijst uit GuardianConfig.ObtainSources; nil = { "Boxes" }
+--   IsLimited       (optioneel) true = alleen tijdelijk te krijgen (event, seizoen)
+--   IsExclusive     (optioneel) true = alleen als beloning (bijvoorbeeld top 10); nooit uit een kist
+--   UnlockRequirements (optioneel) tabel, bijvoorbeeld { World = "FrostfallKingdom" }
 --   Paths           de twee upgradepaden (A en B) vanaf upgrade 3. Per upgrade-niveau de
 --                   aanpassingen bovenop de algemene upgrades (zie GuardianConfig.Upgrades):
 --                   DamageMult, RangeMult, RangeAdd, IntervalMult (lager = sneller), Targets,
@@ -37,6 +69,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Boogschutter",
 		ModelName = "Boogschutter",
 		Rarity = "Common",
+		Element = "Verdant",
 		Role = "Schade op één doel",
 		Description = "Goedkoop en betrouwbaar. De ruggengraat van ieder team.",
 		Cost = 200,
@@ -68,6 +101,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Lavahamer",
 		ModelName = "Lavahamer",
 		Rarity = "Common",
+		Element = "Flame",
 		Role = "Splash",
 		Description = "Slaat op de grond en raakt iedereen rond het doel. Vuur: Mossmenders genezen niet.",
 		Cost = 350,
@@ -101,6 +135,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Kristalmagiër",
 		ModelName = "Kristalmagier",
 		Rarity = "Common",
+		Element = "Frost",
 		Role = "Vertragen",
 		Description = "Magische schoten die vijanden 30% langzamer maken.",
 		Cost = 250,
@@ -134,6 +169,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Gehoornde Ridder",
 		ModelName = "GehoorndeRidder",
 		Rarity = "Uncommon",
+		Element = "Radiant",
 		Role = "Sterk van dichtbij",
 		Description = "Veel schade op één doel, kort bereik. Goed tegen tanks.",
 		Cost = 400,
@@ -168,6 +204,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Sparkwright",
 		ModelName = "Sparkwright",
 		Rarity = "Uncommon",
+		Element = "Storm",
 		Role = "Kettingbliksem",
 		Description = "Bliksem springt naar 3 vijanden (-15% schade per sprong).",
 		Cost = 400,
@@ -200,6 +237,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Mossback Tender",
 		ModelName = "MossbackTender",
 		Rarity = "Uncommon",
+		Element = "Verdant",
 		Role = "Essence verdienen",
 		Description = "Valt niet aan. Geeft na iedere wave Essence: 60 / 120 / 195 / 285 / 390 per upgrade.",
 		Kind = "Farm",
@@ -232,6 +270,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Brakka",
 		ModelName = "Brakka",
 		Rarity = "Rare",
+		Element = "Verdant",
 		Role = "Stunnen en splash",
 		Description = "Stenen golem. Splash rond het doel; iedere 3e klap staan vijanden 1 seconde stil.",
 		Cost = 550,
@@ -264,6 +303,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Lyra Coldwhisper",
 		ModelName = "Lyra",
 		Rarity = "Rare",
+		Element = "Frost",
 		Role = "Sluipschutter",
 		Description = "Zeer lange range en zware schoten. +25% schade tegen vertraagde vijanden.",
 		Cost = 650,
@@ -295,6 +335,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Hexa",
 		ModelName = "Hexa",
 		Rarity = "Rare",
+		Element = "Void",
 		Role = "Vijanden verzwakken",
 		Description = "Elke treffer: vijand krijgt 4% meer schade van alles (max 5 keer, 4 seconden).",
 		Cost = 500,
@@ -327,6 +368,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Seraphine",
 		ModelName = "Seraphine",
 		Rarity = "Epic",
+		Element = "Radiant",
 		Role = "Team versterken",
 		Description = "Valt niet aan. Guardians binnen haar gouden cirkel doen +15% schade en krijgen +10% range.",
 		Kind = "Support",
@@ -360,6 +402,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Ignar Cindermaw",
 		ModelName = "Ignar",
 		Rarity = "Epic",
+		Element = "Flame",
 		Role = "Splash + lava",
 		Description = "Mortier met splash. De inslag laat 4 seconden lava achter: 10 schade per seconde. Lava brandt: Mossmenders genezen niet. Schiet niet dichterbij dan 8 studs.",
 		Cost = 700, -- GDD: 1.000
@@ -394,6 +437,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Vesper",
 		ModelName = "Vesper",
 		Rarity = "Legendary",
+		Element = "Void",
 		Role = "Afmaken",
 		Description = "Snelle zware slagen. Vijanden onder 12% HP worden direct gedood.",
 		Cost = 1000, -- GDD: 1.400
@@ -424,6 +468,7 @@ GuardianConfig.Guardians = {
 		DisplayName = "Sylvaran",
 		ModelName = "Sylvaran",
 		Rarity = "Legendary",
+		Element = "Verdant",
 		Role = "Schadeveld (constant)",
 		Description = "Wortelveld: alle vijanden in de cirkel krijgen 20 schade per seconde en lopen 40% langzamer.",
 		Kind = "Aura",
@@ -456,6 +501,8 @@ GuardianConfig.Guardians = {
 		DisplayName = "Kael",
 		ModelName = "Kael",
 		Rarity = "Mythic",
+		Element = "Radiant",
+		SecondaryElement = "Void", -- GDD: Radiant/Void
 		Role = "Hybride",
 		Description = "Twee kronen. Eén vijand: 125 schade per 1,6 s. Drie of meer: een lichtgolf van 25 schade per 0,5 s op iedereen in range.",
 		Kind = "Hybrid",
@@ -511,19 +558,60 @@ GuardianConfig.TargetModeNames = {
 	Closest = "Dichtstbij",
 }
 
--- Rarities (GDD hoofdstuk 6): kleur en hoeveel er per speler op het veld mogen.
--- Een Guardian met een eigen MaxOnField gebruikt die waarde.
-GuardianConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
+-- Rarities (GDD hoofdstuk 6), van laag naar hoog: kleur en hoeveel er per speler op het veld
+-- mogen. Een Guardian met een eigen MaxOnField gebruikt die waarde.
+-- Nieuwe rarity: een regel in RarityOrder en in Rarities. Interne ID's (sleutels) nooit
+-- veranderen; DisplayName mag wel.
+GuardianConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Celestial", "Divine", "Secret" }
 GuardianConfig.Rarities = {
 	Common = { DisplayName = "Common", Color = Color3.fromRGB(200, 200, 205), MaxOnField = 6 },
 	Uncommon = { DisplayName = "Uncommon", Color = Color3.fromRGB(90, 210, 110), MaxOnField = 5 },
 	Rare = { DisplayName = "Rare", Color = Color3.fromRGB(80, 150, 255), MaxOnField = 4 },
 	Epic = { DisplayName = "Epic", Color = Color3.fromRGB(180, 90, 255), MaxOnField = 3 },
 	Legendary = { DisplayName = "Legendary", Color = Color3.fromRGB(255, 200, 60), MaxOnField = 2 },
-	Mythic = { DisplayName = "Mythic", Color = Color3.fromRGB(255, 80, 150), MaxOnField = 1 },
+	Mythic = { DisplayName = "Mythical", Color = Color3.fromRGB(255, 80, 150), MaxOnField = 1 }, -- intern "Mythic" (opgeslagen data)
+	Celestial = { DisplayName = "Celestial", Color = Color3.fromRGB(185, 225, 255), MaxOnField = 1 },
+	Divine = { DisplayName = "Divine", Color = Color3.fromRGB(255, 240, 175), MaxOnField = 1 },
+	Secret = { DisplayName = "Secret", Color = Color3.fromRGB(235, 55, 70), MaxOnField = 1 },
 }
 
+-- Elementen (GDD hoofdstuk 4). StrongAgainst: +25% schade tegen dat element. Dat wordt in een
+-- latere stap gebruikt; vijanden hebben nog geen element, dus nu heeft het nog geen effect.
+GuardianConfig.ElementOrder = { "Flame", "Frost", "Verdant", "Storm", "Radiant", "Void" }
+GuardianConfig.Elements = {
+	Flame = { DisplayName = "Flame", Color = Color3.fromRGB(255, 120, 50), StrongAgainst = "Verdant" },
+	Frost = { DisplayName = "Frost", Color = Color3.fromRGB(140, 210, 255), StrongAgainst = "Flame" },
+	Verdant = { DisplayName = "Verdant", Color = Color3.fromRGB(90, 220, 120), StrongAgainst = "Storm" },
+	Storm = { DisplayName = "Storm", Color = Color3.fromRGB(255, 230, 90), StrongAgainst = "Frost" },
+	Radiant = { DisplayName = "Radiant", Color = Color3.fromRGB(255, 245, 200), StrongAgainst = "Void" },
+	Void = { DisplayName = "Void", Color = Color3.fromRGB(150, 70, 230), StrongAgainst = "Radiant" },
+}
+
+-- Evolutiestadia (GDD hoofdstuk 7). De echte evolutie komt in Fase C; hier staan alleen de
+-- stadia, zodat iedere Guardian er nu al gegevens en modellen voor kan krijgen.
+GuardianConfig.EvolutionStages = {
+	{ Id = "Base", DisplayName = "Base", MaxLevel = 20, StatBonus = 0 },
+	{ Id = "Awakened", DisplayName = "Awakened", MaxLevel = 40, StatBonus = 0.10 },
+	{ Id = "Ascended", DisplayName = "Ascended", MaxLevel = 60, StatBonus = 0.15 },
+}
+
+-- Manieren om een Guardian te krijgen. "Boxes" = uit kisten en eieren. Alleen Guardians met
+-- "Boxes" (en zonder IsExclusive of IsLimited) kunnen uit een kist komen.
+GuardianConfig.ObtainSources = {
+	Starter = "Startset",
+	Boxes = "Kisten en eieren",
+	Quest = "Quests",
+	Event = "Events",
+	Season = "Seizoensbeloning",
+	Fusion = "Fusion",
+	Achievement = "Achievements",
+	Boss = "Boss-drop",
+}
+GuardianConfig.DefaultObtainableFrom = { "Boxes" }
+
 -- Volgorde in lijsten (team kiezen, knoppen). Ook de volgorde van de knoppen onderin.
+-- Guardians die hier niet staan (bijvoorbeeld uit een GuardianPack) komen er vanzelf
+-- achter, op rarity en daarna op naam.
 GuardianConfig.ButtonOrder = {
 	"Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder", "Sparkwright", "MossbackTender",
 	"Brakka", "Lyra", "Hexa", "Seraphine", "Ignar", "Vesper", "Sylvaran", "Kael",
@@ -662,5 +750,269 @@ function GuardianConfig.GetSellValue(invested: number, sameWave: boolean): numbe
 	local factor = if sameWave then GuardianConfig.SellRefundSameWave else GuardianConfig.SellRefund
 	return math.floor(invested * factor)
 end
+
+--------------------------------------------------------------------------------
+-- Guardian-packs: extra Guardians uit ReplicatedStorage > Modules > GuardianPacks
+--------------------------------------------------------------------------------
+
+-- Problemen die bij het samenvoegen gevonden zijn (Validate meldt ze).
+local packProblems: { string } = {}
+
+local function loadPacks()
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local modules = ReplicatedStorage:FindFirstChild("Modules")
+	local packs = modules and modules:FindFirstChild("GuardianPacks")
+	if not packs then
+		return
+	end
+	local children = packs:GetChildren()
+	table.sort(children, function(a, b)
+		return a.Name < b.Name
+	end)
+	for _, pack in ipairs(children) do
+		if pack:IsA("ModuleScript") then
+			local ok, result = pcall(require, pack)
+			if not ok or type(result) ~= "table" then
+				table.insert(packProblems, string.format("pack %s kon niet geladen worden: %s", pack.Name, tostring(result)))
+			else
+				for guardianId, data in pairs(result) do
+					if type(guardianId) ~= "string" or type(data) ~= "table" then
+						table.insert(packProblems, string.format("pack %s: ongeldige regel", pack.Name))
+					elseif GuardianConfig.Guardians[guardianId] then
+						table.insert(packProblems, string.format("pack %s: ID %s bestaat al (overgeslagen)", pack.Name, guardianId))
+					else
+						GuardianConfig.Guardians[guardianId] = data
+					end
+				end
+			end
+		end
+	end
+end
+
+local function rarityRank(guardianId: string): number
+	local data = GuardianConfig.Guardians[guardianId]
+	return data and table.find(GuardianConfig.RarityOrder, data.Rarity) or 0
+end
+
+-- ButtonOrder: alleen bestaande ID's, en ontbrekende Guardians achteraan (rarity, dan naam).
+local function completeButtonOrder()
+	local order, seen = {}, {}
+	for _, guardianId in ipairs(GuardianConfig.ButtonOrder) do
+		if GuardianConfig.Guardians[guardianId] and not seen[guardianId] then
+			seen[guardianId] = true
+			table.insert(order, guardianId)
+		end
+	end
+	local extra = {}
+	for guardianId in pairs(GuardianConfig.Guardians) do
+		if not seen[guardianId] then
+			table.insert(extra, guardianId)
+		end
+	end
+	table.sort(extra, function(a, b)
+		local ra, rb = rarityRank(a), rarityRank(b)
+		if ra ~= rb then
+			return ra < rb
+		end
+		local na = tostring(GuardianConfig.Guardians[a].DisplayName or a)
+		local nb = tostring(GuardianConfig.Guardians[b].DisplayName or b)
+		if na ~= nb then
+			return na < nb
+		end
+		return a < b
+	end)
+	for _, guardianId in ipairs(extra) do
+		table.insert(order, guardianId)
+	end
+	GuardianConfig.ButtonOrder = order
+end
+
+--------------------------------------------------------------------------------
+-- Opzoeken (met standaardwaarden)
+--------------------------------------------------------------------------------
+
+function GuardianConfig.GetRarity(guardianId: string)
+	local data = GuardianConfig.Guardians[guardianId]
+	return data and GuardianConfig.Rarities[data.Rarity]
+end
+
+-- Element-tabellen van een Guardian: { eerste, tweede? }
+function GuardianConfig.GetElements(guardianId: string)
+	local data = GuardianConfig.Guardians[guardianId]
+	local list = {}
+	if data then
+		for _, key in ipairs({ data.Element, data.SecondaryElement }) do
+			if GuardianConfig.Elements[key] then
+				table.insert(list, GuardianConfig.Elements[key])
+			end
+		end
+	end
+	return list
+end
+
+-- Aanvallen per seconde (AttackSpeed), 0 als hij niet aanvalt.
+function GuardianConfig.GetAttackSpeed(guardianId: string): number
+	local data = GuardianConfig.Guardians[guardianId]
+	if not data or type(data.AttackInterval) ~= "number" or data.AttackInterval <= 0 then
+		return 0
+	end
+	return 1 / data.AttackInterval
+end
+
+-- Naam van het model in ReplicatedStorage > GuardianTemplates (standaard: het ID).
+function GuardianConfig.GetModelName(guardianId: string): string
+	local data = GuardianConfig.Guardians[guardianId]
+	return (data and data.ModelName) or guardianId
+end
+
+-- Alle evolutiestadia van een Guardian, met standaardwaarden ingevuld:
+-- { Id, DisplayName, ModelName, StatBonus, MaxLevel, Ability }
+function GuardianConfig.GetStages(guardianId: string)
+	local data = GuardianConfig.Guardians[guardianId]
+	if not data then
+		return {}
+	end
+	local baseName = data.DisplayName or guardianId
+	local baseModel = GuardianConfig.GetModelName(guardianId)
+	local overrides = if type(data.Evolution) == "table" then data.Evolution else {}
+	local stages = {}
+	for index, stage in ipairs(GuardianConfig.EvolutionStages) do
+		local own = if type(overrides[stage.Id]) == "table" then overrides[stage.Id] else {}
+		table.insert(stages, {
+			Id = stage.Id,
+			DisplayName = own.DisplayName or (if index == 1 then baseName else stage.DisplayName .. " " .. baseName),
+			ModelName = own.ModelName or (if index == 1 then baseModel else baseModel .. "_" .. stage.Id),
+			StatBonus = stage.StatBonus,
+			MaxLevel = stage.MaxLevel,
+			Ability = own.Ability or data.Ability,
+		})
+	end
+	return stages
+end
+
+-- Eén stadium (nil of onbekend = het eerste stadium).
+function GuardianConfig.GetStage(guardianId: string, stageId: string?)
+	local stages = GuardianConfig.GetStages(guardianId)
+	for _, stage in ipairs(stages) do
+		if stage.Id == stageId then
+			return stage
+		end
+	end
+	return stages[1]
+end
+
+function GuardianConfig.GetObtainableFrom(guardianId: string): { string }
+	local data = GuardianConfig.Guardians[guardianId]
+	if data and type(data.ObtainableFrom) == "table" then
+		return data.ObtainableFrom
+	end
+	return GuardianConfig.DefaultObtainableFrom
+end
+
+-- Mag deze Guardian uit een kist of ei komen? Exclusieve en limited Guardians nooit.
+function GuardianConfig.CanDropFromBoxes(guardianId: string): boolean
+	local data = GuardianConfig.Guardians[guardianId]
+	if not data or data.IsExclusive or data.IsLimited then
+		return false
+	end
+	return table.find(GuardianConfig.GetObtainableFrom(guardianId), "Boxes") ~= nil
+end
+
+-- Rarities waar minstens één Guardian van bestaat (voor filters in schermen).
+function GuardianConfig.GetRaritiesInUse(): { string }
+	local used = {}
+	for _, data in pairs(GuardianConfig.Guardians) do
+		used[data.Rarity] = true
+	end
+	local list = {}
+	for _, rarityId in ipairs(GuardianConfig.RarityOrder) do
+		if used[rarityId] then
+			table.insert(list, rarityId)
+		end
+	end
+	return list
+end
+
+--------------------------------------------------------------------------------
+-- Controle van alle gegevens
+--------------------------------------------------------------------------------
+
+local function isNumber(value, minimum: number): boolean
+	return type(value) == "number" and value == value and value >= minimum and value < math.huge
+end
+
+-- Geeft een lijst met problemen (leeg = alles in orde). De server toont ze bij het starten.
+function GuardianConfig.Validate(): { string }
+	local problems = table.clone(packProblems)
+	local seenRarity = {}
+	for _, rarityId in ipairs(GuardianConfig.RarityOrder) do
+		if seenRarity[rarityId] then
+			table.insert(problems, "rarity dubbel in RarityOrder: " .. rarityId)
+		end
+		seenRarity[rarityId] = true
+		if not GuardianConfig.Rarities[rarityId] then
+			table.insert(problems, "rarity zonder gegevens: " .. rarityId)
+		end
+	end
+	local stageIds = {}
+	for _, stage in ipairs(GuardianConfig.EvolutionStages) do
+		stageIds[stage.Id] = true
+	end
+	for guardianId, data in pairs(GuardianConfig.Guardians) do
+		local function problem(text: string)
+			table.insert(problems, string.format("%s: %s", guardianId, text))
+		end
+		if not string.match(guardianId, "^[%w_]+$") or #guardianId > 50 then
+			problem("ID mag alleen letters, cijfers en _ bevatten (max 50 tekens)")
+		end
+		if type(data.DisplayName) ~= "string" or data.DisplayName == "" then
+			problem("DisplayName ontbreekt")
+		end
+		if not seenRarity[data.Rarity] then
+			problem("onbekende Rarity " .. tostring(data.Rarity))
+		end
+		if not GuardianConfig.Elements[data.Element] then
+			problem("onbekend of ontbrekend Element " .. tostring(data.Element))
+		end
+		if data.SecondaryElement ~= nil and not GuardianConfig.Elements[data.SecondaryElement] then
+			problem("onbekend SecondaryElement " .. tostring(data.SecondaryElement))
+		end
+		for _, field in ipairs({ "Cost", "Damage", "AttackInterval", "Range" }) do
+			if not isNumber(data[field], 0) then
+				problem(field .. " moet een getal van 0 of meer zijn")
+			end
+		end
+		if data.ModelName ~= nil and type(data.ModelName) ~= "string" then
+			problem("ModelName moet tekst zijn")
+		end
+		if data.ObtainableFrom ~= nil then
+			if type(data.ObtainableFrom) ~= "table" then
+				problem("ObtainableFrom moet een lijst zijn")
+			else
+				for _, source in ipairs(data.ObtainableFrom) do
+					if not GuardianConfig.ObtainSources[source] then
+						problem("onbekende ObtainableFrom " .. tostring(source))
+					end
+				end
+			end
+		end
+		if data.Evolution ~= nil then
+			if type(data.Evolution) ~= "table" then
+				problem("Evolution moet een tabel zijn")
+			else
+				for stageId in pairs(data.Evolution) do
+					if not stageIds[stageId] then
+						problem("onbekend evolutiestadium " .. tostring(stageId))
+					end
+				end
+			end
+		end
+	end
+	table.sort(problems)
+	return problems
+end
+
+loadPacks()
+completeButtonOrder()
 
 return GuardianConfig

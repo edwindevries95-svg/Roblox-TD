@@ -50,11 +50,13 @@ local openedRemote: RemoteEvent
 -- Trekken
 --------------------------------------------------------------------------------
 
+-- Alleen Guardians die uit een kist mogen komen: niet exclusief, niet limited, en "Boxes" in
+-- ObtainableFrom (GuardianConfig.CanDropFromBoxes). Zo komt een seizoens- of top 10-Guardian nooit uit een kist.
 local function guardiansOfRarity(rarity: string): { string }
 	local list = {}
 	for _, id in ipairs(GuardianConfig.ButtonOrder) do
 		local config = GuardianConfig.Guardians[id]
-		if config and config.Rarity == rarity then
+		if config and config.Rarity == rarity and GuardianConfig.CanDropFromBoxes(id) then
 			table.insert(list, id)
 		end
 	end
@@ -243,11 +245,25 @@ local function handleRequest(player: Player, action, boxId)
 end
 
 -- Eén keer aanroepen bij het opstarten van de server, na DataService.Init.
+-- Klopt wat er in beeld staat? Een kist met een kans op een rarity zonder Guardians die uit
+-- kisten mogen komen, valt terug naar een lagere rarity: dan kloppen de getoonde kansen niet.
+local function checkOdds()
+	for _, boxId in ipairs(ShopConfig.BoxOrder) do
+		local box = ShopConfig.Boxes[boxId]
+		for rarity, chance in pairs(box.Odds) do
+			if chance > 0 and #guardiansOfRarity(rarity) == 0 then
+				warn(LOG_PREFIX, string.format("%s: kans %s%% op %s, maar er is geen %s-Guardian die uit kisten kan komen. Pas de kansen in ShopConfig aan.", boxId, tostring(chance), rarity, rarity))
+			end
+		end
+	end
+end
+
 function ShopService.Init()
 	if initialized then
 		return
 	end
 	initialized = true
+	checkOdds()
 
 	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
 	if not remotes then

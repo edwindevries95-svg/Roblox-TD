@@ -59,6 +59,10 @@ EconomyConfig.Sources = {
 		Epic = 300,
 		Legendary = 800,
 		Mythic = 2000,
+		-- Nieuwe rarities (Fase A stap 2). Deze Guardians komen nog niet uit kisten.
+		Celestial = 4000,
+		Divine = 8000,
+		Secret = 10000,
 	},
 }
 

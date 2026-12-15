@@ -28,6 +28,7 @@ local TweenService = game:GetService("TweenService")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local GuardianModels = require(ModulesFolder:WaitForChild("GuardianModels"))
 local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
@@ -205,8 +206,7 @@ local function showResult(result)
 		for _, child in ipairs(resultView:GetChildren()) do
 			child:Destroy()
 		end
-		local templates = ReplicatedStorage:FindFirstChild("GuardianTemplates")
-		local view = UITheme.ModelView(resultView, templates and templates:FindFirstChild(config.ModelName))
+		local view = UITheme.ModelView(resultView, GuardianModels.GetTemplate(result.GuardianId))
 		view.Size = UDim2.fromScale(1, 1)
 
 		for _, ray in ipairs(rays:GetChildren()) do

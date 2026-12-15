@@ -39,6 +39,7 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local GuardianModels = require(ModulesFolder:WaitForChild("GuardianModels"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 
@@ -257,10 +258,10 @@ function GuardianService.TryPlace(player: Player, guardianId: any, position: any
 	if not DataService.IsInLoadout(player, guardianId) then
 		return false, "Deze Guardian zit niet in je team."
 	end
-	local template = templatesFolder:FindFirstChild(stats.ModelName)
-	if not template or not template:IsA("Model") then
-		warn(LOG_PREFIX, "Geen model gevonden in ReplicatedStorage > GuardianTemplates voor:", stats.ModelName)
-		return false, "Deze Guardian heeft nog geen model."
+	-- Echt model, of een placeholder zolang het model er nog niet is (GuardianModels).
+	local template = GuardianModels.GetTemplate(guardianId)
+	if not template then
+		return false, "Deze Guardian bestaat niet."
 	end
 
 	-- 4. Is de plek geschikt?
@@ -445,6 +446,21 @@ function GuardianService.Init()
 	end
 
 	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates")
+
+	-- Controle van de Guardian-database (Fase A stap 2): fouten als waarschuwing, geen crash.
+	local problems = GuardianConfig.Validate()
+	for _, problem in ipairs(problems) do
+		warn(LOG_PREFIX, "GuardianConfig:", problem)
+	end
+	local missing = GuardianModels.ListMissing()
+	if #missing > 0 then
+		print(LOG_PREFIX, "Nog zonder eigen model (placeholder wordt gebruikt):", table.concat(missing, ", "))
+	end
+	local count = 0
+	for _ in pairs(GuardianConfig.Guardians) do
+		count += 1
+	end
+	print(string.format("%s Guardian-database: %d Guardians, %d problemen", LOG_PREFIX, count, #problems))
 
 	-- De server maakt de Remotes (GDD hoofdstuk 16).
 	local remotes = ReplicatedStorage:FindFirstChild("Remotes")

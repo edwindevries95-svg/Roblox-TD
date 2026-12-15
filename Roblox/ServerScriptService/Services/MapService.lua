@@ -51,6 +51,7 @@ local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
 local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local GuardianModels = require(ModulesFolder:WaitForChild("GuardianModels"))
 local LobbyKit = require(game:GetService("ServerScriptService"):WaitForChild("Services"):WaitForChild("LobbyKit"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
@@ -731,11 +732,10 @@ local function buildLibrary(folder: Instance, center: Vector3)
 	prompt:SetAttribute("Kiosk", "Team")
 
 	-- Beelden van Guardians langs het plein (als de modellen er zijn).
-	local templates = ReplicatedStorage:FindFirstChild("GuardianTemplates")
 	local statues = { { "Vesper", -33, -9 }, { "Sylvaran", -33, 9 }, { "Seraphine", -41, -10.5 }, { "Ignar", -41, 10.5 } }
 	for _, entry in ipairs(statues) do
-		local guardian = GuardianConfig.Guardians[entry[1]]
-		local template = if guardian and templates then templates:FindFirstChild(guardian.ModelName) else nil
+		-- Alleen een echt model als beeld (geen placeholder); anders alleen de sokkel.
+		local template = if GuardianModels.HasModel(entry[1]) then GuardianModels.GetTemplate(entry[1]) else nil
 		local base = center + Vector3.new(entry[2], 0.1, entry[3])
 		LobbyKit.Statue(area, base, center + Vector3.new(entry[2], 0, 0), template, K.Jade)
 	end

@@ -34,6 +34,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local GuardianModels = require(ModulesFolder:WaitForChild("GuardianModels"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
@@ -132,9 +133,8 @@ local function rarityRank(guardianId: string): number
 end
 
 local function modelView(parent: Instance, guardianId: string): ViewportFrame
-	local config = GuardianConfig.Guardians[guardianId]
-	local template = if config and templatesFolder then templatesFolder:FindFirstChild(config.ModelName) else nil
-	return UITheme.ModelView(parent, template)
+	-- Echt model, of een placeholder zolang het model er nog niet is (GuardianModels).
+	return UITheme.ModelView(parent, GuardianModels.GetTemplate(guardianId))
 end
 
 local function showMessage(text: string, color: Color3?)
@@ -370,7 +370,12 @@ local function refreshDetails()
 	local owned = ProfileController.Owns(guardianId)
 	detailsStroke.Color = color
 	detailsName.Text = config.DisplayName
-	detailsRarity.Text = string.format("%s  ·  %s", string.upper(rarity and rarity.DisplayName or "?"), config.Role or "")
+	local elementNames = {}
+	for _, element in ipairs(GuardianConfig.GetElements(guardianId)) do
+		table.insert(elementNames, element.DisplayName)
+	end
+	local elementText = if #elementNames > 0 then "  ·  " .. table.concat(elementNames, "/") else ""
+	detailsRarity.Text = string.format("%s  ·  %s%s", string.upper(rarity and rarity.DisplayName or "?"), config.Role or "", elementText)
 	detailsRarity.TextColor3 = color
 	detailsStats.Text = statLines(guardianId)
 	detailsText.Text = (config.Description or "") .. (if owned then "" else "\nNog niet in bezit: te vinden in kisten.")
@@ -809,8 +814,9 @@ local function buildToolbar()
 	layout.Padding = UDim.new(0, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = filters
+	-- Alleen rarities waar Guardians van bestaan (er zijn er 9; zo blijven de knoppen leesbaar).
 	local keys = { "Alle" }
-	for _, key in ipairs(GuardianConfig.RarityOrder) do
+	for _, key in ipairs(GuardianConfig.GetRaritiesInUse()) do
 		table.insert(keys, key)
 	end
 	local width = math.floor((LEFT_WIDTH - 6 * (#keys - 1)) / #keys)

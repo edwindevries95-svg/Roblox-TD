@@ -31,6 +31,7 @@ local Workspace = game:GetService("Workspace")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local GuardianModels = require(ModulesFolder:WaitForChild("GuardianModels"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
@@ -257,9 +258,9 @@ local function startPlacing(guardianId: string)
 	stopPlacing()
 
 	local stats = GuardianConfig.Guardians[guardianId]
-	local template = templatesFolder:FindFirstChild(stats.ModelName)
-	if not template or not template:IsA("Model") then
-		showMessage("Deze Guardian heeft nog geen model.", INVALID_COLOR)
+	local template = GuardianModels.GetTemplate(guardianId) -- echt model of placeholder
+	if not template then
+		showMessage("Deze Guardian bestaat niet.", INVALID_COLOR)
 		return
 	end
 
@@ -388,7 +389,7 @@ local function rebuildButtons(loadout: { string })
 			stroke.Color = rarityColor
 			button.Parent = lift
 
-			local view = UITheme.ModelView(button, templatesFolder:FindFirstChild(stats.ModelName))
+			local view = UITheme.ModelView(button, GuardianModels.GetTemplate(guardianId))
 			view.Position = UDim2.fromOffset(4, 6)
 			view.Size = UDim2.new(1, -8, 0, 70)
 

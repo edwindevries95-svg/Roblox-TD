@@ -1,6 +1,6 @@
 # Architectuurvoorstel: werelden, Endless en Guardian-progressie
 
-Status: **goedgekeurd door de eigenaar (15-12-2026)**, met de besluiten in deel 5. Fase A stap 1 is gebouwd (wacht op Studio-test).
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, met de besluiten in deel 5. Fase A stap 1 is getest (15-12-2026). Fase A stap 2 is gebouwd (wacht op Studio-test).
 Datum: 15-12-2026.
 
 Dit document voegt twee opdrachten van de eigenaar samen:
