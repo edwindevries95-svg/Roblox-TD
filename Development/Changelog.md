@@ -23,6 +23,20 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **AOE-stap 2: gebiedsaanvallen als configuratie (`AOE`-tabel).** Nog niet getest in Studio.
+  - Per Guardian een optionele tabel `AOE`, met deze velden: `Type` (Circle, Chain, Persistent; Line, Cone en Global in stap 3), `Enabled`, `Radius`, `Center` (Target/Self), `Width`, `Length`, `Angle`, `MaxTargets`, `Damage`, `DamageFalloff`, `ChainRange`, `Cooldown`, `DOTDamage`, `DOTDuration`, `DOTInterval`, `VisualEffect` en `Animation`. Algemene standaardwaarden staan in `GuardianConfig.Combat`.
+  - Omgezet naar de nieuwe tabel, **met dezelfde getallen**: Lavahamer (cirkel 5), Brakka (cirkel 6), Ignar (cirkel 6 + lava 10/s, 4 s) en Sparkwright (ketting 3, −15% per sprong, 9 studs).
+  - Bewijs dat niets veranderd is:
+    - de vergelijkingstest geeft dezelfde 959 treffers en dezelfde HP;
+    - alle stats op het scherm zijn gelijk voor alle 14 Guardians, upgrades 0-4, beide paden en met levelbonus (280 combinaties).
+  - Nieuw, alleen als een Guardian het instelt:
+    - afname naar de rand;
+    - maximaal aantal doelen;
+    - schadedeel voor gebiedstreffers;
+    - cirkel rond de Guardian zelf;
+    - cooldown voor de gebiedsaanval (tussendoor alleen het doel);
+    - blijvend gebied zonder inslag (Persistent), met eigen tik-tijd.
+  - De oude losse velden (`SplashRadius`, `ChainCount` enzovoort) werken nog. `Validate` meldt het als een Guardian beide gebruikt, en controleert alle AOE-waarden.
 - **AOE-stap 1: wie deed de schade, potje-ID, Critical Hits en schade-overzicht.** Nog niet getest in Studio.
   - Backup vooraf: branch `backup/voor-AOE`.
   - **Geen combatwaarden veranderd.** Een vergelijkingstest liet oude en nieuwe code dezelfde 41 situaties spelen: alle 14 Guardians, upgrade 0 en upgrade 4 via pad A en via pad B, met Seraphine erbij, tegen 8 soorten vijanden. Alle 959 treffers en de HP aan het eind zijn exact gelijk.

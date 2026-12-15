@@ -37,7 +37,11 @@ local GuardianConfig = {}
 --   Range           bereik in studs (gemeten vanaf het midden van de Guardian, in de breedte)
 --   MaxOnField      hoeveel van deze Guardian één speler tegelijk mag hebben (GDD: Common 6)
 --   Targets         op hoeveel vijanden hij tegelijk schiet (standaard 1)
---   SplashRadius    (optioneel) schade aan alle vijanden binnen deze straal rond het doel
+--   AOE             (optioneel) gebiedsaanval, zie "AOE-tabel" hieronder. Nieuwe Guardians
+--                   gebruiken deze tabel. De oude losse velden (SplashRadius, ChainCount,
+--                   ChainFalloff, ChainRange, LavaDps, LavaDuration) werken nog, maar niet
+--                   samen met een AOE-tabel.
+--   SplashRadius    (oud, optioneel) schade aan alle vijanden binnen deze straal rond het doel
 --   SlowPercent     (optioneel) hoeveel procent langzamer een geraakte vijand loopt
 --   SlowDuration    (optioneel) hoe lang die vertraging duurt, in seconden. Slows stapelen
 --                   niet: de sterkste telt (GDD hoofdstuk 5, Frostpup).
@@ -60,6 +64,33 @@ local GuardianConfig = {}
 --   IsLimited       (optioneel) true = alleen tijdelijk te krijgen (event, seizoen)
 --   IsExclusive     (optioneel) true = alleen als beloning (bijvoorbeeld top 10); nooit uit een kist
 --   UnlockRequirements (optioneel) tabel, bijvoorbeeld { World = "FrostfallKingdom" }
+--
+-- AOE-tabel (GuardianConfig.AOETypes):
+--   Type            "Circle"     cirkel rond het doel (of rond de Guardian met Center = "Self")
+--                   "Chain"      springt van vijand naar vijand
+--                   "Persistent" laat alleen een gebied achter dat schade doet (geen inslag)
+--                   "Line"       rechthoek vanaf de Guardian richting het doel
+--                   "Cone"       kegel vanaf de Guardian richting het doel
+--                   "Global"     iedere vijand op het veld (begrensd door MaxTargets)
+--   Enabled         (optioneel) false = de AOE staat uit, de Guardian valt gewoon één doel aan
+--   Radius          straal in studs (Circle, Persistent)
+--   Center          "Target" (standaard) of "Self" (Circle)
+--   Width, Length   breedte en lengte in studs (Line; Length ook voor Cone). Standaard
+--                   Length = de range van de Guardian, Width = 2
+--   Angle           openingshoek in graden (Cone, standaard 60)
+--   MaxTargets      maximaal aantal vijanden per aanval. Bij Chain: het aantal sprongen
+--                   inclusief het eerste doel. Standaard Combat.MaxAreaTargets
+--   Damage          schade van de gebiedstreffers als deel van de aanvalsschade (standaard 1)
+--   DamageFalloff   0-1. Circle, Line, Cone: zoveel minder schade aan de rand (lineair).
+--                   Chain: zoveel minder per sprong
+--   ChainRange      hoe ver een sprong mag zijn (Chain)
+--   Cooldown        (optioneel) seconden tussen twee gebiedsaanvallen; daartussen valt de
+--                   Guardian alleen zijn doel aan. Standaard 0 = iedere aanval
+--   DOTDamage, DOTDuration, DOTInterval  (optioneel) gebied dat blijft liggen op de plek van
+--                   de inslag: DOTDamage per seconde, DOTDuration seconden lang, iedere
+--                   DOTInterval seconden een tik (standaard Combat.DotInterval)
+--   VisualEffect, Animation  (optioneel) naam van het effect en de animatie voor de client
+--
 --   CritEnabled     (optioneel) true = deze Guardian kan Critical Hits doen. Standaard uit.
 --   CritChance      (optioneel) kans op een crit per aanval, 0-1 (0,1 = 10%). Telt alleen met CritEnabled.
 --   CritMultiplier  (optioneel) schade bij een crit (1,5 = +50%). Standaard Combat.DefaultCritMultiplier.
@@ -117,7 +148,7 @@ GuardianConfig.Guardians = {
 		Range = 9,
 		MaxOnField = 5,
 		Targets = 1,
-		SplashRadius = 5,
+		AOE = { Type = "Circle", Radius = 5 },
 		Effect = "Slam",
 		EffectColor = Color3.fromRGB(255, 110, 30),
 		Burns = true, -- vuurschade: houdt de genezing van een Mossmender tegen
@@ -218,9 +249,7 @@ GuardianConfig.Guardians = {
 		Damage = 15, -- was 10 (power-budget)
 		AttackInterval = 1.3,
 		Range = 12,
-		ChainCount = 3,
-		ChainFalloff = 0.15,
-		ChainRange = 9,
+		AOE = { Type = "Chain", MaxTargets = 3, DamageFalloff = 0.15, ChainRange = 9 },
 		Effect = "Chain",
 		EffectColor = Color3.fromRGB(120, 200, 255),
 		Paths = {
@@ -284,7 +313,7 @@ GuardianConfig.Guardians = {
 		Damage = 50, -- was 30 (power-budget)
 		AttackInterval = 2.5,
 		Range = 8,
-		SplashRadius = 6,
+		AOE = { Type = "Circle", Radius = 6 },
 		StunEvery = 3,
 		StunDuration = 1,
 		Effect = "Slam",
@@ -417,9 +446,7 @@ GuardianConfig.Guardians = {
 		AttackInterval = 3.0,
 		Range = 26,
 		MinRange = 8,
-		SplashRadius = 6,
-		LavaDps = 10,
-		LavaDuration = 4,
+		AOE = { Type = "Circle", Radius = 6, DOTDamage = 10, DOTDuration = 4 },
 		Effect = "Mortar",
 		EffectColor = Color3.fromRGB(255, 90, 20),
 		Burns = true, -- vuurschade: houdt de genezing van een Mossmender tegen
@@ -642,6 +669,20 @@ GuardianConfig.Combat = {
 	DefaultCritMultiplier = 1.5, -- crit-schade als een Guardian zelf geen CritMultiplier heeft
 	MaxCritChance = 1, -- hoger kan niet, ook niet met upgrades
 	MaxAreaTargets = 100, -- maximaal aantal vijanden dat één gebiedsaanval raakt
+	DotInterval = 0.5, -- seconden tussen twee tikken van een blijvend gebied (lava)
+	MinPoolRadius = 3, -- een blijvend gebied is minstens zo groot (studs)
+	DefaultLineWidth = 2, -- studs
+	DefaultConeAngle = 60, -- graden
+}
+
+-- De soorten gebiedsaanvallen (AOE.Type). "Ultimate" komt met de evolutie (Fase C).
+GuardianConfig.AOETypes = {
+	Circle = "Cirkel",
+	Chain = "Ketting",
+	Persistent = "Blijvend gebied",
+	Line = "Lijn",
+	Cone = "Kegel",
+	Global = "Hele veld",
 }
 
 -- Regels voor plaatsen (GDD hoofdstuk 3 en 16).
@@ -657,6 +698,16 @@ GuardianConfig.Placement = {
 --------------------------------------------------------------------------------
 -- Rekenfuncties. Server en client gebruiken dezelfde, zodat het scherm klopt met wat de server doet.
 --------------------------------------------------------------------------------
+
+-- De AOE-tabel van een Guardian, of nil (geen tabel, of Enabled = false).
+function GuardianConfig.GetAOE(guardianId: string)
+	local base = GuardianConfig.Guardians[guardianId]
+	local aoe = base and base.AOE
+	if type(aoe) ~= "table" or aoe.Enabled == false or GuardianConfig.AOETypes[aoe.Type] == nil then
+		return nil
+	end
+	return aoe
+end
 
 -- De stats van een Guardian op een bepaald upgrade-niveau (0-4) met pad "A", "B" of nil.
 -- Geeft een tabel met alle stats terug (Damage, Range, AttackInterval, Targets, SplashRadius,
@@ -699,10 +750,53 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 		PulseDamage = base.PulseDamage or 0,
 		PulseInterval = base.PulseInterval or 0,
 		PulseMinEnemies = base.PulseMinEnemies or 0,
+		AOEType = "None",
+		AOECenter = "Target",
+		AOEWidth = 0,
+		AOELength = 0,
+		AOEAngle = 0,
+		AOEMaxTargets = GuardianConfig.Combat.MaxAreaTargets,
+		AOEDamage = 1,
+		AOEFalloff = 0,
+		AOECooldown = 0,
+		DOTInterval = GuardianConfig.Combat.DotInterval,
+		AOEVisualEffect = nil,
+		AOEAnimation = nil,
 		CritChance = if base.CritEnabled == true then (base.CritChance or 0) else 0,
 		CritMultiplier = base.CritMultiplier or GuardianConfig.Combat.DefaultCritMultiplier,
 		BossDamageMultiplier = base.BossDamageMultiplier or 1,
 	}
+	-- AOE-tabel → dezelfde stats als de oude velden, zodat upgrades, scherm en effecten
+	-- precies zo blijven werken.
+	local aoe = GuardianConfig.GetAOE(guardianId)
+	if aoe then
+		local aoeType = aoe.Type
+		stats.AOEType = aoeType
+		stats.AOECenter = if aoe.Center == "Self" then "Self" else "Target"
+		if aoeType == "Chain" then
+			stats.ChainCount = aoe.MaxTargets or 0
+			stats.ChainFalloff = aoe.DamageFalloff or 0
+			stats.ChainRange = aoe.ChainRange or 0
+		else
+			stats.SplashRadius = if aoeType == "Circle" or aoeType == "Persistent" then (aoe.Radius or 0) else 0
+			stats.AOEMaxTargets = aoe.MaxTargets or stats.AOEMaxTargets
+			stats.AOEFalloff = aoe.DamageFalloff or 0
+		end
+		stats.AOEWidth = if aoeType == "Line" then (aoe.Width or GuardianConfig.Combat.DefaultLineWidth) else 0
+		stats.AOELength = if aoeType == "Line" or aoeType == "Cone" then (aoe.Length or stats.Range) else 0
+		stats.AOEAngle = if aoeType == "Cone" then (aoe.Angle or GuardianConfig.Combat.DefaultConeAngle) else 0
+		stats.AOEDamage = aoe.Damage or 1
+		stats.AOECooldown = aoe.Cooldown or 0
+		if aoe.DOTDamage and aoe.DOTDuration then
+			stats.LavaDps = aoe.DOTDamage
+			stats.LavaDuration = aoe.DOTDuration
+		end
+		stats.DOTInterval = aoe.DOTInterval or stats.DOTInterval
+		stats.AOEVisualEffect = aoe.VisualEffect
+		stats.AOEAnimation = aoe.Animation
+	end
+	local lengthFollowsRange = aoe ~= nil and aoe.Length == nil
+
 	for upgradeLevel = 1, math.min(level, GuardianConfig.MaxUpgrade) do
 		local changes = { GuardianConfig.Upgrades[upgradeLevel] }
 		if upgradeLevel >= GuardianConfig.PathChoiceLevel and path and base.Paths and base.Paths[path] then
@@ -752,6 +846,20 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 	stats.PulseDamage = math.floor(stats.PulseDamage * 10 + 0.5) / 10
 	stats.Income = math.floor(stats.Income + 0.5)
 	stats.CritChance = math.clamp(stats.CritChance, 0, GuardianConfig.Combat.MaxCritChance)
+	-- Een lijn of kegel zonder eigen lengte groeit mee met de range.
+	if lengthFollowsRange and stats.AOELength > 0 then
+		stats.AOELength = stats.Range
+	end
+	-- Het soort aanval na upgrades (een upgrade kan splash geven of de ketting weghalen).
+	if stats.AOEType == "None" then
+		if stats.SplashRadius > 0 then
+			stats.AOEType = "Circle"
+		elseif stats.ChainCount > 1 then
+			stats.AOEType = "Chain"
+		end
+	elseif stats.AOEType == "Chain" and stats.ChainCount <= 1 then
+		stats.AOEType = if stats.SplashRadius > 0 then "Circle" else "None"
+	end
 	return stats
 end
 
@@ -1013,6 +1121,59 @@ function GuardianConfig.Validate(): { string }
 				for _, source in ipairs(data.ObtainableFrom) do
 					if not GuardianConfig.ObtainSources[source] then
 						problem("onbekende ObtainableFrom " .. tostring(source))
+					end
+				end
+			end
+		end
+		if data.AOE ~= nil then
+			local aoe = data.AOE
+			if type(aoe) ~= "table" then
+				problem("AOE moet een tabel zijn")
+			else
+				local aoeType = aoe.Type
+				if aoeType == "Ultimate" then
+					problem("AOE.Type Ultimate komt pas met de evolutie (Fase C)")
+				elseif GuardianConfig.AOETypes[aoeType] == nil then
+					problem("onbekend AOE.Type " .. tostring(aoeType))
+				end
+				for _, field in ipairs({ "Radius", "Width", "Length", "ChainRange", "Cooldown", "DOTDamage", "DOTDuration" }) do
+					if aoe[field] ~= nil and not isNumber(aoe[field], 0) then
+						problem("AOE." .. field .. " moet een getal van 0 of meer zijn")
+					end
+				end
+				if aoe.Damage ~= nil and not isNumber(aoe.Damage, 0) then
+					problem("AOE.Damage moet een getal van 0 of meer zijn")
+				end
+				if aoe.DamageFalloff ~= nil and not (isNumber(aoe.DamageFalloff, 0) and aoe.DamageFalloff <= 1) then
+					problem("AOE.DamageFalloff moet tussen 0 en 1 liggen")
+				end
+				if aoe.MaxTargets ~= nil and not (isNumber(aoe.MaxTargets, 1) and aoe.MaxTargets % 1 == 0) then
+					problem("AOE.MaxTargets moet een heel getal van 1 of meer zijn")
+				end
+				if aoe.DOTInterval ~= nil and not isNumber(aoe.DOTInterval, 0.05) then
+					problem("AOE.DOTInterval moet minstens 0,05 seconde zijn")
+				end
+				if aoe.Angle ~= nil and not (isNumber(aoe.Angle, 1) and aoe.Angle <= 360) then
+					problem("AOE.Angle moet tussen 1 en 360 graden liggen")
+				end
+				if aoe.Center ~= nil and aoe.Center ~= "Target" and aoe.Center ~= "Self" then
+					problem("AOE.Center moet Target of Self zijn")
+				end
+				if (aoeType == "Circle" or aoeType == "Persistent") and not isNumber(aoe.Radius, 0.1) then
+					problem("AOE.Radius is nodig voor " .. aoeType)
+				end
+				if aoeType == "Chain" and not (isNumber(aoe.MaxTargets, 2) and isNumber(aoe.ChainRange, 0.1)) then
+					problem("AOE Chain heeft MaxTargets (2 of meer) en ChainRange nodig")
+				end
+				if aoeType == "Persistent" and not (isNumber(aoe.DOTDamage, 0.01) and isNumber(aoe.DOTDuration, 0.1)) then
+					problem("AOE Persistent heeft DOTDamage en DOTDuration nodig")
+				end
+				if (aoe.DOTDamage == nil) ~= (aoe.DOTDuration == nil) then
+					problem("AOE: DOTDamage en DOTDuration horen bij elkaar")
+				end
+				for _, old in ipairs({ "SplashRadius", "ChainCount", "ChainFalloff", "ChainRange", "LavaDps", "LavaDuration" }) do
+					if data[old] ~= nil then
+						problem("gebruik AOE of het oude veld " .. old .. ", niet allebei")
 					end
 				end
 			end

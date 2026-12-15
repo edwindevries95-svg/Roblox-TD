@@ -425,8 +425,7 @@ local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 
 local MUZZLE_FALLBACK_HEIGHT = 3 -- studs boven de grond als een model geen Muzzle-part heeft
-local MAX_AREA_TARGETS = 100
-local LAVA_TICK = 0.5 -- seconden tussen twee keer lavaschade
+local MAX_AREA_TARGETS = 100 -- Aura en Pulse (zelfde als GuardianConfig.Combat.MaxAreaTargets)
 local LOG_PREFIX = "[CombatService]"
 
 local CombatService = {}
@@ -449,7 +448,7 @@ local function burns(record): boolean
 	return base ~= nil and base.Burns == true
 end
 
--- Lavaplassen van Ignar: { Position, Radius, Dps, TimeLeft, TickTimer }
+-- Blijvende gebieden (lava van Ignar, AOE met DOT): { Position, Radius, Dps, TimeLeft, Interval, TickTimer, Burns, Source }
 local lavaPools = {}
 
 --------------------------------------------------------------------------------
@@ -543,7 +542,7 @@ end
 -- Aanvallen
 --------------------------------------------------------------------------------
 
--- Een gewone aanval op één of meer doelen, met alle extra's.
+-- Een gewone aanval op één of meer doelen, met alle extra's en de gebiedsaanval (AOE).
 local function attackProjectile(record, stats, damageFactor: number, range: number): boolean
 	local targets = EnemyService.FindTargets(record.Position, range, record.TargetMode, stats.Targets, stats.MinRange)
 	if #targets == 0 then
@@ -555,11 +554,14 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	faceTarget(record, targets[1].Root.Position)
 	local muzzlePosition = getMuzzlePosition(record)
 	local stunNow = stats.StunEvery > 0 and record.AttackCount % stats.StunEvery == 0
-	local alreadyHit = {}
+	local alreadyHit = {} -- iedere vijand maximaal één keer per aanval
 	local isBurning = burns(record)
 	local isCrit, critFactor = rollCrit(stats)
-	local attackType = if stats.SplashRadius > 0 then "Circle" elseif stats.ChainCount > 1 then "Chain" else "Single"
-	local source = newSource(record, stats, attackType, isCrit)
+	-- Gebiedsaanval klaar? Met AOE.Cooldown valt de Guardian tussendoor alleen zijn doel aan.
+	local areaReady = stats.AOECooldown <= 0 or (record.AOECooldownLeft or 0) <= 0
+	local aoeType = if areaReady then stats.AOEType else "None"
+	local source = newSource(record, stats, if aoeType == "None" then "Single" else aoeType, isCrit)
+	local usedArea = false
 
 	local function hit(enemy, amount: number, hitType: string)
 		if alreadyHit[enemy.Model] then
@@ -582,36 +584,59 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
 	end
 
+	-- Schade aan alle vijanden in een gebied, met afname naar de rand (DamageFalloff).
+	-- distanceOf geeft per vijand 0 (midden) tot 1 (rand).
+	local function hitArea(list, amount: number, distanceOf)
+		for _, enemy in ipairs(list) do
+			local enemyDamage = amount
+			if stats.AOEFalloff > 0 then
+				enemyDamage *= 1 - stats.AOEFalloff * math.clamp(distanceOf(enemy), 0, 1)
+			end
+			hit(enemy, enemyDamage, "AOE")
+		end
+		usedArea = true
+	end
+
 	local damage = stats.Damage * damageFactor
 	if isCrit then
 		damage *= critFactor
 	end
+	local areaDamage = if stats.AOEDamage ~= 1 then damage * stats.AOEDamage else damage
+
 	for _, target in ipairs(targets) do
 		local targetPosition = target.Root.Position
-		if stats.SplashRadius > 0 then
-			for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_AREA_TARGETS)) do
-				hit(nearby, damage, "AOE")
-			end
+		if aoeType == "Persistent" then
+			-- Geen inslag: alleen het gebied hieronder doet schade.
+			usedArea = true
+		elseif areaReady and stats.SplashRadius > 0 then
+			local center = if stats.AOECenter == "Self" then record.Position else targetPosition
+			local radius = stats.SplashRadius
+			hitArea(EnemyService.FindTargets(center, radius, "First", stats.AOEMaxTargets), areaDamage, function(enemy)
+				return horizontalDistance(enemy.Root.Position, center) / radius
+			end)
 		else
 			hit(target, damage, "Normal")
 		end
 		fire(record, muzzlePosition, targetPosition)
 
-		-- Lava blijft liggen op de plek van de inslag.
-		if stats.LavaDps > 0 and stats.LavaDuration > 0 then
+		-- Een gebied dat blijft liggen op de plek van de inslag (lava van Ignar).
+		if areaReady and stats.LavaDps > 0 and stats.LavaDuration > 0 then
 			table.insert(lavaPools, {
 				Position = targetPosition,
-				Radius = math.max(stats.SplashRadius, 3),
+				Radius = math.max(stats.SplashRadius, GuardianConfig.Combat.MinPoolRadius),
 				Dps = stats.LavaDps * damageFactor,
 				TimeLeft = stats.LavaDuration,
-				TickTimer = LAVA_TICK,
-				-- Eigen bron zonder crit: lava telt voor deze Guardian, maar doet nooit crits.
+				Interval = stats.DOTInterval,
+				TickTimer = stats.DOTInterval,
+				Burns = isBurning,
+				-- Eigen bron zonder crit: het gebied telt voor deze Guardian, maar doet nooit crits.
 				Source = newSource(record, stats, "Persistent", false),
 			})
+			usedArea = true
 		end
 
 		-- Kettingbliksem: spring naar de dichtstbijzijnde vijand die nog niet geraakt is.
-		if stats.ChainCount > 1 then
+		if areaReady and stats.ChainCount > 1 then
 			local from = targetPosition
 			local chainDamage = damage
 			for _ = 2, stats.ChainCount do
@@ -631,7 +656,11 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 				fire(record, from, nextPosition)
 				from = nextPosition
 			end
+			usedArea = true
 		end
+	end
+	if usedArea and stats.AOECooldown > 0 then
+		record.AOECooldownLeft = stats.AOECooldown
 	end
 	return true
 end
@@ -664,6 +693,9 @@ local function stepGuardian(record, deltaTime: number, guardians)
 	local kind = stats.Kind
 	if kind == "Support" or kind == "Farm" then
 		return
+	end
+	if record.AOECooldownLeft and record.AOECooldownLeft > 0 then
+		record.AOECooldownLeft -= deltaTime
 	end
 	-- Uitgeschakeld door de grondslag van een Colossus.
 	if record.DisabledTime and record.DisabledTime > 0 then
@@ -710,9 +742,9 @@ local function stepLava(deltaTime: number)
 		pool.TimeLeft -= deltaTime
 		pool.TickTimer -= deltaTime
 		if pool.TickTimer <= 0 then
-			pool.TickTimer += LAVA_TICK
+			pool.TickTimer += pool.Interval
 			for _, target in ipairs(EnemyService.FindTargets(pool.Position, pool.Radius, "First", MAX_AREA_TARGETS)) do
-				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK, nil, true, pool.Source, "DoT")
+				EnemyService.DealDamage(target.Model, pool.Dps * pool.Interval, nil, pool.Burns, pool.Source, "DoT")
 			end
 		end
 		if pool.TimeLeft <= 0 then
