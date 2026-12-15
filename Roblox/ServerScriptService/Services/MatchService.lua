@@ -280,6 +280,7 @@ local function awardCoins(result: string, lastWave: number?)
 	for _, player in ipairs(Players:GetPlayers()) do
 		if testMode or player:GetAttribute("Location") == ARENA then
 			player:SetAttribute("LastXP", awardXP(player, result, wavesCleared))
+			DataService.RecordMatch(player, result, wavesCleared)
 			if coins > 0 then
 				DataService.AddCoins(player, coins, result)
 			else

@@ -25,6 +25,8 @@ Huidige scripts:
 | `ServerScriptService/Services/CombatService.lua` | ServerScriptService > Services > CombatService | ModuleScript |
 | `ServerScriptService/Services/BossService.lua` | ServerScriptService > Services > BossService | ModuleScript |
 | `ServerScriptService/Services/DataService.lua` | ServerScriptService > Services > DataService | ModuleScript |
+| `ServerScriptService/Services/LeaderboardService.lua` | ServerScriptService > Services > LeaderboardService | ModuleScript |
+| `ServerScriptService/Services/LobbyKit.lua` | ServerScriptService > Services > LobbyKit | ModuleScript |
 | `ServerScriptService/Services/GuardianService.lua` | ServerScriptService > Services > GuardianService | ModuleScript |
 | `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |
 | `ServerScriptService/Services/EssenceService.lua` | ServerScriptService > Services > EssenceService | ModuleScript |
@@ -36,6 +38,7 @@ Huidige scripts:
 | `StarterPlayer/StarterPlayerScripts/ClientMain.client.lua` | StarterPlayer > StarterPlayerScripts > ClientMain | LocalScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/HUDController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > HUDController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/LoadoutController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > LoadoutController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/LobbyController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > LobbyController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/PlacementController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > PlacementController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/ProfileController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > ProfileController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/SelectionController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > SelectionController | ModuleScript |
@@ -56,4 +59,5 @@ Bestandsnamen: `Naam.lua` is een ModuleScript, `Naam.server.lua` een Script, `Na
 - Alleen in de testmodus (`WaveConfig.Match.AutoStart = true`): `Workspace > Waypoints` uit `Import/TestSetup/`, met Parts `1`, `2`, `3`, ...
 - Optioneel: `Workspace > PlacementZones` met Parts. Bestaat die map, dan mag je alleen daarop Guardians plaatsen.
 - Spelersdata: DataStore `SR_PlayerData_v1` (Coins, Guardians, team, gratis kisten, aankopen). Werkt in Studio alleen met **Game Settings > Security > Enable Studio Access to API Services** in een gepubliceerde game.
+- Ranglijsten: OrderedDataStores `SR_Victories_v1`, `SR_HighestWave_v1` en `SR_Guardians_v1` (`ProfileConfig.Leaderboards`). Zonder API-toegang tonen de borden alleen de spelers in de server; er komt dan één waarschuwing in de Output.
 - Robux: een Developer Product voor de Prismakist. Het nummer staat in `ShopConfig.Boxes.Prismakist.ProductId` (0 = nog niet ingesteld).

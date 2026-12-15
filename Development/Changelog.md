@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "tests zijn goed". Team-scherm "Jouw Guardians" getest.
 - 15-12-2026: eigenaar: "de testresultaten waren goed". Geluid getest.
 - 15-12-2026: eigenaar: "klopt". Levels 1-20 voor Guardians getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Boss Thornmaw getest.
@@ -20,6 +21,19 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **Lobby uitgebreid tot Prism Haven** (`MapService`, nieuw `LobbyKit`). Nog niet getest in Studio.
+  - Het eiland is groter (straal 60, was 45). De randen zijn mee gegroeid.
+  - **Midden:** een plein met een zwevend, draaiend Hartkristal, scherven die eromheen draaien, lantaarns en lichtgevende paden naar alle plekken.
+  - **Spawn (zuid):** een welkomstboog "PRISM HAVEN" en een wegwijzer.
+  - **West, Guardian-bibliotheek:** een toren, zwevende boeken, 4 standbeelden van Guardians en de Teamzuil (zelfde werking als eerst).
+  - **Oost, Kristalwerkplaats:** een hal en de kisten (zelfde werking als eerst), plus 2 oproepmachines die de kistenwinkel openen.
+  - **Noord, Verdant-poort:** een grote poort om de bestaande tegel. Er is geen tweede teleport-systeem.
+  - **Binnenkort:** de 4 gesloten werelden hebben kleinere, inactieve poorten met "Binnenkort".
+  - **Upgrade-schrijn (zuidwest):** opent het Team-scherm bij een Guardian die een level omhoog kan (`LoadoutController.OpenAtLevel`).
+  - **Ranglijsten (noordoost):** 3 borden (Meeste overwinningen, Hoogste wave, Meeste Guardians) en "Mijn scores" (nieuw `LobbyController`).
+  - Draaien en zweven gebeurt bij de speler zelf (`LobbyController`, 1 verbinding, `BulkMoveTo`), niet op de server. Ongeveer 850 onderdelen, allemaal anchored.
+- **Ranglijsten** (nieuw `LeaderboardService`): de server schrijft om de 60 s alleen veranderde cijfers naar een OrderedDataStore, en ook bij weggaan. Om de 120 s leest hij de top 10. Alles staat in pcall; lukt het niet, dan tonen de borden de spelers in de server.
+- **Statistieken** (`DataService`): `Stats.Victories` en `Stats.HighestWave` erbij. `MatchService` roept na elk potje `DataService.RecordMatch` aan. Spelers krijgen de attributen `StatVictories`, `StatHighestWave`, `StatGuardians` en `StatMatches`.
 - **Team-scherm vernieuwd: "Jouw Guardians"** (`LoadoutController`), in de stijl van de game (paars glas, gouden rand, rarity-kleuren):
   - Groter paneel (920 x 580, wordt op een klein scherm samen kleiner) met een teller "Guardians 13 / 14" (in bezit / totaal) en een rode sluitknop.
   - Zoekvak op naam, sorteren (Rarity, Level, Schade, Range, Prijs, Naam), "Toon: alles / in bezit" en filters per rarity. Guardians die je hebt staan altijd vooraan.

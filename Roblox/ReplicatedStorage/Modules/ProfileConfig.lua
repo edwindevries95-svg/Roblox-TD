@@ -61,4 +61,17 @@ end
 -- Automatisch opslaan, in seconden.
 ProfileConfig.AutosaveInterval = 60
 
+-- Ranglijsten in de lobby (LeaderboardService). Een OrderedDataStore per lijst.
+-- Nieuwe naam (bijvoorbeeld _v2) = een lege lijst; de oude blijft bewaard.
+ProfileConfig.Leaderboards = {
+	Stores = {
+		Victories = "SR_Victories_v1",
+		HighestWave = "SR_HighestWave_v1",
+		Guardians = "SR_Guardians_v1",
+	},
+	WriteInterval = 60, -- iedere zoveel seconden veranderde cijfers opslaan
+	RefreshInterval = 120, -- iedere zoveel seconden de borden opnieuw lezen
+	ReadSpacing = 1, -- seconden tussen het lezen van de drie lijsten
+}
+
 return ProfileConfig

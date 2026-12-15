@@ -7,6 +7,8 @@
 	- welke Guardians je hebt (Owned)
 	- je team voor het volgende potje (Loadout, maximaal ProfileConfig.LoadoutSize)
 	- het level en de XP van iedere Guardian (Levels, GDD hoofdstuk 7)
+	- statistieken (Stats): potjes, overwinningen, hoogste wave en geopende kisten. Ook als
+	  speler-attributen StatVictories, StatHighestWave, StatGuardians en StatMatches.
 	- hoeveel gratis kisten je vandaag al opende
 	- welke Robux-aankopen al verwerkt zijn (zodat niemand iets twee keer krijgt)
 
@@ -81,7 +83,7 @@ local function newProfile()
 		Loadout = table.clone(ProfileConfig.StarterGuardians),
 		FreeBoxes = { Day = today(), Used = {} },
 		Purchases = {},
-		Stats = { BoxesOpened = 0, MatchesPlayed = 0 },
+		Stats = { BoxesOpened = 0, MatchesPlayed = 0, Victories = 0, HighestWave = 0 },
 		Levels = {}, -- [guardianId] = { Level = 1, XP = 0 }
 	}
 end
@@ -144,6 +146,14 @@ local function reconcile(data)
 		end
 	end
 	data.Levels = cleanLevels
+	-- Statistieken: altijd hele getallen van 0 of meer (ook in oude profielen zonder deze velden).
+	for key in pairs(fresh.Stats) do
+		local value = tonumber(data.Stats[key]) or 0
+		if value ~= value or value < 0 then
+			value = 0
+		end
+		data.Stats[key] = math.floor(value)
+	end
 	data.Version = ProfileConfig.Version
 	return data
 end
@@ -156,6 +166,24 @@ end
 
 local function publishCoins(player: Player, data)
 	player:SetAttribute("Coins", data.Coins)
+end
+
+local function countOwned(data): number
+	local count = 0
+	for id in pairs(data.Owned) do
+		if GuardianConfig.Guardians[id] then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Statistieken als speler-attributen, zodat de client "Mijn scores" kan tonen.
+local function publishStats(player: Player, data)
+	player:SetAttribute("StatVictories", data.Stats.Victories)
+	player:SetAttribute("StatHighestWave", data.Stats.HighestWave)
+	player:SetAttribute("StatGuardians", countOwned(data))
+	player:SetAttribute("StatMatches", data.Stats.MatchesPlayed)
 end
 
 local function makeSnapshot(player: Player, data)
@@ -223,6 +251,7 @@ local function load(player: Player)
 	profile._NoSave = noSave
 	profiles[player] = profile
 	publishCoins(player, profile)
+	publishStats(player, profile)
 	DataService.ProfileLoaded:Fire(player)
 	DataService.PushSnapshot(player)
 	print(string.format("%s Profiel van %s geladen: %d Coins, %d Guardians", LOG_PREFIX, player.Name, profile.Coins, #makeSnapshot(player, profile).Owned))
@@ -317,6 +346,7 @@ function DataService.GrantGuardian(player: Player, guardianId: string): boolean
 	if #profile.Loadout < ProfileConfig.LoadoutSize then
 		table.insert(profile.Loadout, guardianId)
 	end
+	publishStats(player, profile)
 	DataService.PushSnapshot(player)
 	return true
 end
@@ -464,6 +494,37 @@ function DataService.CountBoxOpened(player: Player)
 	if profile then
 		profile.Stats.BoxesOpened = (profile.Stats.BoxesOpened or 0) + 1
 	end
+end
+
+-- Na ieder potje (MatchService): telt het potje, een overwinning en de hoogste wave.
+-- wavesCleared = aantal gehaalde waves in dit potje.
+function DataService.RecordMatch(player: Player, result: string, wavesCleared: number)
+	local profile = profiles[player]
+	if not profile or type(wavesCleared) ~= "number" or wavesCleared ~= wavesCleared then
+		return
+	end
+	local stats = profile.Stats
+	stats.MatchesPlayed += 1
+	if result == "Victory" then
+		stats.Victories += 1
+	end
+	stats.HighestWave = math.max(stats.HighestWave, math.clamp(math.floor(wavesCleared), 0, 1000))
+	publishStats(player, profile)
+end
+
+-- De cijfers voor de ranglijsten: { Victories, HighestWave, Guardians }, of nil zonder profiel.
+-- Saveable = false bij een tijdelijk profiel (dan niet op de ranglijst zetten).
+function DataService.GetLeaderboardStats(player: Player)
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	return {
+		Victories = profile.Stats.Victories,
+		HighestWave = profile.Stats.HighestWave,
+		Guardians = countOwned(profile),
+		Saveable = not profile._NoSave,
+	}
 end
 
 -- Wacht tot het profiel geladen is (maximaal `timeout` seconden).

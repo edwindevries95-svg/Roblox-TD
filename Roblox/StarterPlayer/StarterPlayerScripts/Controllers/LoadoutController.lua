@@ -3,7 +3,8 @@
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > LoadoutController (ModuleScript)
 
 	Het scherm "Jouw Guardians" (inventaris en team). Openen: de knop "Team" linksboven
-	(alleen in de lobby) of E bij de Teamzuil.
+	(alleen in de lobby), E bij de Teamzuil, of E bij de Upgrade-schrijn (OpenAtLevel: dan
+	staat meteen een Guardian klaar die een level omhoog kan).
 
 	Indeling (paneel van 920 x 580, wordt op een klein scherm samen kleiner):
 	- Kop: titel, teller "Guardians 8 / 14" (in bezit / totaal) en een rode sluitknop.
@@ -628,6 +629,37 @@ function LoadoutController.Open()
 	end
 end
 
+-- Openen vanaf de Upgrade-schrijn: kies meteen een Guardian die een level omhoog kan
+-- (eerst uit je team) en laat het level-vak opvallen. Zelfde level-up als altijd.
+function LoadoutController.OpenAtLevel()
+	LoadoutController.Open()
+	if not panel.Visible then
+		return
+	end
+	local target = nil
+	for _, guardianId in ipairs(draft) do
+		if canLevelUp(guardianId) then
+			target = guardianId
+			break
+		end
+	end
+	if not target then
+		for _, guardianId in ipairs(GuardianConfig.ButtonOrder) do
+			if canLevelUp(guardianId) then
+				target = guardianId
+				break
+			end
+		end
+	end
+	if target then
+		selectGuardian(target)
+		showMessage("Upgrade-schrijn: klik op \"Level up\" om deze Guardian sterker te maken.", Colors.Gold)
+	else
+		showMessage("Upgrade-schrijn: nog geen Guardian met een volle XP-balk. Speel een potje voor XP.", MUTED_COLOR)
+	end
+	UITheme.Bounce(levelBox, 0.12)
+end
+
 function LoadoutController.Close()
 	panel.Visible = false
 	if player:GetAttribute("OpenPanel") == PANEL_NAME then
@@ -1047,8 +1079,11 @@ function LoadoutController.Init()
 	end)
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt)
-		if prompt:GetAttribute("Kiosk") == "Team" then
+		local kiosk = prompt:GetAttribute("Kiosk")
+		if kiosk == "Team" then
 			LoadoutController.Open()
+		elseif kiosk == "Upgrade" then
+			LoadoutController.OpenAtLevel()
 		end
 	end)
 end

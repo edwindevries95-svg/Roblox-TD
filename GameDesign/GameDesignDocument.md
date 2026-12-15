@@ -1013,6 +1013,20 @@ De lobby is een zwevend eiland, **Prism Haven**: het laatste veilige stuk van de
 
 Het midden van de lobby is de Heartshard: een groot gebroken kristal dat bij elke nieuwe wereld een stukje herstelt. Zo zien spelers de voortgang van het verhaal terug in de lobby.
 
+**Gebouwd (prototype, 15-12-2026).** Het eiland heeft straal 60. De indeling (`MapService`, bouwstenen in `LobbyKit`):
+
+| Plek | Wat er staat | Werking |
+| --- | --- | --- |
+| Midden | Plein met zwevend Hartkristal, draaiende scherven, lantaarns | Sfeer; paden naar alle plekken |
+| Zuid | Spawn, welkomstboog "PRISM HAVEN", wegwijzer | Startplek |
+| West | Guardian-bibliotheek: toren, zwevende boeken, standbeelden | Teamzuil opent "Jouw Guardians" (eerste vorm van de Collection Room) |
+| Oost | Kristalwerkplaats: hal, kisten, 2 oproepmachines | Opent de kistenwinkel (eerste vorm van de Summoning Portal) |
+| Noord | Verdant-poort om de wachttegel; 4 kleine poorten "Binnenkort" | Portal Room: op de tegel staan = aftellen naar de map |
+| Zuidwest | Upgrade-schrijn | Opent het Team-scherm bij een Guardian die kan levelen (eerste vorm van de Evolution Chamber) |
+| Noordoost | 3 ranglijstborden + "Mijn scores" | Eerste vorm van de Leaderboard Hall |
+
+Een gesloten wereld zet je open met `Unlocked = true` en een `Map` in `MapConfig.Worlds`; de grote poort verschijnt dan vanzelf.
+
 ### HUD tijdens het potje
 
 | Plek op het scherm | Inhoud |

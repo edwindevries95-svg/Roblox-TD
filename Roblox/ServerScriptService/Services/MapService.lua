@@ -13,14 +13,24 @@
 	  Een oude map Waypoints (bijvoorbeeld van de testopstelling) wordt vervangen.
 	Alles behalve het terrain staat in Workspace > Map.
 
-	Lobby (BuildLobby): een zwevend eiland met gras, paden, bomen en lantaarns, de
-	Heartshard in het midden en een portaal per wereld. Voor ieder portaal ligt een
-	tegel. Wie erop staat, regelt de MatchService (aftelling en dan naar de arena).
-	Een wereld op slot heeft een grijze tegel met "Binnenkort".
-	Aan de oostkant (+X) staat de Kistenhoek: een kist per ShopConfig-kist op een sokkel.
-	Aan de westkant (-X) staat de Teamzuil. Beide hebben een ProximityPrompt (toets E);
-	de client opent dan het scherm (ShopController / LoadoutController).
-	Attributen op de prompt: BoxId (kist) of Kiosk = "Team".
+	Lobby (BuildLobby): Prism Haven, een zwevend eiland in de stijl "gebroken glas en licht".
+	De bouwstenen (kristallen, zuilen, paden, poorten, borden, gebouwen) staan in LobbyKit.
+	- Midden: het plein met de Heartshard, een groot zwevend kristal met scherven eromheen.
+	- Zuid: de spawn en de welkomstpoort "PRISM HAVEN" met een wegwijzer.
+	- Noord: de portalen. Open werelden in het midden (Verdant Gate), werelden op slot
+	  ernaast ("Binnenkort"). Voor ieder portaal ligt een tegel. Wie erop staat, regelt de
+	  MatchService (aftelling en dan naar de arena). Een wereld openzetten: in MapConfig
+	  Unlocked = true en Map = "<mapnaam>"; dan wordt het vanzelf een groot portaal.
+	- Oost: de Kristalwerkplaats met een kist per ShopConfig-kist en twee summon-machines.
+	  Prompts met attribuut BoxId: de client opent de winkel (ShopController).
+	- West: de Guardian-bibliotheek (toren) met de Teamzuil. Prompt met Kiosk = "Team":
+	  de client opent "Jouw Guardians" (LoadoutController).
+	- Zuidwest: de Upgrade-schrijn. Prompt met Kiosk = "Upgrade": "Jouw Guardians" opent bij
+	  het level-vak (zelfde level-up als in het Team-scherm).
+	- Zuidoost: drie ranglijsten. De LeaderboardService vult ze (GetLeaderboards). Prompt met
+	  Kiosk = "Scores" op het middelste bord: je eigen scores (LobbyController).
+	Bewegende delen (draaien, zweven) hebben attributen FX...; de LobbyController (client)
+	laat ze bewegen.
 	Ook het licht (Lighting: zon, waas, bloom) en de wolken worden hier ingesteld.
 
 	Randen (MapConfig.Boundary): om de arena staan vier onzichtbare muren en om de lobby een
@@ -40,11 +50,14 @@ local Workspace = game:GetService("Workspace")
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local MapConfig = require(ModulesFolder:WaitForChild("MapConfig"))
 local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
+local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
+local LobbyKit = require(game:GetService("ServerScriptService"):WaitForChild("Services"):WaitForChild("LobbyKit"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
 
 local LOG_PREFIX = "[MapService]"
 local GROUND_DEPTH = 8 -- dikte van de terrain-laag
 local LOBBY_FLOOR_THICKNESS = 4
+local PLAZA_RADIUS = 16 -- het plein rond de Heartshard
 
 local MapService = {}
 
@@ -53,6 +66,7 @@ local mapFolder: Folder? = nil
 local lobbyFolder: Folder? = nil
 local lobbySpawnPosition: Vector3? = nil
 local queuePads: { { WorldId: string, Part: BasePart, Label: TextLabel } } = {}
+local leaderboards: { { Stat: string, Title: TextLabel, Rows: { TextLabel } } } = {}
 local arenaSpawnPosition: Vector3? = nil
 
 --------------------------------------------------------------------------------
@@ -486,20 +500,6 @@ local function setupLighting()
 	end
 end
 
--- Een rechte strook (pad of rand) tussen twee punten op de vloer.
-local function makeStrip(parent: Instance, name: string, from: Vector3, to: Vector3, width: number, y: number, color: Color3, material: Enum.Material)
-	local a = Vector3.new(from.X, y, from.Z)
-	local b = Vector3.new(to.X, y, to.Z)
-	local length = (b - a).Magnitude
-	if length < 0.1 then
-		return
-	end
-	makePart(parent, name, Vector3.new(width, 0.2, length), CFrame.lookAt((a + b) / 2, b), color, material)
-end
-
--- Bouwt Prism Haven, de lobby. Eén keer aanroepen bij het opstarten.
--- Voor iedere wereld staat er een tegel voor het portaal. De MatchService kijkt wie
--- erop staat en start na een aftelling het potje (zie GetQueuePads en SetPadText).
 -- Een naambordje dat boven een onderdeel zweeft.
 local function addLabel(part: BasePart, text: string, offsetY: number, width: number?, color: Color3?)
 	local gui = Instance.new("BillboardGui")
@@ -531,104 +531,39 @@ local function addPrompt(part: BasePart, actionText: string, objectText: string)
 	return prompt
 end
 
--- Kistenhoek: een rond plein met een kist per soort (ShopConfig.BoxOrder).
-local function buildShopArea(folder: Instance, center: Vector3, floorY: number, stone: Color3, gold: Color3)
-	local areaCenter = center + Vector3.new(25, 0, 0)
-	local area = Instance.new("Model")
-	area.Name = "ShopArea"
-	area.Parent = folder
-	local plaza = makePart(area, "Plaza", Vector3.new(0.4, 16, 16), CFrame.new(areaCenter.X, floorY + 0.15, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
-	plaza.Shape = Enum.PartType.Cylinder
-	local rim = makePart(area, "PlazaRim", Vector3.new(0.3, 17, 17), CFrame.new(areaCenter.X, floorY + 0.05, areaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), gold, Enum.Material.Neon, false)
-	rim.Shape = Enum.PartType.Cylinder
-	makeStrip(folder, "Path", center + Vector3.new(12.5, 0, 0), areaCenter - Vector3.new(8, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
+--------------------------------------------------------------------------------
+-- Prism Haven (de lobby)
+--
+-- Bovenaanzicht (midden = de Heartshard, +Z = zuid, waar je binnenkomt):
+--
+--                 Binnenkort   VERDANT GATE   Binnenkort          (noord, -Z)
+--            Binnenkort                             Binnenkort
+--
+--   GUARDIAN-BIBLIOTHEEK ---- [ PLEIN + HEARTSHARD ] ---- KRISTALWERKPLAATS
+--   (west, Teamzuil)                 |                    (oost, kisten)
+--                                 welkomstpoort
+--        UPGRADE-SCHRIJN             |              RANGLIJSTEN
+--        (zuidwest)                SPAWN            (zuidoost)
+--------------------------------------------------------------------------------
 
-	local sign = makePart(area, "Sign", Vector3.new(0.6, 0.6, 0.6), CFrame.new(areaCenter + Vector3.new(4, 9, 0)), gold, Enum.Material.Neon, false)
-	sign.Transparency = 1
-	sign.CanCollide = false
-	addLabel(sign, "Kistenhoek", 0, 260, gold)
-
-	local count = #ShopConfig.BoxOrder
-	for index, boxId in ipairs(ShopConfig.BoxOrder) do
-		local box = ShopConfig.Boxes[boxId]
-		local offsetZ = (index - (count + 1) / 2) * 7
-		local base = areaCenter + Vector3.new(1, 0, offsetZ)
-		local look = CFrame.lookAt(base, base - Vector3.new(1, 0, 0)) -- kijkt naar het midden van de lobby
-		local chest = Instance.new("Model")
-		chest.Name = "ShopChest_" .. boxId
-		chest.Parent = area
-		makePart(chest, "Pedestal", Vector3.new(4, 1.6, 4), look * CFrame.new(0, floorY - base.Y + 1.1, 0), stone, Enum.Material.Marble)
-		local body = makePart(chest, "Body", Vector3.new(3, 1.8, 2.2), look * CFrame.new(0, floorY - base.Y + 2.8, 0), Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
-		makePart(chest, "Lid", Vector3.new(3.2, 0.7, 2.4), look * CFrame.new(0, floorY - base.Y + 4.05, 0), box.Color, Enum.Material.Glass)
-		makePart(chest, "Band", Vector3.new(0.4, 2.6, 2.5), look * CFrame.new(0, floorY - base.Y + 3.1, 0), gold, Enum.Material.Metal)
-		local glow = makePart(chest, "Glow", Vector3.new(1.2, 1.2, 1.2), look * CFrame.new(0, floorY - base.Y + 5.4, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), box.Color, Enum.Material.Neon, false)
-		glow.CanCollide = false
-		local light = Instance.new("PointLight")
-		light.Color = box.Color
-		light.Range = 12
-		light.Brightness = 2
-		light.Parent = glow
-		local priceText = if box.CoinPrice then string.format("%d Coins", box.CoinPrice) else string.format("%d Robux", box.RobuxPrice or 0)
-		addLabel(glow, box.DisplayName .. "\n" .. priceText, 2.6, 200, box.Color)
-		local prompt = addPrompt(body, "Bekijken", box.DisplayName)
-		prompt:SetAttribute("BoxId", boxId)
-	end
-end
-
--- Teamzuil: hier stel je je team samen (kan ook met de knop "Team" in beeld).
-local function buildTeamKiosk(folder: Instance, center: Vector3, floorY: number, stone: Color3, jade: Color3)
-	local kioskCenter = center + Vector3.new(-24, 0, 0)
-	local kiosk = Instance.new("Model")
-	kiosk.Name = "TeamKiosk"
-	kiosk.Parent = folder
-	local plaza = makePart(kiosk, "Plaza", Vector3.new(0.4, 11, 11), CFrame.new(kioskCenter.X, floorY + 0.15, kioskCenter.Z) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
-	plaza.Shape = Enum.PartType.Cylinder
-	makeStrip(folder, "Path", center - Vector3.new(12.5, 0, 0), kioskCenter + Vector3.new(5.5, 0, 0), 4, floorY + 0.1, stone, Enum.Material.Marble)
-	local pillar = makePart(kiosk, "Pillar", Vector3.new(2.4, 4, 2.4), CFrame.new(kioskCenter.X, floorY + 2.2, kioskCenter.Z), stone, Enum.Material.Marble)
-	local crystal = makePart(kiosk, "Crystal", Vector3.new(1.6, 3.2, 1.6), CFrame.new(kioskCenter.X, floorY + 6, kioskCenter.Z) * CFrame.Angles(0, math.rad(45), 0), jade, Enum.Material.Neon, false)
-	crystal.CanCollide = false
-	local light = Instance.new("PointLight")
-	light.Color = jade
-	light.Range = 12
-	light.Brightness = 2
-	light.Parent = crystal
-	addLabel(crystal, "Teamzuil", 3, 220, jade)
-	local prompt = addPrompt(pillar, "Team kiezen", "Teamzuil")
-	prompt:SetAttribute("Kiosk", "Team")
-end
-
-function MapService.BuildLobby()
-	if lobbyFolder then
-		return
-	end
-	setupLighting()
-
-	local config = MapConfig.Lobby
-	local center = config.Position
-	local floorY = center.Y
-	local random = Random.new(7)
-	local jade = Color3.fromRGB(80, 220, 150)
-	local gold = Color3.fromRGB(255, 205, 90)
-	local stone = Color3.fromRGB(238, 232, 218)
-
-	local folder = Instance.new("Folder")
-	folder.Name = "Lobby"
-	folder.Parent = Workspace
-	lobbyFolder = folder
-
-	-- Het eiland: gras op een rotsblok, met een jade gloed aan de rand.
-	local floor = makePart(folder, "Floor", Vector3.new(LOBBY_FLOOR_THICKNESS, config.Radius * 2, config.Radius * 2), CFrame.new(center - Vector3.new(0, LOBBY_FLOOR_THICKNESS / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(96, 168, 98), Enum.Material.Grass)
-	floor.Shape = Enum.PartType.Cylinder
-	local rim = makePart(folder, "Rim", Vector3.new(1, config.Radius * 2 + 2, config.Radius * 2 + 2), CFrame.new(center - Vector3.new(0, LOBBY_FLOOR_THICKNESS + 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90)), jade, Enum.Material.Neon)
-	rim.Shape = Enum.PartType.Cylinder
-	local underside = makePart(folder, "Underside", Vector3.new(config.Radius * 1.5, config.Radius * 1.1, config.Radius * 1.5), CFrame.new(center - Vector3.new(0, LOBBY_FLOOR_THICKNESS + config.Radius * 0.42, 0)), Color3.fromRGB(110, 100, 92), Enum.Material.Rock)
+-- Het eiland zelf: grond, rand, onderkant en de onzichtbare muur.
+local function buildIsland(folder: Instance, center: Vector3, config, random: Random)
+	local K = LobbyKit.Colors
+	local ground = Instance.new("Folder")
+	ground.Name = "Island"
+	ground.Parent = folder
+	local floor = LobbyKit.Disc(ground, "Floor", center - Vector3.new(0, LOBBY_FLOOR_THICKNESS / 2, 0), config.Radius, LOBBY_FLOOR_THICKNESS, K.Grass, Enum.Material.Grass)
+	floor.Name = "Floor"
+	LobbyKit.Disc(ground, "Rim", center - Vector3.new(0, LOBBY_FLOOR_THICKNESS + 0.5, 0), config.Radius + 1, 1, K.Violet, Enum.Material.Neon, false)
+	local underside = LobbyKit.Part(ground, "Underside", Vector3.new(config.Radius * 1.5, config.Radius * 1.1, config.Radius * 1.5), CFrame.new(center - Vector3.new(0, LOBBY_FLOOR_THICKNESS + config.Radius * 0.42, 0)), K.Rock, Enum.Material.Rock, false)
 	underside.Shape = Enum.PartType.Ball
 	-- Hangende kristallen onder het eiland.
-	for index = 1, 7 do
-		local angle = math.rad(index * 51)
+	for index = 1, 9 do
+		local angle = math.rad(index * 40)
 		local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(8, config.Radius * 0.55)
-		local length = random:NextNumber(5, 10)
-		makePart(folder, "UnderCrystal", Vector3.new(1.6, length, 1.6), CFrame.new(center + offset - Vector3.new(0, LOBBY_FLOOR_THICKNESS + config.Radius * 0.55 + length / 2, 0)) * CFrame.Angles(0, angle, math.rad(random:NextNumber(-10, 10))), jade, Enum.Material.Neon, false)
+		local length = random:NextNumber(6, 13)
+		local color = if index % 3 == 0 then K.Cyan elseif index % 3 == 1 then K.Violet else K.Blue
+		LobbyKit.Part(ground, "UnderCrystal", Vector3.new(2, length, 2), CFrame.new(center + offset - Vector3.new(0, LOBBY_FLOOR_THICKNESS + config.Radius * 0.55 + length / 2, 0)) * CFrame.Angles(0, angle, 0), color, Enum.Material.Neon, false)
 	end
 
 	-- Een onzichtbare ronde muur (32 stukken die overlappen), zo hoog dat niemand eroverheen
@@ -646,51 +581,83 @@ function MapService.BuildLobby()
 		local look = CFrame.lookAt(position, Vector3.new(center.X, position.Y, center.Z))
 		makeBoundaryWall(boundary, Vector3.new(segmentLength, wallHeight, thickness), look)
 	end
+end
 
-	-- Plein van wit steen met een gouden rand rond de Heartshard.
-	local plaza = makePart(folder, "Plaza", Vector3.new(0.2, 26, 26), CFrame.new(center + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), stone, Enum.Material.Marble)
-	plaza.Shape = Enum.PartType.Cylinder
-	local plazaRim = makePart(folder, "PlazaRim", Vector3.new(0.16, 27, 27), CFrame.new(center + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90)), gold, Enum.Material.Neon, false)
-	plazaRim.Shape = Enum.PartType.Cylinder
+-- Het plein met de Heartshard: een groot zwevend kristal dat langzaam draait.
+local function buildPlaza(folder: Instance, center: Vector3, random: Random)
+	local K = LobbyKit.Colors
+	local plaza = Instance.new("Model")
+	plaza.Name = "Plaza"
+	plaza.Parent = folder
+	LobbyKit.Disc(plaza, "OuterRing", center + Vector3.new(0, 0.06, 0), PLAZA_RADIUS + 3, 0.12, K.StoneDark, Enum.Material.Marble)
+	LobbyKit.Disc(plaza, "PlazaRim", center + Vector3.new(0, 0.1, 0), PLAZA_RADIUS + 0.5, 0.16, K.Gold, Enum.Material.Neon, false)
+	LobbyKit.Disc(plaza, "Plaza", center + Vector3.new(0, 0.12, 0), PLAZA_RADIUS, 0.2, K.Stone, Enum.Material.Marble)
+	LobbyKit.RuneCircle(plaza, center + Vector3.new(0, 0.1, 0), 10, K.Cyan)
 
-	-- De Heartshard in het midden: een gebroken kristal dat licht geeft (GDD hoofdstuk 15).
-	makePart(folder, "HeartshardBase", Vector3.new(8, 1.5, 8), CFrame.new(center + Vector3.new(0, 0.75, 0)), Color3.fromRGB(220, 200, 140), Enum.Material.Marble)
-	local heartshard = makePart(folder, "Heartshard", Vector3.new(3.5, 9, 3.5), CFrame.new(center + Vector3.new(0, 7, 0)) * CFrame.Angles(0, math.rad(45), math.rad(6)), Color3.fromRGB(140, 230, 255), Enum.Material.Neon)
-	for index = 1, 5 do
-		local angle = math.rad(index * 72)
-		local offset = Vector3.new(math.cos(angle) * 3.5, 0, math.sin(angle) * 3.5)
-		makePart(folder, "HeartshardPiece", Vector3.new(1.2, 2.5, 1.2), CFrame.new(center + offset + Vector3.new(0, 3.5 + index % 2, 0)) * CFrame.Angles(math.rad(25), angle, math.rad(15)), Color3.fromRGB(140, 230, 255), Enum.Material.Glass)
+	-- Sokkel in drie treden.
+	LobbyKit.Column(plaza, "HeartshardBase", center, 6, 0.8, K.StoneDark, Enum.Material.Marble)
+	LobbyKit.Column(plaza, "HeartshardBase", center + Vector3.new(0, 0.8, 0), 4.6, 0.8, K.Stone, Enum.Material.Marble)
+	LobbyKit.Column(plaza, "HeartshardTrim", center + Vector3.new(0, 1.55, 0), 4.8, 0.2, K.Gold, Enum.Material.Metal, false)
+	local pool = LobbyKit.Column(plaza, "HeartshardPool", center + Vector3.new(0, 1.6, 0), 3.6, 0.15, K.Cyan, Enum.Material.Neon, false)
+	pool.Transparency = 0.3
+
+	-- De Heartshard: glazen omhulsel, lichtgevende kern en twee punten. Alle delen draaien
+	-- om dezelfde as en zweven even hoog, dus ze bewegen samen als één kristal.
+	local heartY = 12
+	local shardFolder = Instance.new("Model")
+	shardFolder.Name = "Heartshard"
+	shardFolder.Parent = plaza
+	local function heartPart(name: string, size: Vector3, offsetY: number, color: Color3, material: Enum.Material, tipRotation: boolean, transparency: number?)
+		local rotation = if tipRotation then CFrame.Angles(math.rad(45), math.rad(45), 0) else CFrame.Angles(0, math.rad(45), 0)
+		local part = LobbyKit.Part(shardFolder, name, size, CFrame.new(center + Vector3.new(0, heartY + offsetY, 0)) * rotation, color, material, false)
+		part.Transparency = transparency or 0
+		LobbyKit.Animate(part, { Spin = 18, Bob = 0.8, BobSpeed = 0.25 })
+		return part
 	end
-	local heartLight = Instance.new("PointLight")
-	heartLight.Color = Color3.fromRGB(140, 230, 255)
-	heartLight.Range = 24
-	heartLight.Brightness = 1.5
-	heartLight.Parent = heartshard
-	local sparkles = Instance.new("ParticleEmitter")
-	sparkles.Name = "Sparkles"
-	sparkles.Color = ColorSequence.new(Color3.fromRGB(160, 240, 255), Color3.fromRGB(255, 230, 150))
-	sparkles.LightEmission = 1
-	sparkles.Rate = 10
-	sparkles.Lifetime = NumberRange.new(2, 4)
-	sparkles.Speed = NumberRange.new(1, 3)
-	sparkles.SpreadAngle = Vector2.new(180, 180)
-	sparkles.Size = NumberSequence.new(0.35, 0)
-	sparkles.Parent = heartshard
+	local core = heartPart("Core", Vector3.new(2.6, 8, 2.6), 0, K.Cyan, Enum.Material.Neon, false)
+	heartPart("Shell", Vector3.new(4.4, 9, 4.4), 0, Color3.fromRGB(170, 235, 255), Enum.Material.Glass, false, 0.45)
+	heartPart("TipTop", Vector3.new(3.1, 3.1, 3.1), 4.5, Color3.fromRGB(170, 235, 255), Enum.Material.Glass, true, 0.35)
+	heartPart("TipBottom", Vector3.new(3.1, 3.1, 3.1), -4.5, Color3.fromRGB(170, 235, 255), Enum.Material.Glass, true, 0.35)
+	LobbyKit.Light(core, K.Cyan, 32, 2)
+	LobbyKit.Particles(core, K.Cyan, 12, 2.5, 0.4)
+	shardFolder.PrimaryPart = core
 
-	-- Lantaarnpalen rond het plein.
+	-- Scherven die rond de Heartshard cirkelen.
+	for index = 1, 6 do
+		local color = if index % 2 == 0 then K.Violet else K.Blue
+		local shard = LobbyKit.Part(plaza, "OrbitShard", Vector3.new(0.9, 2, 0.9), CFrame.new(center + Vector3.new(7, heartY - 1 + (index % 3), 0)) * CFrame.Angles(0, math.rad(45), 0), color, Enum.Material.Neon, false)
+		LobbyKit.Animate(shard, {
+			Orbit = 7 + (index % 2) * 1.5,
+			OrbitSpeed = if index % 2 == 0 then 22 else -16,
+			OrbitCenter = center + Vector3.new(0, heartY - 1 + (index % 3), 0),
+			Phase = index / 6,
+			Spin = 90,
+			Bob = 0.4,
+			BobSpeed = 0.5,
+		})
+	end
+
+	-- Kristalgroepjes en lantaarns rond het plein (niet op de paden).
+	for index = 1, 4 do
+		local angle = math.rad(45 + index * 90)
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (PLAZA_RADIUS - 3.5)
+		LobbyKit.CrystalCluster(plaza, position, 1.1, { K.Violet, K.Cyan, K.Blue }, random)
+	end
 	for index = 1, 8 do
 		local angle = math.rad(index * 45 + 22.5)
-		local base = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 14.5
-		makePart(folder, "LanternPost", Vector3.new(0.5, 5, 0.5), CFrame.new(base + Vector3.new(0, 2.5, 0)), Color3.fromRGB(80, 60, 45), Enum.Material.Wood)
-		local lamp = makePart(folder, "LanternLight", Vector3.new(0.9, 0.9, 0.9), CFrame.new(base + Vector3.new(0, 5.3, 0)) * CFrame.Angles(0, math.rad(45), 0), gold, Enum.Material.Neon)
-		local light = Instance.new("PointLight")
-		light.Color = gold
-		light.Range = 10
-		light.Parent = lamp
+		LobbyKit.Lamp(plaza, center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (PLAZA_RADIUS + 1.5), if index % 2 == 0 then K.Cyan else K.Violet)
 	end
+end
 
-	-- Spawnplek in de lobby, met een stenen pad naar het plein.
-	local spawnPosition = center + Vector3.new(0, 0, config.Radius * 0.6)
+-- Spawn, de welkomstpoort "PRISM HAVEN" en de wegwijzer.
+local function buildSpawn(folder: Instance, center: Vector3, config): Vector3
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "SpawnArea"
+	area.Parent = folder
+	local spawnPosition = center + Vector3.new(0, 0, config.SpawnDistance)
+	LobbyKit.Disc(area, "SpawnPlatform", spawnPosition + Vector3.new(0, 0.08, 0), 6.5, 0.16, K.StoneDark, Enum.Material.Marble)
+	LobbyKit.RuneCircle(area, spawnPosition + Vector3.new(0, 0.1, 0), 6, K.Violet)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
 	spawn.Size = Vector3.new(6, 1, 6)
@@ -698,57 +665,227 @@ function MapService.BuildLobby()
 	spawn.Anchored = true
 	spawn.Neutral = true
 	spawn.Duration = 0
-	spawn.Color = stone
+	spawn.Color = K.Stone
 	spawn.Material = Enum.Material.Marble
+	spawn.TopSurface = Enum.SurfaceType.Smooth
 	spawn.Parent = folder
-	lobbySpawnPosition = spawnPosition + Vector3.new(0, 4, 0)
-	makeStrip(folder, "Path", spawnPosition, center + Vector3.new(0, 0, 12), 5, floorY + 0.1, stone, Enum.Material.Marble)
+	for _, side in ipairs({ -1, 1 }) do
+		LobbyKit.Pillar(area, spawnPosition + Vector3.new(side * 8, 0, 0), 6, K.Violet, true)
+	end
 
-	-- Portal Room: een portaal per wereld in een halve cirkel, met een tegel ervoor.
+	-- Welkomstpoort tussen de spawn en het plein, de tekst naar de spawn toe.
+	local gatePosition = center + Vector3.new(0, 0, PLAZA_RADIUS + 10)
+	local gateFrame = CFrame.lookAt(gatePosition, gatePosition + Vector3.new(0, 0, 1))
+	LobbyKit.Arch(area, gateFrame, 9, 8, nil, K.Violet)
+	LobbyKit.Sign(area, gateFrame * CFrame.new(0, 9.6, -1.3), 11, 2.6, "PRISM HAVEN", "Welkom, Guardian!", K.Gold)
+	-- Ook vanaf het plein te lezen.
+	LobbyKit.Sign(area, gateFrame * CFrame.Angles(0, math.pi, 0) * CFrame.new(0, 9.6, -1.3), 11, 2.6, "PRISM HAVEN", "Veel succes!", K.Gold)
+
+	-- Wegwijzer naast het pad, net voor het plein.
+	LobbyKit.Signpost(area, center + Vector3.new(6.5, 0, PLAZA_RADIUS + 5), {
+		{ "Portalen", 90, K.Jade },
+		{ "Kisten", 0, K.Cyan },
+		{ "Team", 180, K.Jade },
+		{ "Upgrades", -135, K.Violet },
+		{ "Ranglijst", -45, K.Gold },
+	})
+	return spawnPosition
+end
+
+-- West: de Guardian-bibliotheek met de Teamzuil (opent "Jouw Guardians").
+local function buildLibrary(folder: Instance, center: Vector3)
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "GuardianLibrary"
+	area.Parent = folder
+	local plazaCenter = center + Vector3.new(-36, 0, 0)
+	LobbyKit.Disc(area, "LibraryPlaza", plazaCenter + Vector3.new(0, 0.1, 0), 12, 0.18, K.Stone, Enum.Material.Marble)
+	LobbyKit.Disc(area, "LibraryRim", plazaCenter + Vector3.new(0, 0.08, 0), 12.5, 0.14, K.Jade, Enum.Material.Neon, false)
+
+	-- De toren, deur naar het plein (oost).
+	local towerBase = center + Vector3.new(-45, 0.1, 0)
+	local tower = LobbyKit.Tower(area, towerBase, 7, 20, K.Jade, -90)
+	tower.Name = "LibraryTower"
+	local door = CFrame.new(towerBase) * CFrame.Angles(0, math.rad(-90), 0) * CFrame.new(0, 0, -7.4)
+	LobbyKit.Sign(area, door * CFrame.new(0, 8.6, 0), 8, 1.8, "BIBLIOTHEEK", "Jouw Guardians en je team", K.Jade)
+	-- Boeken die rond de toren zweven.
+	local bookColors = { K.Violet, K.Cyan, K.Gold, K.Jade, K.Blue }
+	for index, color in ipairs(bookColors) do
+		local book = LobbyKit.Part(area, "FloatingBook", Vector3.new(1.4, 0.4, 1.9), CFrame.new(towerBase + Vector3.new(9, 15, 0)), color, Enum.Material.SmoothPlastic, false)
+		LobbyKit.Animate(book, { Orbit = 9.5, OrbitSpeed = 14, OrbitCenter = towerBase + Vector3.new(0, 14 + index * 0.6, 0), Phase = index / #bookColors, Bob = 0.4, BobSpeed = 0.3 })
+	end
+
+	-- De Teamzuil (bestaand): de prompt met Kiosk = "Team" opent "Jouw Guardians".
+	local kioskCenter = center + Vector3.new(-27, 0, 0)
+	local kiosk = Instance.new("Model")
+	kiosk.Name = "TeamKiosk"
+	kiosk.Parent = area
+	LobbyKit.RuneCircle(kiosk, kioskCenter + Vector3.new(0, 0.12, 0), 3.4, K.Jade)
+	local pillar = LobbyKit.Part(kiosk, "Pillar", Vector3.new(2.6, 4, 2.6), CFrame.new(kioskCenter + Vector3.new(0, 2.2, 0)), K.Stone, Enum.Material.Marble)
+	LobbyKit.Part(kiosk, "PillarTrim", Vector3.new(2.8, 0.3, 2.8), CFrame.new(kioskCenter + Vector3.new(0, 4.25, 0)), K.Gold, Enum.Material.Metal, false)
+	local crystal = LobbyKit.Part(kiosk, "Crystal", Vector3.new(1.6, 3.2, 1.6), CFrame.new(kioskCenter + Vector3.new(0, 6.4, 0)) * CFrame.Angles(0, math.rad(45), 0), K.Jade, Enum.Material.Neon, false)
+	LobbyKit.Light(crystal, K.Jade, 12, 2)
+	LobbyKit.Animate(crystal, { Spin = 45, Bob = 0.3, BobSpeed = 0.5 })
+	addLabel(crystal, "Teamzuil", 3, 220, K.Jade)
+	local prompt = addPrompt(pillar, "Team kiezen", "Teamzuil")
+	prompt:SetAttribute("Kiosk", "Team")
+
+	-- Beelden van Guardians langs het plein (als de modellen er zijn).
+	local templates = ReplicatedStorage:FindFirstChild("GuardianTemplates")
+	local statues = { { "Vesper", -33, -9 }, { "Sylvaran", -33, 9 }, { "Seraphine", -41, -10.5 }, { "Ignar", -41, 10.5 } }
+	for _, entry in ipairs(statues) do
+		local guardian = GuardianConfig.Guardians[entry[1]]
+		local template = if guardian and templates then templates:FindFirstChild(guardian.ModelName) else nil
+		local base = center + Vector3.new(entry[2], 0.1, entry[3])
+		LobbyKit.Statue(area, base, center + Vector3.new(entry[2], 0, 0), template, K.Jade)
+	end
+end
+
+-- Oost: de Kristalwerkplaats met de kisten (bestaand: prompt met BoxId opent de winkel).
+local function buildWorkshop(folder: Instance, center: Vector3)
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "CrystalWorkshop"
+	area.Parent = folder
+	local plazaCenter = center + Vector3.new(33, 0, 0)
+	LobbyKit.Disc(area, "WorkshopPlaza", plazaCenter + Vector3.new(0, 0.1, 0), 12, 0.18, K.Stone, Enum.Material.Marble)
+	LobbyKit.Disc(area, "WorkshopRim", plazaCenter + Vector3.new(0, 0.08, 0), 12.5, 0.14, K.Cyan, Enum.Material.Neon, false)
+
+	-- De hal, open kant naar het plein.
+	local hallPosition = center + Vector3.new(43, 0, 0)
+	local hallFrame = CFrame.lookAt(hallPosition, Vector3.new(center.X, hallPosition.Y, center.Z))
+	local hall = LobbyKit.Hall(area, hallFrame, 22, 9, 10, K.Cyan)
+	hall.Name = "WorkshopHall"
+	LobbyKit.Sign(area, hallFrame * CFrame.new(0, 12.4, -6.2), 12, 2.2, "KRISTALWERKPLAATS", "Open kisten, vind Guardians", K.Cyan)
+
+	-- De kisten (bestaand systeem): een kist per ShopConfig-kist op een sokkel.
+	local count = #ShopConfig.BoxOrder
+	for index, boxId in ipairs(ShopConfig.BoxOrder) do
+		local box = ShopConfig.Boxes[boxId]
+		local offsetZ = (index - (count + 1) / 2) * 7
+		local base = center + Vector3.new(31, 0, offsetZ)
+		local look = CFrame.lookAt(base, base - Vector3.new(1, 0, 0)) -- kijkt naar het midden van de lobby
+		local chest = Instance.new("Model")
+		chest.Name = "ShopChest_" .. boxId
+		chest.Parent = area
+		LobbyKit.RuneCircle(chest, base + Vector3.new(0, 0.12, 0), 2.8, box.Color)
+		LobbyKit.Part(chest, "Pedestal", Vector3.new(4, 1.6, 4), look * CFrame.new(0, 1.1, 0), K.Stone, Enum.Material.Marble)
+		LobbyKit.Part(chest, "PedestalTrim", Vector3.new(4.2, 0.25, 4.2), look * CFrame.new(0, 1.95, 0), K.Gold, Enum.Material.Metal, false)
+		local body = LobbyKit.Part(chest, "Body", Vector3.new(3, 1.8, 2.2), look * CFrame.new(0, 2.95, 0), Color3.fromRGB(120, 80, 50), Enum.Material.Wood)
+		LobbyKit.Part(chest, "Lid", Vector3.new(3.2, 0.7, 2.4), look * CFrame.new(0, 4.2, 0), box.Color, Enum.Material.Glass, false)
+		LobbyKit.Part(chest, "Band", Vector3.new(0.4, 2.6, 2.5), look * CFrame.new(0, 3.25, 0), K.Gold, Enum.Material.Metal, false)
+		local glow = LobbyKit.Part(chest, "Glow", Vector3.new(1.2, 1.2, 1.2), look * CFrame.new(0, 5.6, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), box.Color, Enum.Material.Neon, false)
+		LobbyKit.Light(glow, box.Color, 12, 2)
+		LobbyKit.Animate(glow, { Spin = 60, Bob = 0.25, BobSpeed = 0.6 })
+		local priceText = if box.CoinPrice then string.format("%d Coins", box.CoinPrice) else string.format("%d Robux", box.RobuxPrice or 0)
+		addLabel(glow, box.DisplayName .. "\n" .. priceText, 2.6, 200, box.Color)
+		local prompt = addPrompt(body, "Bekijken", box.DisplayName)
+		prompt:SetAttribute("BoxId", boxId)
+	end
+
+	-- Twee summon-machines: energieringen rond een zwevend kristal. Ook deze openen de winkel.
+	for _, side in ipairs({ -1, 1 }) do
+		local base = center + Vector3.new(34, 0, side * 9.5)
+		local machine = Instance.new("Model")
+		machine.Name = "SummonMachine"
+		machine.Parent = area
+		LobbyKit.Column(machine, "Base", base, 2.6, 1, K.StoneDark, Enum.Material.Marble)
+		LobbyKit.Column(machine, "BaseTrim", base + Vector3.new(0, 1, 0), 2.7, 0.25, K.Gold, Enum.Material.Metal)
+		local plate = LobbyKit.Column(machine, "Plate", base + Vector3.new(0, 1.25, 0), 2, 0.12, K.Violet, Enum.Material.Neon, false)
+		plate.Transparency = 0.2
+		local ringColors = { K.Cyan, K.Violet, K.Blue }
+		for ring = 1, 3 do
+			local disc = LobbyKit.Part(machine, "EnergyRing", Vector3.new(0.12, 4.4 - ring * 0.5, 4.4 - ring * 0.5), CFrame.new(base + Vector3.new(0, 4, 0)) * CFrame.Angles(0, math.rad(ring * 60), 0), ringColors[ring], Enum.Material.Neon, false)
+			disc.Shape = Enum.PartType.Cylinder
+			disc.Transparency = 0.7
+			LobbyKit.Animate(disc, { Spin = 40 + ring * 25 })
+		end
+		local gem = LobbyKit.Part(machine, "Gem", Vector3.new(1.2, 2.2, 1.2), CFrame.new(base + Vector3.new(0, 4, 0)) * CFrame.Angles(0, math.rad(45), 0), K.White, Enum.Material.Neon, false)
+		LobbyKit.Light(gem, K.Violet, 14, 2)
+		LobbyKit.Particles(gem, K.Violet, 6, 1.5, 0.3)
+		LobbyKit.Animate(gem, { Spin = 120, Bob = 0.4, BobSpeed = 0.6 })
+		local prompt = addPrompt(plate, "Kisten bekijken", "Summon-machine")
+		prompt:SetAttribute("BoxId", ShopConfig.BoxOrder[1])
+	end
+end
+
+-- Noord: de portalen. De Verdant Gate in het midden, werelden op slot ernaast.
+-- Voor ieder portaal ligt een tegel; de MatchService regelt aftellen en teleporteren.
+local function buildPortals(folder: Instance, center: Vector3, config)
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "PortalArea"
+	area.Parent = folder
 	table.clear(queuePads)
-	local count = #MapConfig.WorldOrder
-	for index, worldId in ipairs(MapConfig.WorldOrder) do
+
+	-- Open werelden in het midden, de rest eromheen (links, rechts, links, ...).
+	local order = {}
+	for _, worldId in ipairs(MapConfig.WorldOrder) do
+		if MapConfig.Worlds[worldId].Unlocked then
+			table.insert(order, worldId)
+		end
+	end
+	for _, worldId in ipairs(MapConfig.WorldOrder) do
+		if not MapConfig.Worlds[worldId].Unlocked then
+			table.insert(order, worldId)
+		end
+	end
+	local slots = { { -90, 0 }, { -116, 1.5 }, { -64, 1.5 }, { -142, 3 }, { -38, 3 } } -- { hoek, minder ver }
+
+	for index, worldId in ipairs(order) do
 		local world = MapConfig.Worlds[worldId]
-		local angle = math.rad(-150 + (index - 1) * (120 / math.max(count - 1, 1)))
+		local slot = slots[index] or { -90 + (index - 3) * 26, 3 }
+		local angle = math.rad(slot[1])
 		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local position = center + direction * config.PortalDistance
+		local distance = config.PortalDistance - slot[2]
+		local position = center + direction * distance
 		local look = CFrame.lookAt(position, Vector3.new(center.X, position.Y, center.Z))
+		local big = world.Unlocked
 
 		local portal = Instance.new("Model")
 		portal.Name = "Portal_" .. worldId
-		portal.Parent = folder
-
-		local frameColor = if world.Unlocked then Color3.fromRGB(220, 200, 140) else Color3.fromRGB(90, 90, 95)
-		makePart(portal, "PillarLeft", Vector3.new(1.2, 10, 1.2), look * CFrame.new(-3.6, 5, 0), frameColor, Enum.Material.Marble)
-		makePart(portal, "PillarRight", Vector3.new(1.2, 10, 1.2), look * CFrame.new(3.6, 5, 0), frameColor, Enum.Material.Marble)
-		makePart(portal, "Top", Vector3.new(8.4, 1.2, 1.4), look * CFrame.new(0, 10.4, 0), frameColor, Enum.Material.Marble)
-		local glow = makePart(portal, "Glow", Vector3.new(6, 9.4, 0.3), look * CFrame.new(0, 5, 0), world.Color, Enum.Material.Neon, false)
-		glow.Transparency = if world.Unlocked then 0.25 else 0.8
-		glow.CanCollide = false
-
-		local nameGui = Instance.new("BillboardGui")
-		nameGui.Size = UDim2.fromOffset(220, 40)
-		nameGui.StudsOffset = Vector3.new(0, 7.5, 0)
-		nameGui.MaxDistance = 80
-		nameGui.Adornee = glow
-		nameGui.Parent = glow
-		local nameLabel = Instance.new("TextLabel")
-		nameLabel.Size = UDim2.fromScale(1, 1)
-		nameLabel.BackgroundTransparency = 1
-		nameLabel.Font = Enum.Font.GothamBold
-		nameLabel.TextScaled = true
-		nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-		nameLabel.TextStrokeTransparency = 0.3
-		nameLabel.Text = world.DisplayName
-		nameLabel.Parent = nameGui
+		portal.Parent = area
+		local glowColor = if big then world.Color else Color3.fromRGB(120, 115, 140)
+		local _, field = LobbyKit.Arch(portal, look, if big then 9 else 6, if big then 11 else 8, glowColor, world.Color)
+		if field then
+			field.Name = "Glow"
+			field.Transparency = if big then 0.3 else 0.75
+			if big then
+				LobbyKit.Particles(field, world.Color, 16, 1.5, 0.45)
+				LobbyKit.Light(field, world.Color, 20, 2)
+			end
+			-- Naam boven het portaal.
+			local nameGui = Instance.new("BillboardGui")
+			nameGui.Size = UDim2.fromOffset(if big then 280 else 200, if big then 50 else 36)
+			nameGui.StudsOffset = Vector3.new(0, if big then 11 else 8, 0)
+			nameGui.MaxDistance = 90
+			nameGui.Adornee = field
+			nameGui.Parent = field
+			local nameLabel = Instance.new("TextLabel")
+			nameLabel.Size = UDim2.fromScale(1, 1)
+			nameLabel.BackgroundTransparency = 1
+			nameLabel.Font = Enum.Font.FredokaOne
+			nameLabel.TextScaled = true
+			nameLabel.TextColor3 = if big then world.Color else Color3.fromRGB(220, 220, 230)
+			nameLabel.TextStrokeTransparency = 0
+			nameLabel.Text = if big then string.upper(world.DisplayName) else world.DisplayName .. "\nBinnenkort"
+			nameLabel.Parent = nameGui
+		end
 
 		-- De tegel: hier ga je op staan om deze wereld te kiezen.
-		local padCenter = center + direction * (config.PortalDistance - config.PadDistance)
-		local padColor = if world.Unlocked then world.Color else Color3.fromRGB(110, 110, 115)
-		local pad = makePart(folder, "QueuePad_" .. worldId, Vector3.new(config.PadSize, 0.4, config.PadSize), CFrame.lookAt(padCenter + Vector3.new(0, 0.2, 0), Vector3.new(center.X, floorY + 0.2, center.Z)), padColor, Enum.Material.Neon)
-		pad.Transparency = if world.Unlocked then 0.15 else 0.5
-		makePart(folder, "PadBorder", Vector3.new(config.PadSize + 1, 0.3, config.PadSize + 1), pad.CFrame * CFrame.new(0, -0.08, 0), stone, Enum.Material.Marble)
-		makeStrip(folder, "Path", center + direction * 12.5, padCenter - direction * (config.PadSize / 2), 4, floorY + 0.1, stone, Enum.Material.Marble)
+		local padCenter = center + direction * (distance - config.PadDistance)
+		local padColor = if big then world.Color else Color3.fromRGB(110, 110, 115)
+		local pad = LobbyKit.Part(folder, "QueuePad_" .. worldId, Vector3.new(config.PadSize, 0.4, config.PadSize), CFrame.lookAt(padCenter + Vector3.new(0, 0.2, 0), Vector3.new(center.X, center.Y + 0.2, center.Z)), padColor, Enum.Material.Neon)
+		pad.Transparency = if big then 0.15 else 0.5
+		LobbyKit.Part(area, "PadBorder", Vector3.new(config.PadSize + 1, 0.3, config.PadSize + 1), pad.CFrame * CFrame.new(0, -0.08, 0), K.Stone, Enum.Material.Marble)
+		if big then
+			LobbyKit.RuneCircle(area, padCenter, config.PadSize * 0.75 + 1, world.Color)
+			-- Twee zuilen met kristal naast de Verdant Gate.
+			for _, side in ipairs({ -1, 1 }) do
+				LobbyKit.Pillar(area, (look * CFrame.new(side * 9.5, 0, 1)).Position, 8, world.Color, true)
+			end
+		end
+		LobbyKit.GlowPath(area, center + direction * (PLAZA_RADIUS + 0.5), padCenter - direction * (config.PadSize / 2 + 0.5), if big then 6 else 3.5, center.Y + 0.1, world.Color)
 
 		local padGui = Instance.new("BillboardGui")
 		padGui.Size = UDim2.fromOffset(240, 60)
@@ -763,73 +900,190 @@ function MapService.BuildLobby()
 		padLabel.TextScaled = true
 		padLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 		padLabel.TextStrokeTransparency = 0.3
-		padLabel.Text = if world.Unlocked then "Stap op de tegel" else "Binnenkort"
+		padLabel.Text = if big then "Stap op de tegel" else "Binnenkort"
 		padLabel.Parent = padGui
 
 		table.insert(queuePads, { WorldId = worldId, Part = pad, Label = padLabel })
 	end
+end
 
-	-- Kistenhoek (oost) en Teamzuil (west).
-	buildShopArea(folder, center, floorY, stone, gold)
-	buildTeamKiosk(folder, center, floorY, stone, jade)
+-- Zuidwest: de Upgrade-schrijn. De prompt (Kiosk = "Upgrade") opent "Jouw Guardians" bij
+-- het level-vak; er is geen tweede upgrade-systeem.
+local function buildShrine(folder: Instance, center: Vector3)
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "UpgradeShrine"
+	area.Parent = folder
+	local angle = math.rad(135)
+	local shrineCenter = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 34
+	LobbyKit.Column(area, "Platform", shrineCenter, 7.5, 0.6, K.StoneDark, Enum.Material.Marble)
+	LobbyKit.Column(area, "PlatformTop", shrineCenter + Vector3.new(0, 0.6, 0), 6.8, 0.3, K.Stone, Enum.Material.Marble)
+	LobbyKit.RuneCircle(area, shrineCenter + Vector3.new(0, 0.82, 0), 4.5, K.Violet)
+	for index = 1, 6 do
+		local a = math.rad(index * 60 + 30)
+		LobbyKit.Pillar(area, shrineCenter + Vector3.new(math.cos(a) * 6, 0.9, math.sin(a) * 6), 7, if index % 2 == 0 then K.Violet else K.Cyan, true)
+	end
+	local altarCFrame = CFrame.lookAt(shrineCenter, Vector3.new(center.X, shrineCenter.Y, center.Z))
+	local altar = LobbyKit.Part(area, "Altar", Vector3.new(3.4, 2.4, 2.6), altarCFrame * CFrame.new(0, 2.1, 0), K.Stone, Enum.Material.Marble)
+	LobbyKit.Part(area, "AltarTop", Vector3.new(3.8, 0.4, 3), altarCFrame * CFrame.new(0, 3.5, 0), K.Gold, Enum.Material.Metal)
+	local gem = LobbyKit.Part(area, "UpgradeGem", Vector3.new(1.6, 2.8, 1.6), altarCFrame * CFrame.new(0, 6, 0) * CFrame.Angles(0, math.rad(45), 0), K.Violet, Enum.Material.Neon, false)
+	LobbyKit.Light(gem, K.Violet, 18, 2)
+	LobbyKit.Particles(gem, K.Violet, 8, 1.2, 0.35)
+	LobbyKit.Animate(gem, { Spin = 70, Bob = 0.5, BobSpeed = 0.4 })
+	addLabel(gem, "Upgrade-schrijn", 3, 240, K.Violet)
+	local prompt = addPrompt(altar, "Guardians upgraden", "Upgrade-schrijn")
+	prompt:SetAttribute("Kiosk", "Upgrade")
+	LobbyKit.GlowPath(folder, center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (PLAZA_RADIUS + 0.5), shrineCenter - Vector3.new(math.cos(angle), 0, math.sin(angle)) * 7.6, 3.5, center.Y + 0.1, K.Violet)
+end
 
-	-- Lanternroot-bomen langs de rand, aan de kant zonder portalen (en niet bij de kisten).
-	for index = 1, 9 do
-		local angle = math.rad(40 + (index - 1) * 12.5 + random:NextNumber(-3, 3))
-		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(36, 41)
-		local toSpawn = position - spawnPosition
-		if Vector3.new(toSpawn.X, 0, toSpawn.Z).Magnitude > 9 then
-			buildTree(folder, position, random, gold, floorY)
+-- Zuidoost: drie ranglijsten. De LeaderboardService vult de tekst (GetLeaderboards).
+local function buildLeaderboards(folder: Instance, center: Vector3)
+	local K = LobbyKit.Colors
+	local area = Instance.new("Model")
+	area.Name = "LeaderboardArea"
+	area.Parent = folder
+	local angle = math.rad(50)
+	local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	local areaCenter = center + direction * 33
+	LobbyKit.Disc(area, "BoardPlaza", areaCenter + Vector3.new(0, 0.1, 0), 10, 0.18, K.Stone, Enum.Material.Marble)
+	LobbyKit.Disc(area, "BoardRim", areaCenter + Vector3.new(0, 0.08, 0), 10.5, 0.14, K.Gold, Enum.Material.Neon, false)
+	LobbyKit.GlowPath(folder, center + direction * (PLAZA_RADIUS + 0.5), areaCenter - direction * 10, 3.5, center.Y + 0.1, K.Gold)
+
+	table.clear(leaderboards)
+	local boards = {
+		{ Stat = "Victories", Title = "Meeste overwinningen", Color = K.Gold, Angle = 50 },
+		{ Stat = "HighestWave", Title = "Hoogste wave", Color = K.Cyan, Angle = 30 },
+		{ Stat = "Guardians", Title = "Meeste Guardians", Color = K.Violet, Angle = 70 },
+	}
+	for _, info in ipairs(boards) do
+		local a = math.rad(info.Angle)
+		local position = center + Vector3.new(math.cos(a), 0, math.sin(a)) * 39 + Vector3.new(0, 7.5, 0)
+		local frame = CFrame.lookAt(position, Vector3.new(center.X, position.Y, center.Z))
+		local model, title, rows = LobbyKit.Board(area, frame, info.Title, info.Color, 10)
+		model.Name = "Leaderboard_" .. info.Stat
+		for index, row in ipairs(rows) do
+			row.Text = string.format("%d.  -", index)
 		end
+		if info.Stat == "Victories" then
+			-- Op het middelste bord: je eigen scores bekijken (Kiosk = "Scores").
+			local prompt = addPrompt(model.PrimaryPart :: BasePart, "Mijn scores", "Ranglijst")
+			prompt.MaxActivationDistance = 14
+			prompt:SetAttribute("Kiosk", "Scores")
+		end
+		table.insert(leaderboards, { Stat = info.Stat, Title = title, Rows = rows })
 	end
-	-- Twee bomen tussen de portalen en de pleintjes.
-	for _, degrees in ipairs({ -165, -15 }) do
-		local angle = math.rad(degrees)
-		buildTree(folder, center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 38, random, gold, floorY)
-	end
+end
 
-	-- Struikjes en bloemen op het gras.
+-- Bomen, struiken en zwevende eilandjes rond Prism Haven.
+local function buildDecorations(folder: Instance, center: Vector3, config, random: Random, spawnPosition: Vector3)
+	local K = LobbyKit.Colors
+	local decor = Instance.new("Folder")
+	decor.Name = "Decorations"
+	decor.Parent = folder
+	local gold = K.Gold
+
+	-- Lanternroot-bomen in de open stukken langs de rand.
+	for _, degrees in ipairs({ 12, 168, 72, 108, -14, -166 }) do
+		local angle = math.rad(degrees + random:NextNumber(-3, 3))
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius - 8, config.Radius - 5)
+		buildTree(decor, position, random, gold, center.Y)
+	end
+	-- Kristalgroepjes langs de rand.
+	for _, degrees in ipairs({ 30, 60, 120, 150, 85, 95, -170, -10 }) do
+		local angle = math.rad(degrees + random:NextNumber(-4, 4))
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius - 4, config.Radius - 2)
+		LobbyKit.CrystalCluster(decor, position, random:NextNumber(0.9, 1.4), { K.Violet, K.Cyan, K.Blue }, random)
+	end
+	-- Struikjes met bloemen.
 	local flowerColors = { Color3.fromRGB(255, 220, 120), Color3.fromRGB(255, 160, 200), Color3.fromRGB(190, 160, 255) }
-	for _ = 1, 26 do
-		-- Alleen aan de kant zonder portalen, en niet op het pad naar de spawn.
-		local angle = math.rad(random:NextNumber(32, 148))
-		if math.abs(angle - math.rad(90)) < math.rad(12) then
-			angle += math.rad(25)
+	for _ = 1, 16 do
+		local angle = math.rad(random:NextNumber(20, 160))
+		if math.abs(angle - math.rad(90)) < math.rad(14) then
+			angle += math.rad(28)
 		end
-		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(17, config.Radius - 3)
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius - 12, config.Radius - 3)
 		local toSpawn = position - spawnPosition
-		if Vector3.new(toSpawn.X, 0, toSpawn.Z).Magnitude > 6 then
+		if Vector3.new(toSpawn.X, 0, toSpawn.Z).Magnitude > 8 then
 			local bushSize = random:NextNumber(1.6, 2.8)
-			local bush = makePart(folder, "Bush", Vector3.new(bushSize, bushSize * 0.7, bushSize), CFrame.new(position + Vector3.new(0, bushSize * 0.25, 0)), Color3.fromRGB(70, random:NextInteger(140, 170), 85), Enum.Material.Grass)
+			local bush = LobbyKit.Part(decor, "Bush", Vector3.new(bushSize, bushSize * 0.7, bushSize), CFrame.new(position + Vector3.new(0, bushSize * 0.25, 0)), Color3.fromRGB(70, random:NextInteger(140, 170), 85), Enum.Material.Grass, false)
 			bush.Shape = Enum.PartType.Ball
-			bush.CanCollide = false
-			local flower = makePart(folder, "Flower", Vector3.new(0.5, 0.5, 0.5), CFrame.new(position + Vector3.new(0, bushSize * 0.55, 0)), flowerColors[random:NextInteger(1, #flowerColors)], Enum.Material.Neon, false)
+			local flower = LobbyKit.Part(decor, "Flower", Vector3.new(0.5, 0.5, 0.5), CFrame.new(position + Vector3.new(0, bushSize * 0.55, 0)), flowerColors[random:NextInteger(1, #flowerColors)], Enum.Material.Neon, false)
 			flower.Shape = Enum.PartType.Ball
-			flower.CanCollide = false
 		end
 	end
 
-	-- Zwevende kristallen en eilandjes rond Prism Haven.
-	for index = 1, 12 do
-		local angle = math.rad(index * 30 + random:NextNumber(-10, 10))
-		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius + 8, config.Radius + 20) + Vector3.new(0, random:NextNumber(-6, 16), 0)
-		local color = if index % 3 == 0 then Color3.fromRGB(140, 230, 255) else jade
-		makePart(folder, "FloatingCrystal", Vector3.new(1.4, random:NextNumber(3, 6), 1.4), CFrame.new(position) * CFrame.Angles(math.rad(random:NextNumber(-25, 25)), angle, math.rad(random:NextNumber(-25, 25))), color, Enum.Material.Neon, false)
+	-- Zwevende kristallen en eilandjes rond het eiland.
+	for index = 1, 14 do
+		local angle = math.rad(index * (360 / 14) + random:NextNumber(-8, 8))
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius + 8, config.Radius + 22) + Vector3.new(0, random:NextNumber(-6, 18), 0)
+		local color = if index % 3 == 0 then K.Cyan elseif index % 3 == 1 then K.Violet else K.Blue
+		local crystal = LobbyKit.Part(decor, "FloatingCrystal", Vector3.new(1.4, random:NextNumber(3, 6), 1.4), CFrame.new(position) * CFrame.Angles(math.rad(random:NextNumber(-25, 25)), angle, math.rad(random:NextNumber(-25, 25))), color, Enum.Material.Neon, false)
+		LobbyKit.Animate(crystal, { Bob = random:NextNumber(0.6, 1.4), BobSpeed = random:NextNumber(0.15, 0.3), Phase = random:NextNumber(0, 1) })
 	end
-	for index = 1, 5 do
-		local angle = math.rad(index * 72 + 20)
-		local size = random:NextNumber(8, 14)
-		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius + 25, config.Radius + 45) + Vector3.new(0, random:NextNumber(-14, 8), 0)
-		local rock = makePart(folder, "FloatingIsland", Vector3.new(size, size * 0.8, size), CFrame.new(position - Vector3.new(0, size * 0.3, 0)), Color3.fromRGB(110, 100, 92), Enum.Material.Rock)
-		rock.Shape = Enum.PartType.Ball
-		local top = makePart(folder, "FloatingIslandTop", Vector3.new(0.8, size * 1.05, size * 1.05), CFrame.new(position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(96, 168, 98), Enum.Material.Grass)
-		top.Shape = Enum.PartType.Cylinder
+	for index = 1, 6 do
+		local angle = math.rad(index * 60 + 20)
+		local size = random:NextNumber(4, 7)
+		local position = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * random:NextNumber(config.Radius + 22, config.Radius + 40) + Vector3.new(0, random:NextNumber(-14, 10), 0)
+		local color = if index % 2 == 0 then K.Cyan else K.Violet
+		LobbyKit.FloatingPlatform(decor, position, size, color, random)
 		if index % 2 == 1 then
-			buildTree(folder, position, random, gold, position.Y + 0.5)
+			buildTree(decor, position, random, gold, position.Y + 0.4)
 		end
 	end
+end
 
-	print(LOG_PREFIX, "Lobby Prism Haven gebouwd")
+-- Bouwt Prism Haven, de lobby. Eén keer aanroepen bij het opstarten.
+-- Voor iedere wereld staat er een tegel voor het portaal. De MatchService kijkt wie
+-- erop staat en start na een aftelling het potje (zie GetQueuePads en SetPadText).
+function MapService.BuildLobby()
+	if lobbyFolder then
+		return
+	end
+	setupLighting()
+
+	local config = MapConfig.Lobby
+	local center = config.Position
+	local random = Random.new(7)
+	local K = LobbyKit.Colors
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Lobby"
+	folder.Parent = Workspace
+	lobbyFolder = folder
+
+	buildIsland(folder, center, config, random)
+	buildPlaza(folder, center, random)
+	local spawnPosition = buildSpawn(folder, center, config)
+	lobbySpawnPosition = spawnPosition + Vector3.new(0, 4, 0)
+
+	-- Paden van het plein naar spawn, bibliotheek en werkplaats (portalen, schrijn en
+	-- ranglijsten maken hun eigen pad).
+	local paths = Instance.new("Folder")
+	paths.Name = "Paths"
+	paths.Parent = folder
+	LobbyKit.GlowPath(paths, center + Vector3.new(0, 0, PLAZA_RADIUS + 0.5), spawnPosition - Vector3.new(0, 0, 6.5), 6, center.Y + 0.1, K.Violet)
+	LobbyKit.GlowPath(paths, center + Vector3.new(-(PLAZA_RADIUS + 0.5), 0, 0), center + Vector3.new(-24, 0, 0), 5, center.Y + 0.1, K.Jade)
+	LobbyKit.GlowPath(paths, center + Vector3.new(PLAZA_RADIUS + 0.5, 0, 0), center + Vector3.new(21, 0, 0), 5, center.Y + 0.1, K.Cyan)
+
+	buildLibrary(folder, center)
+	buildWorkshop(folder, center)
+	buildPortals(folder, center, config)
+	buildShrine(folder, center)
+	buildLeaderboards(folder, center)
+	buildDecorations(folder, center, config, random, spawnPosition)
+
+	local partCount = 0
+	for _, descendant in ipairs(folder:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			partCount += 1
+		end
+	end
+	print(LOG_PREFIX, string.format("Lobby Prism Haven gebouwd (%d onderdelen)", partCount))
+end
+
+-- De drie ranglijstborden: { Stat, Title (TextLabel), Rows ({ TextLabel }) }. Voor de LeaderboardService.
+function MapService.GetLeaderboards()
+	return leaderboards
 end
 
 -- De tegels in de lobby: { WorldId, Part } per wereld. Voor de MatchService.

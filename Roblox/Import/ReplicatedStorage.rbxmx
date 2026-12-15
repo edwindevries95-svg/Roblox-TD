@@ -752,10 +752,11 @@ MapConfig.Maps = {
 -- Prism Haven, de lobby (GDD hoofdstuk 15): een zwevend eiland hoog boven de arena.
 MapConfig.Lobby = {
 	Position = Vector3.new(0, 300, 0), -- midden van het eiland
-	Radius = 45,
-	PortalDistance = 30, -- afstand van het midden tot de portalen
+	Radius = 60, -- was 45: ruimte voor de bibliotheek, werkplaats, schrijn en ranglijsten
+	PortalDistance = 47, -- afstand van het midden tot het grote portaal (Verdant Gate)
 	PadSize = 7, -- breedte van de tegel voor een portaal
-	PadDistance = 6, -- afstand van de tegel tot het portaal
+	PadDistance = 7, -- afstand van de tegel tot het portaal
+	SpawnDistance = 44, -- afstand van het midden tot de spawn (zuid, +Z)
 	QueueSeconds = 5, -- zo lang moet je op de tegel staan voordat je naar de map gaat
 }
 
@@ -836,6 +837,19 @@ end
 
 -- Automatisch opslaan, in seconden.
 ProfileConfig.AutosaveInterval = 60
+
+-- Ranglijsten in de lobby (LeaderboardService). Een OrderedDataStore per lijst.
+-- Nieuwe naam (bijvoorbeeld _v2) = een lege lijst; de oude blijft bewaard.
+ProfileConfig.Leaderboards = {
+	Stores = {
+		Victories = "SR_Victories_v1",
+		HighestWave = "SR_HighestWave_v1",
+		Guardians = "SR_Guardians_v1",
+	},
+	WriteInterval = 60, -- iedere zoveel seconden veranderde cijfers opslaan
+	RefreshInterval = 120, -- iedere zoveel seconden de borden opnieuw lezen
+	ReadSpacing = 1, -- seconden tussen het lezen van de drie lijsten
+}
 
 return ProfileConfig
 ]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source"><![CDATA[--[[

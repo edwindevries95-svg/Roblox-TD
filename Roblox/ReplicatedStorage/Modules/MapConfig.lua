@@ -86,10 +86,11 @@ MapConfig.Maps = {
 -- Prism Haven, de lobby (GDD hoofdstuk 15): een zwevend eiland hoog boven de arena.
 MapConfig.Lobby = {
 	Position = Vector3.new(0, 300, 0), -- midden van het eiland
-	Radius = 45,
-	PortalDistance = 30, -- afstand van het midden tot de portalen
+	Radius = 60, -- was 45: ruimte voor de bibliotheek, werkplaats, schrijn en ranglijsten
+	PortalDistance = 47, -- afstand van het midden tot het grote portaal (Verdant Gate)
 	PadSize = 7, -- breedte van de tegel voor een portaal
-	PadDistance = 6, -- afstand van de tegel tot het portaal
+	PadDistance = 7, -- afstand van de tegel tot het portaal
+	SpawnDistance = 44, -- afstand van het midden tot de spawn (zuid, +Z)
 	QueueSeconds = 5, -- zo lang moet je op de tegel staan voordat je naar de map gaat
 }
 

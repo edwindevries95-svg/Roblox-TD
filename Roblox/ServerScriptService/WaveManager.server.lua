@@ -12,6 +12,7 @@
 	5. BossService     (fases en aanvallen van bosses, zoals Thornmaw in wave 15)
 	6. ShopService     (kisten in de lobby: Coins, gratis en Robux)
 	7. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	8. LeaderboardService (de drie ranglijsten in de lobby; niet in testmodus)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -35,6 +36,7 @@ local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 local BossService = require(ServicesFolder:WaitForChild("BossService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
+local LeaderboardService = require(ServicesFolder:WaitForChild("LeaderboardService"))
 
 DataService.Init()
 local hasTestPath = WaveService.Init()
@@ -52,5 +54,7 @@ if WaveService.ShouldAutoStart() then
 	end
 else
 	MatchService.Init(false)
+	-- Na MatchService.Init: dan staat de lobby er en zijn de ranglijstborden gebouwd.
+	LeaderboardService.Init()
 	print("[WaveManager] Klaar. Stap op een tegel bij een portaal om een wereld te kiezen.")
 end
