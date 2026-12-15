@@ -454,6 +454,31 @@ end
 -- 3D-model in een kaart
 --------------------------------------------------------------------------------
 
+-- Het kader om alleen de zichtbare onderdelen van een model. Onzichtbare hulponderdelen
+-- (Root, Muzzle) tellen niet mee: staat zo'n onderdeel ver weg, dan wordt het model anders
+-- een stipje. Geeft nil als er niets zichtbaars is.
+local function visibleBounds(model: Model): (Vector3?, Vector3?)
+	local minimum, maximum
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant.Transparency < 0.99 then
+			local half = descendant.Size / 2
+			for _, x in ipairs({ -1, 1 }) do
+				for _, y in ipairs({ -1, 1 }) do
+					for _, z in ipairs({ -1, 1 }) do
+						local corner = descendant.CFrame:PointToWorldSpace(Vector3.new(half.X * x, half.Y * y, half.Z * z))
+						minimum = if minimum then minimum:Min(corner) else corner
+						maximum = if maximum then maximum:Max(corner) else corner
+					end
+				end
+			end
+		end
+	end
+	if not minimum then
+		return nil, nil
+	end
+	return (minimum + maximum) / 2, maximum - minimum
+end
+
 -- Toont een kopie van een model (bijvoorbeeld uit GuardianTemplates) in een ViewportFrame,
 -- schuin van voren. Geeft het ViewportFrame terug. Zonder model blijft het leeg.
 function UITheme.ModelView(parent: Instance, template: Instance?): ViewportFrame
@@ -478,13 +503,17 @@ function UITheme.ModelView(parent: Instance, template: Instance?): ViewportFrame
 	end
 	model.Parent = viewport
 
-	local boxCFrame, boxSize = model:GetBoundingBox()
+	local center, boxSize = visibleBounds(model)
+	if not center or not boxSize then
+		local boxCFrame, size = model:GetBoundingBox()
+		center, boxSize = boxCFrame.Position, size
+	end
 	local pivot = model:GetPivot()
 	local direction = (pivot.LookVector * 0.85 + pivot.RightVector * 0.45 + Vector3.new(0, 0.35, 0)).Unit
 	local biggest = math.max(boxSize.X, boxSize.Y, boxSize.Z)
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 40
-	camera.CFrame = CFrame.lookAt(boxCFrame.Position + direction * biggest * 1.55, boxCFrame.Position)
+	camera.CFrame = CFrame.lookAt(center + direction * biggest * 1.55, center)
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
 	return viewport

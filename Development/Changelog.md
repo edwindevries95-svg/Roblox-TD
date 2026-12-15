@@ -17,6 +17,7 @@
 - 14-12-2026: BUG-004 getest en goedgekeurd (volledig potje, Defeat in wave 5). Alle vier de bugs uit de audit zijn nu opgelost en getest.
 
 ### Opgelost
+- **BUG-010 (Laag):** het 3D-model in de kistenkaart, het Team-scherm en de plaatskaarten wordt nu ingekaderd op alleen de zichtbare onderdelen (`UITheme.ModelView`). Een onzichtbare Root of Muzzle die ver weg staat, maakt het model niet meer piepklein. Nog niet getest in Studio.
 - **BUG-004 (Laag):** het verloop van een potje is nu in te stellen in `WaveConfig.Match` en wordt gestart door de nieuwe WaveService. Een potje eindigt nu ook: Victory, Defeat of Stopped.
 - **BUG-003 (Middel):** vijanden die het einde van het pad halen, doen nu hun `BaseDamage` als schade aan de basis (100 levens). Bij 0 levens is het potje verloren (Defeat) en worden alle vijanden verwijderd.
 - **BUG-002 (Hoog):** vijanden worden nu volledig door de server bewogen. Het HumanoidRootPart is anchored, dus spelers kunnen nooit eigenaar worden van de beweging van een vijand.
