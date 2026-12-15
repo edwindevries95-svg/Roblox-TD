@@ -41,7 +41,9 @@ end
 	- Daaronder een banner:
 	    in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
 	    op een tegel in de lobby: "Naar Verdant Isles over 3 s";
-	    tijdens de voorbereiding: de aftelklok en de knop "Start nu" (Remotes > RequestEarlyStart).
+	- Tijdens de voorbereiding geen groot paneel: de aftelklok staat in de wave-kaart en
+	  eronder staat een klein knopje "Start nu" (Remotes > RequestEarlyStart).
+	- Op een klein scherm wordt alles samen kleiner (UITheme.ScaledRoot).
 	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
 	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
 	- Na het potje: een groot scherm "OVERWINNING!" of "VERLOREN" met de beloning en
@@ -156,16 +158,20 @@ function HUDController.Init()
 	})
 	flashGradient.Parent = damageFlash
 
+	-- Alles hieronder staat in één laag die op een klein scherm samen kleiner wordt.
+	-- Posities zijn vanaf de onderkant van de Roblox-balk (TOP).
+	local root = UITheme.ScaledRoot(screenGui, "Root", TOP)
+
 	----------------------------------------------------------------------------
 	-- Linksboven: levens en Essence
 	----------------------------------------------------------------------------
 
 	local stats = Instance.new("Frame")
 	stats.Name = "Stats"
-	stats.Position = UDim2.fromOffset(16, TOP + 8)
+	stats.Position = UDim2.fromOffset(16, 8)
 	stats.Size = UDim2.fromOffset(250, 96)
 	stats.BackgroundTransparency = 1
-	stats.Parent = screenGui
+	stats.Parent = root
 
 	local healthIcon = UITheme.Crystal(stats, Colors.Health, 46)
 	healthIcon.Position = UDim2.fromOffset(-6, -4)
@@ -210,9 +216,9 @@ function HUDController.Init()
 	local waveCard = Instance.new("Frame")
 	waveCard.Name = "Wave"
 	waveCard.AnchorPoint = Vector2.new(0.5, 0)
-	waveCard.Position = UDim2.new(0.5, 0, 0, TOP + 6)
+	waveCard.Position = UDim2.new(0.5, 0, 0, 6)
 	waveCard.Size = UDim2.fromOffset(240, 74)
-	waveCard.Parent = screenGui
+	waveCard.Parent = root
 	UITheme.StylePanel(waveCard)
 
 	local waveTitle = UITheme.Title(waveCard, "", 28, Colors.Gold)
@@ -236,7 +242,11 @@ function HUDController.Init()
 		waveTitle.Text = string.format("WAVE %d / %d", math.max(wave, 1), total)
 		waveBar.Set(if total > 0 then wave / total else 0)
 		local enemies = if enemiesFolder then #enemiesFolder:GetChildren() else 0
-		if state == "Running" and enemies > 0 then
+		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
+		if state == "Starting" and type(prepEndsAt) == "number" then
+			local secondsLeft = math.max(0, math.ceil(prepEndsAt - Workspace:GetServerTimeNow()))
+			waveState.Text = string.format("Voorbereiding: %d s", secondsLeft)
+		elseif state == "Running" and enemies > 0 then
 			waveState.Text = string.format("%d %s onderweg", enemies, if enemies == 1 then "vijand" else "vijanden")
 		else
 			waveState.Text = STATE_TEXT[state] or state
@@ -255,10 +265,10 @@ function HUDController.Init()
 	-- Rechtsboven: Coins
 	----------------------------------------------------------------------------
 
-	local coinsPill, coinsLabel = UITheme.Pill(screenGui, Colors.Coins, 170, 40)
+	local coinsPill, coinsLabel = UITheme.Pill(root, Colors.Coins, 170, 40)
 	coinsPill.Name = "Coins"
 	coinsPill.AnchorPoint = Vector2.new(1, 0)
-	coinsPill.Position = UDim2.new(1, -16, 0, TOP + 8)
+	coinsPill.Position = UDim2.new(1, -16, 0, 8)
 	local lastCoins: number? = nil
 	local function updateCoins()
 		local coins = player:GetAttribute("Coins")
@@ -280,11 +290,11 @@ function HUDController.Init()
 	local banner = Instance.new("Frame")
 	banner.Name = "Banner"
 	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, TOP + 90)
+	banner.Position = UDim2.new(0.5, 0, 0, 90)
 	banner.Size = UDim2.fromOffset(460, 0)
 	banner.AutomaticSize = Enum.AutomaticSize.Y
 	banner.Visible = false
-	banner.Parent = screenGui
+	banner.Parent = root
 	UITheme.StylePanel(banner)
 
 	local bannerPadding = Instance.new("UIPadding")
@@ -309,10 +319,13 @@ function HUDController.Init()
 	subLabel.Size = UDim2.new(1, 0, 0, 0)
 	subLabel.AutomaticSize = Enum.AutomaticSize.Y
 
-	local startButton = UITheme.Button(banner, "Start nu", "Green", 22)
+	-- Tijdens de voorbereiding: alleen een klein knopje onder de wave-kaart (geen groot paneel),
+	-- zodat je het veld goed ziet en makkelijk kunt plaatsen.
+	local startButton = UITheme.Button(root, "Start nu", "Green", 18)
 	startButton.Name = "StartNow"
-	startButton.LayoutOrder = 3
-	startButton.Size = UDim2.fromOffset(220, 46)
+	startButton.AnchorPoint = Vector2.new(0.5, 0)
+	startButton.Position = UDim2.new(0.5, 0, 0, 88)
+	startButton.Size = UDim2.fromOffset(170, 38)
 	startButton.Visible = false
 
 	-- Of ik al op "Start nu" heb gedrukt. Bij een nieuwe voorbereiding weer uit.
@@ -344,7 +357,7 @@ function HUDController.Init()
 	announce.Size = UDim2.fromOffset(600, 120)
 	announce.BackgroundTransparency = 1
 	announce.Visible = false
-	announce.Parent = screenGui
+	announce.Parent = root
 
 	local announceTitle = UITheme.Title(announce, "", 64, Colors.Gold)
 	announceTitle.Size = UDim2.new(1, 0, 0, 70)
@@ -551,10 +564,12 @@ function HUDController.Init()
 
 		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
 		if state == "Starting" and type(prepEndsAt) == "number" then
-			local secondsLeft = math.max(0, math.ceil(prepEndsAt - now))
-			setBanner(true)
-			titleLabel.Text = string.format("Voorbereiding: %d s", secondsLeft)
-			subLabel.Text = "Plaats je Guardians langs het pad. Wave 1 begint als de tijd op is."
+			-- Geen paneel in beeld: de aftelling staat in de wave-kaart.
+			setBanner(false)
+			updateWave()
+			if not startButton.Visible then
+				UITheme.Pop(startButton)
+			end
 			local votes = Workspace:GetAttribute("EarlyStartVotes") or 0
 			local needed = Workspace:GetAttribute("EarlyStartNeeded") or 1
 			startButton.Visible = true
@@ -1468,6 +1483,19 @@ local function rebuildButtons(loadout: { string })
 			hotkey.TextXAlignment = Enum.TextXAlignment.Left
 			hotkey.Visible = UserInputService.KeyboardEnabled
 
+			-- Guardians die niet aanvallen krijgen een label, zodat je dat meteen ziet.
+			if stats.Kind == "Farm" or stats.Kind == "Support" then
+				local badge = UITheme.Title(button, if stats.Kind == "Farm" then "FARM" else "SUPPORT", 11, UITheme.Colors.Text)
+				badge.Name = "KindBadge"
+				badge.AnchorPoint = Vector2.new(0.5, 0)
+				badge.Position = UDim2.new(0.5, 0, 0, 58)
+				badge.Size = UDim2.fromOffset(if stats.Kind == "Farm" then 44 else 62, 16)
+				badge.BackgroundTransparency = 0
+				badge.BackgroundColor3 = if stats.Kind == "Farm" then UITheme.Colors.Good else UITheme.ButtonColors.Gold
+				badge.ZIndex = 3
+				UITheme.Corner(badge, 8)
+			end
+
 			local count = UITheme.Title(button, "", 13, UITheme.Colors.Muted)
 			count.AnchorPoint = Vector2.new(1, 0)
 			count.Position = UDim2.new(1, -6, 0, 3)
@@ -1495,6 +1523,9 @@ local function buildGui()
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
+	-- Eén laag die op een klein scherm (of een klein Studio-venster) samen kleiner wordt.
+	local root = UITheme.ScaledRoot(screenGui, "Root", 0)
+
 	local bar = Instance.new("Frame")
 	bar.Name = "GuardianBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
@@ -1502,7 +1533,7 @@ local function buildGui()
 	bar.Size = UDim2.fromOffset(0, CARD_HEIGHT)
 	bar.AutomaticSize = Enum.AutomaticSize.X
 	bar.BackgroundTransparency = 1
-	bar.Parent = screenGui
+	bar.Parent = root
 	guardianBar = bar
 
 	local layout = Instance.new("UIListLayout")
@@ -1512,22 +1543,7 @@ local function buildGui()
 	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.Parent = bar
 
-	-- Op een klein scherm (telefoon) wordt de balk kleiner.
-	local barScale = Instance.new("UIScale")
-	barScale.Parent = bar
-	local function fitScreen()
-		local camera = Workspace.CurrentCamera
-		if camera then
-			local width = 5 * (CARD_WIDTH + 10) + 20
-			barScale.Scale = math.clamp(camera.ViewportSize.X / width, 0.6, 1)
-		end
-	end
-	fitScreen()
-	if Workspace.CurrentCamera then
-		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
-	end
-
-	hintLabel = UITheme.Title(screenGui, "", 16)
+	hintLabel = UITheme.Title(root, "", 16)
 	hintLabel.Name = "Hint"
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
 	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
@@ -1538,7 +1554,7 @@ local function buildGui()
 	hintLabel.Visible = false
 
 	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
-	messageLabel = UITheme.Text(screenGui, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
+	messageLabel = UITheme.Text(root, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
 	messageLabel.Name = "Message"
 	messageLabel.AnchorPoint = Vector2.new(0.5, 1)
 	messageLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 62)
@@ -3456,6 +3472,7 @@ return VFXController
 ]]
 
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local UITheme = {}
 
@@ -3576,6 +3593,70 @@ function UITheme.Bounce(object: GuiObject, amount: number?)
 	local scale = UITheme.GetScale(object)
 	scale.Scale = 1 + (amount or 0.15)
 	TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+end
+
+--------------------------------------------------------------------------------
+-- Schermschaal: op een klein scherm wordt de hele HUD in verhouding kleiner
+--------------------------------------------------------------------------------
+
+-- Het scherm waarop de HUD op ware grootte staat. Kleiner scherm = kleinere HUD.
+local REFERENCE_WIDTH = 1100
+local REFERENCE_HEIGHT = 700
+local MIN_SCREEN_SCALE = 0.5
+
+-- Geeft de schaal voor het huidige scherm (tussen 0,5 en 1).
+function UITheme.ScreenScale(): number
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return 1
+	end
+	local viewport = camera.ViewportSize
+	if viewport.X <= 0 or viewport.Y <= 0 then
+		return 1
+	end
+	return math.clamp(math.min(viewport.X / REFERENCE_WIDTH, viewport.Y / REFERENCE_HEIGHT), MIN_SCREEN_SCALE, 1)
+end
+
+-- Maakt een onzichtbare laag over het hele scherm. Alles wat erin staat, wordt op een klein
+-- scherm samen kleiner (één UIScale), zodat er genoeg van het veld zichtbaar blijft.
+-- Zet je kinderen erin alsof het scherm normaal groot is.
+-- topInset: aantal pixels bovenin dat vrij blijft (voor de Roblox-knoppen); die ruimte schaalt niet mee.
+function UITheme.ScaledRoot(parent: Instance, name: string, topInset: number?): Frame
+	local inset = topInset or 0
+	local root = Instance.new("Frame")
+	root.Name = name
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	local screenScale = Instance.new("UIScale")
+	screenScale.Name = "ScreenScale"
+	screenScale.Parent = root
+
+	local function fit()
+		local scale = UITheme.ScreenScale()
+		screenScale.Scale = scale
+		-- De laag is 1/scale keer zo groot en wordt daarna met scale verkleind: precies het scherm.
+		root.Position = UDim2.fromOffset(0, inset)
+		root.Size = UDim2.new(1 / scale, 0, 1 / scale, -inset / scale)
+	end
+	fit()
+
+	local viewportConnection: RBXScriptConnection? = nil
+	local function watchCamera()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+		end
+		fit()
+	end
+	watchCamera()
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+
+	root.Parent = parent
+	return root
 end
 
 --------------------------------------------------------------------------------

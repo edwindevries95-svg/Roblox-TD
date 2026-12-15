@@ -16,6 +16,8 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **BUG-008 – rustiger scherm:** de HUD en de kaarten staan in één laag die op een klein scherm samen kleiner wordt (`UITheme.ScaledRoot`, ware grootte vanaf 1100 × 700). Tijdens de voorbereiding staat er geen groot paneel meer midden in beeld: de aftelklok staat in de wave-kaart, met een klein knopje "Start nu" eronder.
+- Kaarten van Guardians die niet aanvallen hebben een label: **FARM** (Mossback Tender) of **SUPPORT** (Seraphine).
 - **BUG-007 – randen om het veld:** rond de arena staan nu 4 onzichtbare muren van 200 studs hoog, rond de lobby 32 overlappende stukken muur (was 8 studs hoog). Daarnaast een vangnet in `MatchService`: wie toch buiten het veld komt of eronder valt, wordt binnen 0,5 s teruggezet. Nieuw: `MapConfig.Boundary` en `MapService.IsInBounds`.
 - **Balans voor 15 waves** (doorgerekend met een simulatie op Lanternroot Glade; details in GDD v1.3, hoofdstuk 8/9):
   - Vijanden +10% HP per wave (was +22%, `WaveConfig.HealthPerWave`). Wave-bonus 150 + 25 × wave (was 100 + 10 × wave).

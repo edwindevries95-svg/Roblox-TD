@@ -19,6 +19,7 @@
 ]]
 
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local UITheme = {}
 
@@ -139,6 +140,70 @@ function UITheme.Bounce(object: GuiObject, amount: number?)
 	local scale = UITheme.GetScale(object)
 	scale.Scale = 1 + (amount or 0.15)
 	TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+end
+
+--------------------------------------------------------------------------------
+-- Schermschaal: op een klein scherm wordt de hele HUD in verhouding kleiner
+--------------------------------------------------------------------------------
+
+-- Het scherm waarop de HUD op ware grootte staat. Kleiner scherm = kleinere HUD.
+local REFERENCE_WIDTH = 1100
+local REFERENCE_HEIGHT = 700
+local MIN_SCREEN_SCALE = 0.5
+
+-- Geeft de schaal voor het huidige scherm (tussen 0,5 en 1).
+function UITheme.ScreenScale(): number
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return 1
+	end
+	local viewport = camera.ViewportSize
+	if viewport.X <= 0 or viewport.Y <= 0 then
+		return 1
+	end
+	return math.clamp(math.min(viewport.X / REFERENCE_WIDTH, viewport.Y / REFERENCE_HEIGHT), MIN_SCREEN_SCALE, 1)
+end
+
+-- Maakt een onzichtbare laag over het hele scherm. Alles wat erin staat, wordt op een klein
+-- scherm samen kleiner (één UIScale), zodat er genoeg van het veld zichtbaar blijft.
+-- Zet je kinderen erin alsof het scherm normaal groot is.
+-- topInset: aantal pixels bovenin dat vrij blijft (voor de Roblox-knoppen); die ruimte schaalt niet mee.
+function UITheme.ScaledRoot(parent: Instance, name: string, topInset: number?): Frame
+	local inset = topInset or 0
+	local root = Instance.new("Frame")
+	root.Name = name
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	local screenScale = Instance.new("UIScale")
+	screenScale.Name = "ScreenScale"
+	screenScale.Parent = root
+
+	local function fit()
+		local scale = UITheme.ScreenScale()
+		screenScale.Scale = scale
+		-- De laag is 1/scale keer zo groot en wordt daarna met scale verkleind: precies het scherm.
+		root.Position = UDim2.fromOffset(0, inset)
+		root.Size = UDim2.new(1 / scale, 0, 1 / scale, -inset / scale)
+	end
+	fit()
+
+	local viewportConnection: RBXScriptConnection? = nil
+	local function watchCamera()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+		end
+		fit()
+	end
+	watchCamera()
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+
+	root.Parent = parent
+	return root
 end
 
 --------------------------------------------------------------------------------

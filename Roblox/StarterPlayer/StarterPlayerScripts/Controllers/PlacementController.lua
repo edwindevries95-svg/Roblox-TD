@@ -412,6 +412,19 @@ local function rebuildButtons(loadout: { string })
 			hotkey.TextXAlignment = Enum.TextXAlignment.Left
 			hotkey.Visible = UserInputService.KeyboardEnabled
 
+			-- Guardians die niet aanvallen krijgen een label, zodat je dat meteen ziet.
+			if stats.Kind == "Farm" or stats.Kind == "Support" then
+				local badge = UITheme.Title(button, if stats.Kind == "Farm" then "FARM" else "SUPPORT", 11, UITheme.Colors.Text)
+				badge.Name = "KindBadge"
+				badge.AnchorPoint = Vector2.new(0.5, 0)
+				badge.Position = UDim2.new(0.5, 0, 0, 58)
+				badge.Size = UDim2.fromOffset(if stats.Kind == "Farm" then 44 else 62, 16)
+				badge.BackgroundTransparency = 0
+				badge.BackgroundColor3 = if stats.Kind == "Farm" then UITheme.Colors.Good else UITheme.ButtonColors.Gold
+				badge.ZIndex = 3
+				UITheme.Corner(badge, 8)
+			end
+
 			local count = UITheme.Title(button, "", 13, UITheme.Colors.Muted)
 			count.AnchorPoint = Vector2.new(1, 0)
 			count.Position = UDim2.new(1, -6, 0, 3)
@@ -439,6 +452,9 @@ local function buildGui()
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
+	-- Eén laag die op een klein scherm (of een klein Studio-venster) samen kleiner wordt.
+	local root = UITheme.ScaledRoot(screenGui, "Root", 0)
+
 	local bar = Instance.new("Frame")
 	bar.Name = "GuardianBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
@@ -446,7 +462,7 @@ local function buildGui()
 	bar.Size = UDim2.fromOffset(0, CARD_HEIGHT)
 	bar.AutomaticSize = Enum.AutomaticSize.X
 	bar.BackgroundTransparency = 1
-	bar.Parent = screenGui
+	bar.Parent = root
 	guardianBar = bar
 
 	local layout = Instance.new("UIListLayout")
@@ -456,22 +472,7 @@ local function buildGui()
 	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.Parent = bar
 
-	-- Op een klein scherm (telefoon) wordt de balk kleiner.
-	local barScale = Instance.new("UIScale")
-	barScale.Parent = bar
-	local function fitScreen()
-		local camera = Workspace.CurrentCamera
-		if camera then
-			local width = 5 * (CARD_WIDTH + 10) + 20
-			barScale.Scale = math.clamp(camera.ViewportSize.X / width, 0.6, 1)
-		end
-	end
-	fitScreen()
-	if Workspace.CurrentCamera then
-		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
-	end
-
-	hintLabel = UITheme.Title(screenGui, "", 16)
+	hintLabel = UITheme.Title(root, "", 16)
 	hintLabel.Name = "Hint"
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
 	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
@@ -482,7 +483,7 @@ local function buildGui()
 	hintLabel.Visible = false
 
 	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
-	messageLabel = UITheme.Text(screenGui, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
+	messageLabel = UITheme.Text(root, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
 	messageLabel.Name = "Message"
 	messageLabel.AnchorPoint = Vector2.new(0.5, 1)
 	messageLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 62)

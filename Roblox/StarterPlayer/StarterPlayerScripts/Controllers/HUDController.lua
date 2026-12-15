@@ -11,7 +11,9 @@
 	- Daaronder een banner:
 	    in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
 	    op een tegel in de lobby: "Naar Verdant Isles over 3 s";
-	    tijdens de voorbereiding: de aftelklok en de knop "Start nu" (Remotes > RequestEarlyStart).
+	- Tijdens de voorbereiding geen groot paneel: de aftelklok staat in de wave-kaart en
+	  eronder staat een klein knopje "Start nu" (Remotes > RequestEarlyStart).
+	- Op een klein scherm wordt alles samen kleiner (UITheme.ScaledRoot).
 	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
 	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
 	- Na het potje: een groot scherm "OVERWINNING!" of "VERLOREN" met de beloning en
@@ -126,16 +128,20 @@ function HUDController.Init()
 	})
 	flashGradient.Parent = damageFlash
 
+	-- Alles hieronder staat in één laag die op een klein scherm samen kleiner wordt.
+	-- Posities zijn vanaf de onderkant van de Roblox-balk (TOP).
+	local root = UITheme.ScaledRoot(screenGui, "Root", TOP)
+
 	----------------------------------------------------------------------------
 	-- Linksboven: levens en Essence
 	----------------------------------------------------------------------------
 
 	local stats = Instance.new("Frame")
 	stats.Name = "Stats"
-	stats.Position = UDim2.fromOffset(16, TOP + 8)
+	stats.Position = UDim2.fromOffset(16, 8)
 	stats.Size = UDim2.fromOffset(250, 96)
 	stats.BackgroundTransparency = 1
-	stats.Parent = screenGui
+	stats.Parent = root
 
 	local healthIcon = UITheme.Crystal(stats, Colors.Health, 46)
 	healthIcon.Position = UDim2.fromOffset(-6, -4)
@@ -180,9 +186,9 @@ function HUDController.Init()
 	local waveCard = Instance.new("Frame")
 	waveCard.Name = "Wave"
 	waveCard.AnchorPoint = Vector2.new(0.5, 0)
-	waveCard.Position = UDim2.new(0.5, 0, 0, TOP + 6)
+	waveCard.Position = UDim2.new(0.5, 0, 0, 6)
 	waveCard.Size = UDim2.fromOffset(240, 74)
-	waveCard.Parent = screenGui
+	waveCard.Parent = root
 	UITheme.StylePanel(waveCard)
 
 	local waveTitle = UITheme.Title(waveCard, "", 28, Colors.Gold)
@@ -206,7 +212,11 @@ function HUDController.Init()
 		waveTitle.Text = string.format("WAVE %d / %d", math.max(wave, 1), total)
 		waveBar.Set(if total > 0 then wave / total else 0)
 		local enemies = if enemiesFolder then #enemiesFolder:GetChildren() else 0
-		if state == "Running" and enemies > 0 then
+		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
+		if state == "Starting" and type(prepEndsAt) == "number" then
+			local secondsLeft = math.max(0, math.ceil(prepEndsAt - Workspace:GetServerTimeNow()))
+			waveState.Text = string.format("Voorbereiding: %d s", secondsLeft)
+		elseif state == "Running" and enemies > 0 then
 			waveState.Text = string.format("%d %s onderweg", enemies, if enemies == 1 then "vijand" else "vijanden")
 		else
 			waveState.Text = STATE_TEXT[state] or state
@@ -225,10 +235,10 @@ function HUDController.Init()
 	-- Rechtsboven: Coins
 	----------------------------------------------------------------------------
 
-	local coinsPill, coinsLabel = UITheme.Pill(screenGui, Colors.Coins, 170, 40)
+	local coinsPill, coinsLabel = UITheme.Pill(root, Colors.Coins, 170, 40)
 	coinsPill.Name = "Coins"
 	coinsPill.AnchorPoint = Vector2.new(1, 0)
-	coinsPill.Position = UDim2.new(1, -16, 0, TOP + 8)
+	coinsPill.Position = UDim2.new(1, -16, 0, 8)
 	local lastCoins: number? = nil
 	local function updateCoins()
 		local coins = player:GetAttribute("Coins")
@@ -250,11 +260,11 @@ function HUDController.Init()
 	local banner = Instance.new("Frame")
 	banner.Name = "Banner"
 	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, TOP + 90)
+	banner.Position = UDim2.new(0.5, 0, 0, 90)
 	banner.Size = UDim2.fromOffset(460, 0)
 	banner.AutomaticSize = Enum.AutomaticSize.Y
 	banner.Visible = false
-	banner.Parent = screenGui
+	banner.Parent = root
 	UITheme.StylePanel(banner)
 
 	local bannerPadding = Instance.new("UIPadding")
@@ -279,10 +289,13 @@ function HUDController.Init()
 	subLabel.Size = UDim2.new(1, 0, 0, 0)
 	subLabel.AutomaticSize = Enum.AutomaticSize.Y
 
-	local startButton = UITheme.Button(banner, "Start nu", "Green", 22)
+	-- Tijdens de voorbereiding: alleen een klein knopje onder de wave-kaart (geen groot paneel),
+	-- zodat je het veld goed ziet en makkelijk kunt plaatsen.
+	local startButton = UITheme.Button(root, "Start nu", "Green", 18)
 	startButton.Name = "StartNow"
-	startButton.LayoutOrder = 3
-	startButton.Size = UDim2.fromOffset(220, 46)
+	startButton.AnchorPoint = Vector2.new(0.5, 0)
+	startButton.Position = UDim2.new(0.5, 0, 0, 88)
+	startButton.Size = UDim2.fromOffset(170, 38)
 	startButton.Visible = false
 
 	-- Of ik al op "Start nu" heb gedrukt. Bij een nieuwe voorbereiding weer uit.
@@ -314,7 +327,7 @@ function HUDController.Init()
 	announce.Size = UDim2.fromOffset(600, 120)
 	announce.BackgroundTransparency = 1
 	announce.Visible = false
-	announce.Parent = screenGui
+	announce.Parent = root
 
 	local announceTitle = UITheme.Title(announce, "", 64, Colors.Gold)
 	announceTitle.Size = UDim2.new(1, 0, 0, 70)
@@ -521,10 +534,12 @@ function HUDController.Init()
 
 		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
 		if state == "Starting" and type(prepEndsAt) == "number" then
-			local secondsLeft = math.max(0, math.ceil(prepEndsAt - now))
-			setBanner(true)
-			titleLabel.Text = string.format("Voorbereiding: %d s", secondsLeft)
-			subLabel.Text = "Plaats je Guardians langs het pad. Wave 1 begint als de tijd op is."
+			-- Geen paneel in beeld: de aftelling staat in de wave-kaart.
+			setBanner(false)
+			updateWave()
+			if not startButton.Visible then
+				UITheme.Pop(startButton)
+			end
 			local votes = Workspace:GetAttribute("EarlyStartVotes") or 0
 			local needed = Workspace:GetAttribute("EarlyStartNeeded") or 1
 			startButton.Visible = true
