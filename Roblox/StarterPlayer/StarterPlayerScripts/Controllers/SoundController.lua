@@ -26,6 +26,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -498,6 +499,27 @@ function SoundController.Init()
 			SoundController.Play("WaveStart")
 		end
 		lastWave = wave
+	end)
+
+	-- Aftellen 3-2-1 (één tik per getal) en "BATTLE START!".
+	local lastTick = 0
+	RunService.Heartbeat:Connect(function()
+		local phaseEndsAt = Workspace:GetAttribute("PhaseEndsAt")
+		if Workspace:GetAttribute("MatchPhase") ~= "Countdown" or type(phaseEndsAt) ~= "number"
+			or player:GetAttribute("Location") == "Lobby" then
+			lastTick = 0
+			return
+		end
+		local number = math.ceil(phaseEndsAt - Workspace:GetServerTimeNow())
+		if number >= 1 and number ~= lastTick then
+			lastTick = number
+			SoundController.Play("CountdownTick")
+		end
+	end)
+	Workspace:GetAttributeChangedSignal("BattleStartedAt"):Connect(function()
+		if type(Workspace:GetAttribute("BattleStartedAt")) == "number" and player:GetAttribute("Location") ~= "Lobby" then
+			SoundController.Play("BattleStart")
+		end
 	end)
 
 	ProfileController.Changed:Connect(onProfileChanged)

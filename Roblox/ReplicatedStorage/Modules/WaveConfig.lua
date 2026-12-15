@@ -202,7 +202,9 @@ WaveConfig.RestWaves = {
 -- Ongeldige waarden worden door de WaveService vervangen door de standaardwaarde (met een waarschuwing).
 WaveConfig.Match = {
 	AutoStart = false, -- false: spelers kiezen eerst een wereld in de lobby. true: testmodus, het potje start meteen op de Waypoints uit de testopstelling
-	StartDelay = 30, -- seconden voorbereiding voor wave 1 (Guardians plaatsen). "Start nu" kan dit inkorten
+	StartDelay = 30, -- plaatstijd voor wave 1 in seconden. Is iedereen "Klaar", dan kan het eerder
+	MinDeploymentSeconds = 10, -- zo lang mag je minstens plaatsen, ook als iedereen al klaar is
+	CountdownSeconds = 3, -- aftellen 3-2-1 vóór "BATTLE START!"
 	TotalWaves = 15, -- aantal waves in een potje (was 5; het GDD gaat uit van 30 per map)
 	Intermission = 5, -- seconden pauze tussen twee waves
 	BaseMaxHealth = 100, -- levens van de basis (GDD hoofdstuk 3)

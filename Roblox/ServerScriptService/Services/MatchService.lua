@@ -21,8 +21,11 @@
 	van de rand gevallen, door een gat gezakt), dan gaat hij terug naar de startplek van de lobby
 	of de arena. De onzichtbare muren van de MapService houden spelers normaal al binnen.
 
-	Remote: ReplicatedStorage > Remotes > RequestEarlyStart (RemoteEvent). De knop "Start nu"
-	in de HUD vuurt deze af. De WaveService telt de stemmen.
+	Remote: ReplicatedStorage > Remotes > SetReady (RemoteEvent, argument true/false). De knop
+	"Klaar" in de HUD vuurt deze af. De WaveService beslist wanneer het gevecht begint.
+
+	Controles bij de start: wie naar de arena gaat, moet een geladen profiel en een team hebben.
+	Zo niet, dan blijft hij in de lobby met een melding (speler-attribuut LobbyNotice).
 
 	MVP: lobby en arena staan in dezelfde place. Ze zijn wel aparte services, zodat de
 	arena later naar een eigen place kan (GDD hoofdstuk 16).
@@ -47,6 +50,7 @@ local DataService = require(ServicesFolder:WaitForChild("DataService"))
 local LOG_PREFIX = "[MatchService]"
 local REQUEST_COOLDOWN = 0.5 -- seconden tussen twee verzoeken van dezelfde speler
 local QUEUE_CHECK_INTERVAL = 0.25 -- seconden; zo vaak wordt gekeken wie op een tegel staat
+local NOTICE_SECONDS = 6 -- zo lang staat een melding (LobbyNotice) in beeld
 local PAD_HEIGHT = 8 -- tot zo hoog boven de tegel telt een speler als "op de tegel"
 local LOBBY = "Lobby"
 local ARENA = "Arena"
@@ -105,6 +109,17 @@ local function sendToArena(player: Player)
 	teleport(player, spawnPosition)
 end
 
+-- Waarom een speler (nog) niet naar de arena kan, of nil als alles klopt.
+local function startProblem(player: Player): string?
+	if not DataService.GetProfile(player) then
+		return "Je gegevens worden nog geladen. Probeer het zo opnieuw."
+	end
+	if #DataService.GetLoadout(player) == 0 then
+		return "Je team is leeg. Kies eerst Guardians bij de Teamzuil."
+	end
+	return nil
+end
+
 -- Spelers gaan naar een wereld (na de aftelling op de tegel).
 local function enterWorld(group: { Player }, worldId: string)
 	local world = MapConfig.Worlds[worldId]
@@ -114,7 +129,19 @@ local function enterWorld(group: { Player }, worldId: string)
 	local travellers = {}
 	for _, player in ipairs(group) do
 		if player.Parent and player:GetAttribute("Location") == LOBBY then
-			table.insert(travellers, player)
+			local problem = startProblem(player)
+			if problem then
+				player:SetAttribute("LobbyNotice", problem)
+				print(LOG_PREFIX, player.Name, "kan nog niet mee:", problem)
+				task.delay(NOTICE_SECONDS, function()
+					if player.Parent and player:GetAttribute("LobbyNotice") == problem then
+						player:SetAttribute("LobbyNotice", nil)
+					end
+				end)
+			else
+				player:SetAttribute("LobbyNotice", nil)
+				table.insert(travellers, player)
+			end
 		end
 	end
 	if #travellers == 0 then
@@ -418,17 +445,17 @@ function MatchService.Init(isTestMode: boolean?)
 		remotes.Name = "Remotes"
 		remotes.Parent = ReplicatedStorage
 	end
-	local earlyStart = Instance.new("RemoteEvent")
-	earlyStart.Name = "RequestEarlyStart"
-	earlyStart.Parent = remotes
-	earlyStart.OnServerEvent:Connect(function(player: Player)
-		if not allowRequest(player) then
+	local setReady = Instance.new("RemoteEvent")
+	setReady.Name = "SetReady"
+	setReady.Parent = remotes
+	setReady.OnServerEvent:Connect(function(player: Player, ready)
+		if type(ready) ~= "boolean" or not allowRequest(player) then
 			return
 		end
-		if player:GetAttribute("Location") ~= ARENA then
+		if not testMode and player:GetAttribute("Location") ~= ARENA then
 			return
 		end
-		WaveService.RequestEarlyStart(player)
+		WaveService.SetReady(player, ready)
 	end)
 
 	Players.PlayerAdded:Connect(onPlayerAdded)

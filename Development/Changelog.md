@@ -27,6 +27,14 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Battle-start stap 1: iedereen Klaar, overzicht en 3-2-1 "BATTLE START!"** (Architectuurvoorstel 8.2-8.5). Backup vooraf: branch `backup/voor-battlestart1`. Nog niet getest in Studio.
+  - Server (`WaveService`): de voorbereiding heeft nu twee fases (Workspace-attribuut `MatchPhase`): `Deployment` (plaatsen) en `Countdown` (3-2-1). `MatchState` blijft `Starting`, zodat bestaande code gewoon werkt.
+  - **Alle** spelers in de arena moeten "Klaar" zijn (vroeger een meerderheid). Plus een minimale plaatstijd van 10 s.
+  - Trekt iemand "Klaar" in, of komt er een speler bij die nog niet klaar is, dan stopt het aftellen. Gaat iemand weg of terug naar de lobby, dan telt hij niet meer mee. Is de plaatstijd om, dan begint het aftellen altijd en stopt het niet meer.
+  - Instelbaar in `WaveConfig.Match`: `StartDelay` (plaatstijd 30), `MinDeploymentSeconds` (10), `CountdownSeconds` (3). Wave 1 begint dus na plaatsen + 3 s aftellen.
+  - Remote `SetReady` (true/false) vervangt `RequestEarlyStart`; geen dubbel systeem. Speler-attribuut `Ready` voor het overzicht; Workspace-attributen `PhaseEndsAt`, `MinDeployEndsAt`, `ReadyCount`, `ReadyNeeded`, `BattleStartedAt`.
+  - Controles bij de start (`MatchService`): zonder geladen profiel of met een leeg team ga je niet mee, en zie je in de lobby een melding.
+  - HUD: knop "Klaar" / "Klaar ✓ (2/3)", overzicht wie klaar is (vanaf 2 spelers), groot 3-2-1 in beeld en "BATTLE START!" bij wave 1. Geluiden `CountdownTick` en `BattleStart` in `SoundConfig` (nog stil tot er een ID is ingevuld).
 - **Lavahamer: vuurring rond zichzelf** (keuze van de eigenaar, Architectuurvoorstel 8.6). Backup vooraf: branch `backup/voor-vuurring`. Nog niet getest in Studio.
   - `AOE = { Type = "Circle", Center = "Self", Radius = "Range" }`: de ring is zo groot als zijn range (9) en groeit mee met range-upgrades. Pad A geeft +2 en daarna +1.
   - Nieuw in de AOE-tabel: `Radius = "Range"`. Bruikbaar voor iedere Guardian.

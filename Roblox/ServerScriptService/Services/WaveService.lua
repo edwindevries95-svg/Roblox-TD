@@ -9,10 +9,19 @@
 	- Koppelt de EnemyService aan de EssenceService: een kill en een afgeronde wave leveren Essence op.
 	- Eindigt met Victory (alle waves gehaald), Defeat (basis vernietigd) of Stopped.
 	- Zet de attributen MatchState en CurrentWave op Workspace (voor de HUD later, en om te testen).
-	- Voorbereiding: na Start() hebben spelers StartDelay seconden (standaard 30) om Guardians
-	  te plaatsen. Met RequestEarlyStart() stemt een speler voor een vroege start. Bij een
-	  meerderheid begint wave 1 meteen. Workspace-attributen voor de HUD:
-	  PrepEndsAt (servertijd waarop wave 1 begint), EarlyStartVotes en EarlyStartNeeded.
+	- Start van het gevecht (battle-start stap 1, Architectuurvoorstel 8.5). MatchState blijft
+	  "Starting" tot wave 1; de fase staat in MatchPhase:
+	    "Deployment": Guardians plaatsen, StartDelay seconden (standaard 30).
+	      Met SetReady(player, true/false) meldt een speler zich klaar. Zijn ALLE spelers in
+	      de arena klaar, en is de minimale plaatstijd (MinDeploymentSeconds, 10) voorbij, dan
+	      begint het aftellen. Is de tijd om, dan begint het aftellen ook.
+	    "Countdown": 3-2-1 (CountdownSeconds, 3). Trekt iemand "Klaar" in, of komt er een
+	      speler bij die nog niet klaar is, dan stopt het aftellen en gaat het plaatsen door.
+	      (Niet als het aftellen begon omdat de tijd om was.)
+	  Gaat een speler weg of terug naar de lobby, dan telt hij niet meer mee.
+	  Workspace-attributen voor de HUD: MatchPhase, PhaseEndsAt (servertijd waarop de fase
+	  eindigt), PrepEndsAt (hetzelfde, voor oudere code), MinDeployEndsAt, ReadyCount,
+	  ReadyNeeded en BattleStartedAt (servertijd van "BATTLE START"). Speler-attribuut Ready.
 
 	De wave-logica (groepen, Interval, DelayAfter, wachten tot alle vijanden weg zijn)
 	is precies dezelfde als in de oude WaveManager.
@@ -40,6 +49,8 @@ local PREP_CHECK_INTERVAL = 0.1 -- seconden; zo vaak kijkt de voorbereiding of i
 local DEFAULT_SETTINGS = {
 	AutoStart = true,
 	StartDelay = 30,
+	MinDeploymentSeconds = 10,
+	CountdownSeconds = 3,
 	TotalWaves = 5,
 	Intermission = 5,
 	BaseMaxHealth = 100,
@@ -55,6 +66,12 @@ WaveService.State = {
 	Victory = "Victory", -- alle waves gehaald
 	Defeat = "Defeat", -- basis vernietigd
 	Stopped = "Stopped", -- afgebroken met Stop()
+}
+
+-- De fases van de voorbereiding (Workspace-attribuut MatchPhase).
+WaveService.Phase = {
+	Deployment = "Deployment", -- Guardians plaatsen
+	Countdown = "Countdown", -- 3-2-1
 }
 
 -- Vuurt als een nieuw potje start, vóór wave 1. Geen argumenten.
@@ -74,8 +91,9 @@ local currentWave = 0
 local runId = 0
 local matchId: string? = nil -- uniek ID van het huidige potje (GetMatchId)
 
--- Stemmen voor een vroege start: [UserId] = true. Alleen tijdens de voorbereiding.
-local earlyStartVotes: { [number]: boolean } = {}
+-- Wie "Klaar" heeft gedrukt: [UserId] = true. Alleen tijdens de voorbereiding.
+local readyPlayers: { [number]: boolean } = {}
+local inPreparation = false
 
 --------------------------------------------------------------------------------
 -- Hulpfuncties
@@ -148,50 +166,106 @@ local function waitWhileCurrent(seconds: number, myRun: number): boolean
 	return runId == myRun
 end
 
--- Hoeveel stemmen er nodig zijn: meer dan de helft van de spelers (solo: 1).
-local function votesNeeded(): number
-	return math.floor(#Players:GetPlayers() / 2) + 1
+-- Wie meedoet aan het potje: iedereen in de arena. Spelers zonder Location (een testopstelling
+-- zonder lobby) tellen ook mee; wie in de lobby staat niet.
+local function participants(): { Player }
+	local list = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local location = player:GetAttribute("Location")
+		if location == nil or location == "Arena" then
+			table.insert(list, player)
+		end
+	end
+	return list
 end
 
-local function countVotes(): number
+-- Geeft: aantal klaar, aantal deelnemers, en of iedereen klaar is.
+local function readyState(): (number, number, boolean)
+	local list = participants()
 	local count = 0
-	for userId in pairs(earlyStartVotes) do
-		if Players:GetPlayerByUserId(userId) then
+	for _, player in ipairs(list) do
+		if readyPlayers[player.UserId] then
 			count += 1
 		end
 	end
-	return count
+	return count, #list, #list > 0 and count == #list
 end
 
-local function publishVotes()
-	Workspace:SetAttribute("EarlyStartVotes", countVotes())
-	Workspace:SetAttribute("EarlyStartNeeded", votesNeeded())
+local function setIfChanged(instance: Instance, name: string, value: any)
+	if instance:GetAttribute(name) ~= value then
+		instance:SetAttribute(name, value)
+	end
+end
+
+-- Zet de Ready-gegevens voor de HUD (overzicht wie klaar is).
+local function publishReady()
+	local count, needed = readyState()
+	setIfChanged(Workspace, "ReadyCount", if inPreparation then count else nil)
+	setIfChanged(Workspace, "ReadyNeeded", if inPreparation then needed else nil)
+	for _, player in ipairs(Players:GetPlayers()) do
+		setIfChanged(player, "Ready", if inPreparation then readyPlayers[player.UserId] == true else nil)
+	end
+end
+
+local function setPhase(phase: string?, secondsLeft: number?)
+	local endsAt = if secondsLeft then Workspace:GetServerTimeNow() + secondsLeft else nil
+	Workspace:SetAttribute("MatchPhase", phase)
+	Workspace:SetAttribute("PhaseEndsAt", endsAt)
+	Workspace:SetAttribute("PrepEndsAt", endsAt)
 end
 
 local function clearPreparation()
-	table.clear(earlyStartVotes)
-	Workspace:SetAttribute("PrepEndsAt", nil)
-	Workspace:SetAttribute("EarlyStartVotes", nil)
-	Workspace:SetAttribute("EarlyStartNeeded", nil)
+	inPreparation = false
+	table.clear(readyPlayers)
+	setPhase(nil, nil)
+	Workspace:SetAttribute("MinDeployEndsAt", nil)
+	publishReady()
 end
 
--- De voorbereiding voor wave 1. Eindigt na `seconds` seconden, of eerder als genoeg
--- spelers op "Start nu" hebben gedrukt. Geeft false als het potje intussen gestopt is.
-local function runPreparation(seconds: number, myRun: number): boolean
-	table.clear(earlyStartVotes)
-	local remaining = seconds
-	Workspace:SetAttribute("PrepEndsAt", Workspace:GetServerTimeNow() + seconds)
-	publishVotes()
+-- De voorbereiding voor wave 1: plaatsen en daarna 3-2-1 (zie de uitleg bovenaan).
+-- Geeft false als het potje intussen gestopt is.
+local function runPreparation(settings, myRun: number): boolean
+	table.clear(readyPlayers)
+	inPreparation = true
+	local deployTime = settings.StartDelay
+	local minTime = math.min(settings.MinDeploymentSeconds, deployTime)
+	local elapsed = 0
+	local phase = WaveService.Phase.Deployment
+	local countdownLeft = 0
+	local countdownForced = false
+	setPhase(phase, deployTime)
+	Workspace:SetAttribute("MinDeployEndsAt", Workspace:GetServerTimeNow() + minTime)
+	publishReady()
 
-	while remaining > 0 do
+	while true do
 		if runId ~= myRun then
 			return false
 		end
-		if countVotes() >= votesNeeded() then
-			print(LOG_PREFIX, "Vroege start: genoeg spelers zijn klaar")
+		publishReady()
+		local _, _, allReady = readyState()
+		if phase == WaveService.Phase.Deployment then
+			local timeUp = elapsed >= deployTime
+			if timeUp or (allReady and elapsed >= minTime) then
+				phase = WaveService.Phase.Countdown
+				countdownForced = timeUp
+				countdownLeft = settings.CountdownSeconds
+				setPhase(phase, countdownLeft)
+				print(LOG_PREFIX, if timeUp then "Plaatstijd om: aftellen" else "Iedereen klaar: aftellen")
+			end
+		elseif not countdownForced and not allReady then
+			-- Iemand trok "Klaar" in (of er kwam iemand bij): verder met plaatsen.
+			phase = WaveService.Phase.Deployment
+			setPhase(phase, math.max(0, deployTime - elapsed))
+			print(LOG_PREFIX, "Niet meer iedereen klaar: aftellen gestopt")
+		end
+		if phase == WaveService.Phase.Countdown and countdownLeft <= 0 then
 			break
 		end
-		remaining -= task.wait(PREP_CHECK_INTERVAL)
+		local deltaTime = task.wait(PREP_CHECK_INTERVAL)
+		elapsed += deltaTime
+		if phase == WaveService.Phase.Countdown then
+			countdownLeft -= deltaTime
+		end
 	end
 	clearPreparation()
 	return runId == myRun
@@ -250,9 +324,11 @@ local function runWave(waveNumber: number, myRun: number): boolean
 end
 
 local function runMatch(settings, myRun: number)
-	if not runPreparation(settings.StartDelay, myRun) then
+	if not runPreparation(settings, myRun) then
 		return
 	end
+	Workspace:SetAttribute("BattleStartedAt", Workspace:GetServerTimeNow())
+	print(LOG_PREFIX, "BATTLE START!")
 
 	for waveNumber = 1, settings.TotalWaves do
 		setWave(waveNumber)
@@ -308,16 +384,16 @@ function WaveService.Init(): boolean
 		endMatch(WaveService.State.Defeat)
 	end)
 
-	-- Als een speler weggaat, verandert het aantal benodigde stemmen.
+	-- Gaat een speler weg, dan telt hij niet meer mee voor "iedereen klaar".
 	Players.PlayerRemoving:Connect(function(player)
-		earlyStartVotes[player.UserId] = nil
-		if state == WaveService.State.Starting then
-			task.defer(publishVotes)
+		readyPlayers[player.UserId] = nil
+		if inPreparation then
+			task.defer(publishReady)
 		end
 	end)
 	Players.PlayerAdded:Connect(function()
-		if state == WaveService.State.Starting then
-			publishVotes()
+		if inPreparation then
+			publishReady()
 		end
 	end)
 
@@ -352,6 +428,7 @@ function WaveService.Start(): boolean
 	local myRun = runId
 	-- Uniek ID per potje: schade, kills en (later) quests en statistieken horen bij dit potje.
 	matchId = HttpService:GenerateGUID(false)
+	Workspace:SetAttribute("BattleStartedAt", nil)
 	setWave(0)
 	setState(WaveService.State.Starting)
 	print(string.format("%s Potje gestart: %d waves, %s levens", LOG_PREFIX, settings.TotalWaves, tostring(settings.BaseMaxHealth)))
@@ -361,19 +438,23 @@ function WaveService.Start(): boolean
 	return true
 end
 
--- Een speler drukt op "Start nu" tijdens de voorbereiding. Nog een keer drukken haalt
--- de stem weg. Geeft true als de stem verwerkt is.
-function WaveService.RequestEarlyStart(player: Player): boolean
-	if state ~= WaveService.State.Starting then
+-- Een speler meldt zich klaar (true) of trekt dat in (false), alleen tijdens de voorbereiding.
+-- De server beslist alles; geeft true als het verwerkt is.
+function WaveService.SetReady(player: Player, ready: boolean): boolean
+	if not inPreparation or type(ready) ~= "boolean" then
 		return false
 	end
-	if earlyStartVotes[player.UserId] then
-		earlyStartVotes[player.UserId] = nil
-	else
-		earlyStartVotes[player.UserId] = true
+	if player:GetAttribute("Location") == "Lobby" then
+		return false
 	end
-	publishVotes()
+	readyPlayers[player.UserId] = if ready then true else nil
+	publishReady()
 	return true
+end
+
+-- De fase van de voorbereiding ("Deployment" of "Countdown"), of nil.
+function WaveService.GetPhase(): string?
+	return Workspace:GetAttribute("MatchPhase")
 end
 
 -- Breekt het huidige potje af en verwijdert alle vijanden. Geeft false als er geen potje bezig is.

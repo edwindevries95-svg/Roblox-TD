@@ -11,8 +11,9 @@
 	- Daaronder een banner:
 	    in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
 	    op een tegel in de lobby: "Naar Verdant Isles over 3 s";
-	- Tijdens de voorbereiding geen groot paneel: de aftelklok staat in de wave-kaart en
-	  eronder staat een klein knopje "Start nu" (Remotes > RequestEarlyStart).
+	- Tijdens het plaatsen geen groot paneel: de klok staat in de wave-kaart en eronder staat
+	  de knop "Klaar" (Remotes > SetReady). Met meer spelers staat eronder wie al klaar is.
+	  Is iedereen klaar, dan telt het scherm groot af: 3, 2, 1 en daarna "BATTLE START!".
 	- Op een klein scherm wordt alles samen kleiner (UITheme.ScaledRoot).
 	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
 	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
@@ -21,7 +22,8 @@
 
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
-	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
+	  MatchPhase, PhaseEndsAt, MinDeployEndsAt, ReadyCount, ReadyNeeded, BattleStartedAt
+	  en ReturnToLobbyAt; het attribuut Ready op iedere speler
 	- de attributen Essence, Coins, LastReward, LastXP, Location, QueueWorld en QueueEndsAt op je eigen Player
 	- het aantal kinderen van Workspace > ActiveEnemies
 ]]
@@ -223,10 +225,20 @@ function HUDController.Init()
 		waveTitle.Text = string.format("WAVE %d / %d", math.max(wave, 1), total)
 		waveBar.Set(if total > 0 then wave / total else 0)
 		local enemies = if enemiesFolder then #enemiesFolder:GetChildren() else 0
-		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
-		if state == "Starting" and type(prepEndsAt) == "number" then
-			local secondsLeft = math.max(0, math.ceil(prepEndsAt - Workspace:GetServerTimeNow()))
-			waveState.Text = string.format("Voorbereiding: %d s", secondsLeft)
+		local phaseEndsAt = Workspace:GetAttribute("PhaseEndsAt")
+		if state == "Starting" and type(phaseEndsAt) == "number" then
+			local now = Workspace:GetServerTimeNow()
+			local secondsLeft = math.max(0, math.ceil(phaseEndsAt - now))
+			local minEndsAt = Workspace:GetAttribute("MinDeployEndsAt")
+			local readyCount = Workspace:GetAttribute("ReadyCount") or 0
+			local readyNeeded = Workspace:GetAttribute("ReadyNeeded") or 0
+			if Workspace:GetAttribute("MatchPhase") == "Countdown" then
+				waveState.Text = string.format("Start over %d", secondsLeft)
+			elseif readyNeeded > 0 and readyCount >= readyNeeded and type(minEndsAt) == "number" and minEndsAt > now then
+				waveState.Text = string.format("Iedereen klaar · start over %d s", math.ceil(minEndsAt - now))
+			else
+				waveState.Text = string.format("Plaatsen: %d s", secondsLeft)
+			end
 		elseif state == "Running" and enemies > 0 then
 			waveState.Text = string.format("%d %s onderweg", enemies, if enemies == 1 then "vijand" else "vijanden")
 		else
@@ -300,32 +312,109 @@ function HUDController.Init()
 	subLabel.Size = UDim2.new(1, 0, 0, 0)
 	subLabel.AutomaticSize = Enum.AutomaticSize.Y
 
-	-- Tijdens de voorbereiding: alleen een klein knopje onder de wave-kaart (geen groot paneel),
-	-- zodat je het veld goed ziet en makkelijk kunt plaatsen.
-	local startButton = UITheme.Button(root, "Start nu", "Green", 18)
-	startButton.Name = "StartNow"
-	startButton.AnchorPoint = Vector2.new(0.5, 0)
-	startButton.Position = UDim2.new(0.5, 0, 0, 88)
-	startButton.Size = UDim2.fromOffset(170, 38)
-	startButton.Visible = false
+	-- Tijdens het plaatsen: de knop "Klaar" onder de wave-kaart (geen groot paneel), zodat je
+	-- het veld goed ziet. De server beslist; de knop toont wat de server zegt (attribuut Ready).
+	local readyButton = UITheme.Button(root, "Klaar", "Green", 18)
+	readyButton.Name = "Ready"
+	readyButton.AnchorPoint = Vector2.new(0.5, 0)
+	readyButton.Position = UDim2.new(0.5, 0, 0, 88)
+	readyButton.Size = UDim2.fromOffset(200, 38)
+	readyButton.Visible = false
 
-	-- Of ik al op "Start nu" heb gedrukt. Bij een nieuwe voorbereiding weer uit.
-	local voted = false
-	local earlyStartRemote: RemoteEvent? = nil
+	local setReadyRemote: RemoteEvent? = nil
 	task.spawn(function()
 		local remotes = ReplicatedStorage:WaitForChild("Remotes")
-		earlyStartRemote = remotes:WaitForChild("RequestEarlyStart") :: RemoteEvent
+		setReadyRemote = remotes:WaitForChild("SetReady") :: RemoteEvent
 	end)
-
-	startButton.Activated:Connect(function()
-		if earlyStartRemote then
-			voted = not voted
-			earlyStartRemote:FireServer()
+	readyButton.Activated:Connect(function()
+		if setReadyRemote then
+			setReadyRemote:FireServer(player:GetAttribute("Ready") ~= true)
 		end
 	end)
-	Workspace:GetAttributeChangedSignal("PrepEndsAt"):Connect(function()
-		voted = false
-	end)
+
+	-- Overzicht: wie is er klaar? Alleen met twee of meer spelers in de arena.
+	local readyList = Instance.new("Frame")
+	readyList.Name = "ReadyList"
+	readyList.AnchorPoint = Vector2.new(0.5, 0)
+	readyList.Position = UDim2.new(0.5, 0, 0, 132)
+	readyList.Size = UDim2.fromOffset(220, 0)
+	readyList.AutomaticSize = Enum.AutomaticSize.Y
+	readyList.Visible = false
+	readyList.Parent = root
+	UITheme.StylePanel(readyList)
+	local readyPadding = Instance.new("UIPadding")
+	readyPadding.PaddingTop = UDim.new(0, 6)
+	readyPadding.PaddingBottom = UDim.new(0, 6)
+	readyPadding.PaddingLeft = UDim.new(0, 10)
+	readyPadding.PaddingRight = UDim.new(0, 10)
+	readyPadding.Parent = readyList
+	local readyLayout = Instance.new("UIListLayout")
+	readyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	readyLayout.Padding = UDim.new(0, 2)
+	readyLayout.Parent = readyList
+
+	local readyRows: { [Player]: TextLabel } = {}
+	local function updateReadyList(show: boolean)
+		local seen = {}
+		local count = 0
+		if show then
+			for index, other in ipairs(Players:GetPlayers()) do
+				local ready = other:GetAttribute("Ready")
+				if other:GetAttribute("Location") ~= "Lobby" and ready ~= nil then
+					count += 1
+					seen[other] = true
+					local row = readyRows[other]
+					if not row then
+						row = UITheme.Text(readyList, "", 15, Colors.Text)
+						row.Name = "Row"
+						row.Size = UDim2.new(1, 0, 0, 18)
+						row.TextXAlignment = Enum.TextXAlignment.Left
+						readyRows[other] = row
+					end
+					row.LayoutOrder = index
+					row.Text = string.format("%s  %s", if ready then "✓" else "…", other.DisplayName)
+					row.TextColor3 = if ready then Colors.Good else Colors.Muted
+				end
+			end
+		end
+		for other, row in pairs(readyRows) do
+			if not seen[other] then
+				row:Destroy()
+				readyRows[other] = nil
+			end
+		end
+		readyList.Visible = show and count >= 2
+	end
+
+	-- De grote 3, 2, 1 midden in beeld.
+	local countdownLabel = UITheme.Title(root, "", 140, Colors.Gold)
+	countdownLabel.Name = "Countdown"
+	countdownLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	countdownLabel.Position = UDim2.fromScale(0.5, 0.4)
+	countdownLabel.Size = UDim2.fromOffset(300, 160)
+	countdownLabel.Visible = false
+	UITheme.Gradient(countdownLabel, Color3.fromRGB(255, 245, 190), Color3.fromRGB(255, 170, 40))
+	local lastCountdown = 0
+	local function updateCountdown()
+		local phaseEndsAt = Workspace:GetAttribute("PhaseEndsAt")
+		if Workspace:GetAttribute("MatchPhase") ~= "Countdown" or type(phaseEndsAt) ~= "number"
+			or player:GetAttribute("Location") == "Lobby" then
+			countdownLabel.Visible = false
+			lastCountdown = 0
+			return
+		end
+		local number = math.ceil(phaseEndsAt - Workspace:GetServerTimeNow())
+		if number < 1 then
+			countdownLabel.Visible = false
+			return
+		end
+		countdownLabel.Text = tostring(number)
+		countdownLabel.Visible = true
+		if number ~= lastCountdown then
+			lastCountdown = number
+			UITheme.Pop(countdownLabel)
+		end
+	end
 
 	----------------------------------------------------------------------------
 	-- Grote aankondiging van een wave
@@ -388,6 +477,12 @@ function HUDController.Init()
 	local function announceWave(waveNumber: number)
 		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
 		local subText, subColor = describeWave(waveNumber, total)
+		local battleStartedAt = Workspace:GetAttribute("BattleStartedAt")
+		if waveNumber == 1 and type(battleStartedAt) == "number" and Workspace:GetServerTimeNow() - battleStartedAt < 3 then
+			-- Het begin van het gevecht, na het aftellen.
+			showAnnouncement("BATTLE START!", string.format("Wave 1 / %d · %s", total, subText), subColor)
+			return
+		end
 		showAnnouncement(string.format("WAVE %d", waveNumber), subText, subColor)
 	end
 
@@ -662,12 +757,19 @@ function HUDController.Init()
 		local now = Workspace:GetServerTimeNow()
 		local state = Workspace:GetAttribute("MatchState") or "Idle"
 
+		updateCountdown()
 		if inLobby then
 			hideResult()
-			startButton.Visible = false
+			readyButton.Visible = false
+			updateReadyList(false)
 			local queueWorld = player:GetAttribute("QueueWorld")
 			local queueEndsAt = player:GetAttribute("QueueEndsAt")
-			if type(queueWorld) == "string" and type(queueEndsAt) == "number" then
+			local notice = player:GetAttribute("LobbyNotice")
+			if type(notice) == "string" and notice ~= "" then
+				setBanner(true)
+				titleLabel.Text = "Nog even wachten"
+				subLabel.Text = notice
+			elseif type(queueWorld) == "string" and type(queueEndsAt) == "number" then
 				setBanner(true)
 				titleLabel.Text = string.format("Naar %s over %d s", queueWorld, math.max(0, math.ceil(queueEndsAt - now)))
 				subLabel.Text = "Stap van de tegel om te stoppen."
@@ -688,34 +790,38 @@ function HUDController.Init()
 		local returnAt = Workspace:GetAttribute("ReturnToLobbyAt")
 		if RESULT_STYLE[state] and type(returnAt) == "number" then
 			setBanner(false)
-			startButton.Visible = false
+			readyButton.Visible = false
+			updateReadyList(false)
 			showResult(state, returnAt, now)
 			return
 		end
 		hideResult()
 
-		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
-		if state == "Starting" and type(prepEndsAt) == "number" then
-			-- Geen paneel in beeld: de aftelling staat in de wave-kaart.
+		local phaseEndsAt = Workspace:GetAttribute("PhaseEndsAt")
+		if state == "Starting" and type(phaseEndsAt) == "number" then
+			-- Geen paneel in beeld: de klok staat in de wave-kaart.
 			setBanner(false)
 			updateWave()
-			if not startButton.Visible then
-				UITheme.Pop(startButton)
+			if not readyButton.Visible then
+				UITheme.Pop(readyButton)
 			end
-			local votes = Workspace:GetAttribute("EarlyStartVotes") or 0
-			local needed = Workspace:GetAttribute("EarlyStartNeeded") or 1
-			startButton.Visible = true
-			startButton.BackgroundColor3 = if voted then UITheme.ButtonColors.Gray else UITheme.ButtonColors.Green
-			if needed <= 1 then
-				startButton.Text = "Start nu"
-			else
-				startButton.Text = string.format("%s (%d/%d)", if voted then "Wacht..." else "Start nu", votes, needed)
+			local isReady = player:GetAttribute("Ready") == true
+			local readyCount = Workspace:GetAttribute("ReadyCount") or 0
+			local readyNeeded = Workspace:GetAttribute("ReadyNeeded") or 1
+			readyButton.Visible = true
+			readyButton.BackgroundColor3 = if isReady then UITheme.ButtonColors.Gray else UITheme.ButtonColors.Green
+			local label = if isReady then "Klaar ✓" else "Klaar"
+			if readyNeeded > 1 then
+				label = string.format("%s (%d/%d)", label, readyCount, readyNeeded)
 			end
+			readyButton.Text = label
+			updateReadyList(true)
 			return
 		end
 
 		setBanner(false)
-		startButton.Visible = false
+		readyButton.Visible = false
+		updateReadyList(false)
 	end
 
 	-- Nieuwe wave: grote aankondiging (alleen in het potje, niet bij het opstarten).
@@ -746,6 +852,8 @@ function HUDController.Init()
 		if elapsed >= 0.2 then
 			elapsed = 0
 			updateBanner()
+		elseif countdownLabel.Visible or Workspace:GetAttribute("MatchPhase") == "Countdown" then
+			updateCountdown() -- de 3-2-1 precies op tijd
 		end
 	end)
 	updateBanner()

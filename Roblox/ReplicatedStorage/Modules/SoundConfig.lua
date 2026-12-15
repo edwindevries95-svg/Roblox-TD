@@ -59,6 +59,8 @@ SoundConfig.Sounds = {
 	-- Spel en schermen (niet in de wereld)
 	----------------------------------------------------------------------------
 	WaveStart = { Id = "", Volume = 0.5, Search = "horn wave start" },
+	CountdownTick = { Id = "", Volume = 0.5, Search = "countdown beep" }, -- 3, 2, 1
+	BattleStart = { Id = "", Volume = 0.6, Search = "battle start horn" }, -- BATTLE START!
 	Place = { Id = "", Volume = 0.5, MinGap = 0.1, Search = "place build pop" },
 	Upgrade = { Id = "", Volume = 0.5, MinGap = 0.1, Search = "upgrade level up" },
 	Click = { Id = "", Volume = 0.35, MinGap = 0.05, Search = "ui click" },
