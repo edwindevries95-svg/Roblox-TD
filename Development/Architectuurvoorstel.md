@@ -399,3 +399,125 @@ Onder de stats komt een regel, bijvoorbeeld "Aanval: Cirkel · straal 5 · max 1
 2. **BossDamageMultiplier:** standaard 1,0 (niets verandert). Mag dat zo?
 3. **Crits:** wil je crits in het spel? Zo nee, dan bouwen we ze niet.
 4. **Nieuwe vormen:** Line, Cone en Global krijgen pas een echte Guardian als jij een Guardian en waarden kiest. Tot dan bestaan ze alleen voor tests.
+
+---
+
+## Deel 8: Start van een gevecht (audit en plan)
+
+Status: **voorstel, wacht op goedkeuring.** Er is nog geen code geschreven.
+
+### 8.1 Audit: wat er al is
+
+| Onderdeel uit de opdracht | Bestaat al? | Waar |
+| --- | --- | --- |
+| MatchmakingService / PartyService | **Nee, die bestaan niet.** Matchmaking is nu de tegel voor een portaal in de lobby: wie erop staat, gaat na 5 s samen naar de arena. Een echte party staat gepland als Fase B stap 6. | `MatchService` |
+| Map laden, pad, basis, Essence, potjestatus | Ja | `MatchService` → `MapService.BuildMap`, `EnemyService` (pad), `BaseService.Reset`, `EssenceService.ResetAll`, `WaveService.Start` |
+| Wedstrijdstatus voor alle clients | Ja, via `Workspace`-attributen: `MatchState`, `CurrentWave`, `PrepEndsAt` (servertijd) | `WaveService` |
+| Voorbereiding voor wave 1 | Ja: 30 s (`WaveConfig.Match.StartDelay`), knop "Start nu" | `WaveService`, `HUDController` |
+| "Start nu" door één speler | Een **meerderheid** van de spelers moet stemmen, niet alle spelers | `WaveService.votesNeeded` |
+| Plaatsen: keuze, voorbeeld, range-cirkel, groen/rood, kosten, touch | Ja | `PlacementController`, `GuardianService.TryPlace` (server controleert alles) |
+| Eigenaar van een Guardian | Alleen als attribuut `OwnerUserId`; **niet zichtbaar** | `GuardianService` |
+| HUD: wave X / Y, vijanden over, basis-HP, Essence, Coins, upgradepaneel, bossbalk | Ja | `HUDController`, `SelectionController` |
+| Speltimer, snelheid (2x) | **Nee** | – |
+| Aftellen 3-2-1, BATTLE START | **Nee** (alleen de klok van de voorbereiding) | – |
+| Intro (camera over de map) | **Nee** | – |
+| Boss: titel, fases, waarschuwingen, bossmuziek, bossbalk | Ja | `BossService` (`BossEvent`), `HUDController`, `SoundController`, `VFXController` |
+| Boss-intro (naamkaart, camera) | **Nee** | – |
+| Speler weg tijdens het potje | Ja: Guardians, Essence, stemmen en de lock worden opgeruimd | `GuardianService`, `EssenceService`, `WaveService`, `DataService` |
+| Werelden, moeilijkheden, Endless, minimum spelers voor Insane | **Nog niet**: dat zijn Fase B stap 3, 6 en 7 | – |
+
+**Conclusie:** het meeste fundament bestaat al. We bouwen **geen** tweede matchmaking- of wave-systeem.
+- `WaveService` krijgt duidelijkere fases.
+- `MatchService` krijgt de controles bij de start.
+- De HUD krijgt de nieuwe schermen erbij.
+
+Wat over wereld, moeilijkheid, party en Endless gaat, kan pas volledig als Fase B stap 3 en 6 klaar zijn.
+
+### 8.2 Plan
+
+**1. Eén duidelijke volgorde van fases, op de server** (`WaveService`, uitbreiding van `State`):
+
+`Preparing` (controleren en laden) → `Intro` (optioneel) → `Deployment` (plaatsen) → `Countdown` (3-2-1) → `Running` / `Intermission` → `Victory` / `Defeat`.
+
+- Iedere fase staat in `Workspace`-attributen: `MatchState` en `PhaseEndsAt` (servertijd). Alle clients zien dus hetzelfde moment, ook wie later binnenkomt.
+- Alle tijden staan in `WaveConfig.Match`: `IntroSeconds`, `DeploymentSeconds` (nu `StartDelay` = 30), `CountdownSeconds` (3) en `MinDeploymentSeconds`.
+- Bij de start controleert `MatchService`:
+  - wie in de party/op de tegel staat en een geladen profiel heeft;
+  - de wereld en de moeilijkheid (vanaf Fase B);
+  - het minimum aantal spelers (Insane ≥ 2);
+  - of de loadouts geldig zijn.
+
+  Klopt iets niet, dan start het potje niet en krijgt de speler een nette melding.
+
+**2. Plaatsen voor wave 1** (bestaat grotendeels):
+
+- Guardians plaatsen mag in `Deployment`, en ook al tijdens `Intro`.
+- Nieuw: een **eigenaarsrand** op het veld. Je eigen Guardians krijgen een kleine ring in jouw kleur, die van anderen een naamlabel als je ze aanwijst. Alleen op de client.
+- Op mobiel: de bestaande touch-bediening, plus knoppen "Plaats" en "Annuleer" onder het voorbeeld, zodat je niet hoeft te dubbeltikken.
+
+**3. Niemand start per ongeluk voor iedereen:**
+
+- "Start nu" wordt **"Klaar"**. Het gevecht begint pas als **alle** spelers in de arena klaar zijn, of als de tijd om is.
+- Er is ook een minimale plaatstijd (`MinDeploymentSeconds`, bijvoorbeeld 10 s).
+- Alleen spelen: "Klaar" start meteen, maar wel na de minimale tijd.
+- Gaat een speler weg, dan telt hij niet meer mee voor "alle spelers klaar".
+
+**4. Aftellen:**
+
+- De server zet `Countdown` met `PhaseEndsAt`. Iedere client toont 3, 2, 1, "BATTLE START!" op basis van de servertijd, dus synchroon.
+- Er komt een geluid per tel uit de bestaande `SoundController`.
+
+**5. Intro** (optioneel, alleen op de client, **wacht nooit op iemand**):
+
+- Een camerarit van ongeveer 5 s:
+  1. overzicht van de map;
+  2. het vijandenportaal (eerste waypoint);
+  3. de basis (laatste waypoint).
+- Daarna kaarten met de wereldnaam, de moeilijkheid, "wave 1 / 50" of "Endless", en "Bereid je voor!".
+- De camera blijft 3D.
+- Knop **"Overslaan"**. Een instelling "Intro altijd overslaan" komt in het profiel.
+- De server wacht niet op de intro: de plaatstijd loopt gewoon.
+
+**6. Wereld- en moeilijkheidskaart** (bij aankomst in de arena): wereld, afbeelding, moeilijkheid, aantal waves of Endless, spelers in de party, en de beloning bij winst.
+
+- **Afbeeldingen:** er zijn nog geen wereld-afbeeldingen geüpload. We verzinnen geen asset-ID's.
+- Tot er echte art is, tekent de code een kaart in de kleuren van de wereld, met het kristal-motief.
+- Een echte afbeelding komt in `MapConfig` (`Artwork = "rbxassetid://..."`) zodra de eigenaar die uploadt.
+
+**7. HUD-uitbreiding:**
+
+- Speltimer (mm:ss vanaf "BATTLE START").
+- Endless-teller (vanaf Fase B stap 7).
+- Snelheidsknop (1x / 2x).
+  - **Snelheid wordt door de server bepaald.** Er komt één klok-vermenigvuldiger die vijanden, aanvallen, waves, lava en bosses samen sneller laat lopen.
+  - De schade per aanval verandert niet.
+  - Met meerdere spelers moeten alle spelers 2x kiezen, anders blijft het 1x.
+
+**8. Boss-intro:**
+
+- Bij het verschijnen van een boss vuurt `BossService` "Intro".
+- De client toont een grote naamkaart ("THORNMAW, DE OVERWOEKERING") met effecten, en de bossmuziek begint.
+- Optioneel: een camerashot van 2 s op de boss. Die is over te slaan en staat uit als de speler intro's overslaat.
+- Het spel **pauzeert niet** (bij meerdere spelers kan dat niet eerlijk).
+
+### 8.3 Stappen (ieder apart getest en goedgekeurd)
+
+| Stap | Inhoud | Afhankelijk van |
+| --- | --- | --- |
+| Start 1 | Fases op de server (Preparing, Deployment, Countdown), `PhaseEndsAt`, "Klaar" met alle spelers en een minimale tijd, aftellen 3-2-1 "BATTLE START!", controles bij de start | – |
+| Start 2 | HUD: speltimer, eigenaarsrand op Guardians, mobiele knoppen bij plaatsen | Start 1 |
+| Start 3 | Boss-intro (naamkaart, effecten, muziek, optionele camera) | – |
+| Start 4 | Snelheid 1x/2x via één server-klok | Start 1 |
+| Start 5 | Intro met camerarit en de wereld- en moeilijkheidskaart | Fase B stap 3 (werelden en moeilijkheden) |
+| Start 6 | Party-controle, minimum voor Insane en Endless-weergave | Fase B stap 6 en 7 |
+
+Snelheid (Start 4) raakt alle timers van de server en heeft daarom het meeste risico. Die stap krijgt een eigen simulatietest: een potje op 2x moet dezelfde schade en dezelfde uitkomst geven als op 1x, alleen in de helft van de tijd.
+
+### 8.4 Vragen aan de eigenaar
+
+1. **"Klaar":** moeten **alle** spelers klaar zijn (mijn advies), of is een meerderheid genoeg (zoals nu)?
+2. **Tijden:** plaatstijd 30 s, minimaal 10 s en aftellen 3 s. Goed zo?
+3. **Snelheid:** alleen 1x en 2x, of ook 3x? En moeten bij meerdere spelers alle spelers akkoord zijn?
+4. **Intro:** bij ieder potje (over te slaan) of alleen de eerste keer per wereld?
+5. **Valuta in het potje:** in het potje betaal je met **Essence**, en Coins zijn voor de lobby. In de opdracht staat "player coins". Bedoel je Essence (staat al in de HUD), of wil je ook de Coins in het potje zien?
+6. **Volgorde:** Start 1 tot en met 4 kunnen vóór Fase B. Start 5 en 6 komen na Fase B stap 3 en 6. Akkoord?
