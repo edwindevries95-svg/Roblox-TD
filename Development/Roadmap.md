@@ -62,5 +62,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Levels 1-20 voor Guardians: XP na een potje, level-up voor Coins, +1,2% per level | `ProfileConfig.lua`, `DataService.lua`, `MatchService.lua`, `GuardianService.lua`, `LoadoutController.lua` | Fase 5 levels (getest 15-12-2026) |
 | Geluid: muziek per moment, effecten bij aanvallen, kills, boss en menu's, knop "Geluid" | `SoundConfig.lua`, `SoundController.lua`, `UITheme.lua` | Fase 8 geluid (getest 15-12-2026) |
 | Team-scherm "Jouw Guardians": zoeken, sorteren, filters, infopaneel, team meteen opgeslagen | `LoadoutController.lua` | Fase 8 UI (getest 15-12-2026) |
-| Prism Haven uitgebreid: plein met Hartkristal, bibliotheek, werkplaats, poorten, upgrade-schrijn | `MapService.lua`, `LobbyKit.lua`, `LobbyController.lua` | Fase 8 lobby (wacht op Studio-test) |
-| Ranglijsten (overwinningen, hoogste wave, Guardians) en "Mijn scores" | `LeaderboardService.lua`, `DataService.lua`, `LobbyController.lua` | Fase 8 lobby (wacht op Studio-test) |
+| Prism Haven uitgebreid: plein met Hartkristal, bibliotheek, werkplaats, poorten, upgrade-schrijn | `MapService.lua`, `LobbyKit.lua`, `LobbyController.lua` | Fase 8 lobby (getest 15-12-2026) |
+| Ranglijsten (overwinningen, hoogste wave, Guardians) en "Mijn scores" | `LeaderboardService.lua`, `DataService.lua`, `LobbyController.lua` | Fase 8 lobby (getest 15-12-2026) |

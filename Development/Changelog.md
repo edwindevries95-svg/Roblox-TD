@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "Tests zijn goed". Uitgebreide lobby Prism Haven, ranglijsten en "Mijn scores" getest.
 - 15-12-2026: eigenaar: "tests zijn goed". Team-scherm "Jouw Guardians" getest.
 - 15-12-2026: eigenaar: "de testresultaten waren goed". Geluid getest.
 - 15-12-2026: eigenaar: "klopt". Levels 1-20 voor Guardians getest.
@@ -21,7 +22,8 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
-- **Lobby uitgebreid tot Prism Haven** (`MapService`, nieuw `LobbyKit`). Nog niet getest in Studio.
+- `Development/Architectuurvoorstel.md`: audit en samengevoegd plan voor werelden/Endless en Guardian-progressie. Wacht op goedkeuring; nog geen code.
+- **Lobby uitgebreid tot Prism Haven** (`MapService`, nieuw `LobbyKit`). Getest 15-12-2026.
   - Het eiland is groter (straal 60, was 45). De randen zijn mee gegroeid.
   - **Midden:** een plein met een zwevend, draaiend Hartkristal, scherven die eromheen draaien, lantaarns en lichtgevende paden naar alle plekken.
   - **Spawn (zuid):** een welkomstboog "PRISM HAVEN" en een wegwijzer.
