@@ -236,17 +236,36 @@ Ruwe inschatting: Fase A + B is ongeveer 8 pushes en Fase C + D ongeveer 9 pushe
 | Admin 4 | Tabbladen Guardians (varianten, evolutie, mastery), Werelden, Endless, Events en World Boss | Telkens wanneer dat systeem zelf gebouwd is (Fase B, C, E, F) |
 | Admin 5 | Wijzigingen aan spelers op andere servers en offline spelers (MessagingService) | Na Fase B |
 
-Nodig van de eigenaar:
+### 6.5 Besluiten van de eigenaar (15-12-2026)
 
-- De Roblox-UserIds van het team, met hun rol.
-- Is de game van een persoon of van een groep?
-- Komt er een aparte test-place? Zo ja, welk PlaceId?
+Het admin-paneel is **goedgekeurd**, met de rollen Owner, HeadAdmin, Admin, Moderator en Tester. Het wordt volledig server-authoritative, met rechten op UserId.
+
+- **Eigendom:** PRISM HAVEN is persoonlijk eigendom van het Roblox-account van de eigenaar, niet van een groep.
+- **Owner:** UserId **2789709547**, permanent. Het systeem herkent de Owner op UserId, nooit op gebruikersnaam.
+  - Dit UserId staat vast in `AdminConfig`.
+  - Ter controle moet het gelijk zijn aan `game.CreatorId`. Klopt dat niet, dan geeft de server een waarschuwing in de Output, maar het vaste UserId blijft Owner.
+  - De Owner kan nooit worden ingetrokken, ook niet via de DataStore-lijst. Zo houdt de Owner altijd toegang.
+- **Rollen beheren:** alleen de Owner mag HeadAdmins en Admins toevoegen of verwijderen.
+  - Dat gaat in het paneel en wordt bewaard in een eigen DataStore (`SR_AdminRoles`), naast de vaste lijst in `AdminConfig`.
+  - Iedere wijziging komt in het auditlog.
+  - De Owner-rol zelf kan niemand via het paneel geven.
+  - Dit vervangt de eerdere regel "rollen toevoegen kan alleen in de code".
+- **Admins nu:** alleen de Owner. Teamleden worden later door de Owner toegevoegd.
+- **Testomgeving:** voorlopig dezelfde place. Er komt geen aparte test-place zonder toestemming van de eigenaar. Aan het eind van iedere grote fase maakt de eigenaar een volledige backup als acceptatieomgeving.
+- **Testacties gescheiden van normaal spel:** omdat we in de echte place testen, werkt het zo:
+  - Gebruikt een admin een testactie in een potje (boss spawnen, wave overslaan, Endless testen), dan wordt dat potje gemarkeerd als **testpotje**.
+  - Een testpotje schrijft nooit naar ranglijsten, seizoensresultaten of seizoensbeloningen, en telt niet mee voor `Victories` of `HighestWave`.
+  - Iedereen in dat potje ziet een duidelijk label "TESTPOTJE".
+  - In Studio is ieder potje met een testactie altijd een testpotje.
+- **Giften en wijzigingen:** valuta's, spelersdata, exclusieve Guardians en seizoensbeloningen worden met oude en nieuwe waarde gelogd. Admins kunnen niets ongemerkt aan ranglijsten of seizoensbeloningen veranderen. Zo'n actie kan alleen met bevestiging en komt altijd in het log.
+- **Alle** adminacties worden gelogd, ook geweigerde pogingen.
+- **Wanneer:** pas na de goedgekeurde stappen ervoor. Eerst de test van Fase A stap 2, dan AOE-stap 1 en 2, ieder apart getest. Daarna Admin 1, als de eigenaar dat goedkeurt.
 
 ---
 
 ## Deel 7: AOE-schade en combat-balans (audit en plan)
 
-Status: **voorstel, wacht op goedkeuring.** Er is nog geen code geschreven of veranderd. Bestaande schadewaarden blijven gelijk tot de eigenaar iets anders goedkeurt.
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 7.4. Er is nog geen code geschreven of veranderd. Bestaande schadewaarden blijven gelijk tot de eigenaar iets anders goedkeurt.
 
 ### 7.1 Audit: wat er nu al is
 
@@ -352,7 +371,29 @@ Onder de stats komt een regel, bijvoorbeeld "Aanval: Cirkel · straal 5 · max 1
 | AOE 5 | Debug Mode in het admin-paneel | Na Admin 1 |
 | AOE 6 | Ultimate-aanvallen | Met evolutie (Fase C) |
 
-### 7.4 Vragen aan de eigenaar
+### 7.4 Besluiten van de eigenaar (15-12-2026)
+
+- Het AOE-plan is **goedgekeurd**. AOE-stap 1 en 2 komen vóór de volgende grote ontwikkelingsstap, maar pas na de Studio-test van Fase A stap 2.
+- `BossDamageMultiplier` is standaard **1.0**.
+- Bestaande damage, range, attack speed en andere combatwaarden veranderen **niet**. Alle bestaande aanvallen moeten precies hetzelfde blijven werken. Een test in de simulatie bewijst dat de schade voor en na gelijk is.
+- Attributie gaat via `EnemyService.DealDamage`. Er komt geen tweede schadesysteem. Per treffer worden vastgelegd:
+  - de Guardian;
+  - de eigenaar (speler);
+  - de geraakte vijand;
+  - de schade;
+  - het soort treffer: normaal, AOE of crit;
+  - het potje.
+- **Critical Hits: ja.** Zo werkt het:
+  - Velden per Guardian: `CritChance` (0-1), `CritMultiplier` (bijvoorbeeld 1.5) en `CritEnabled` (aan/uit).
+  - **Alles staat standaard op 0 of uit.** Zo verandert er niets aan de huidige balans. Welke Guardians crits krijgen en met welke waarden, kiest de eigenaar later.
+  - De server gooit de dobbelsteen, nooit de client.
+  - **Eén worp per aanval, niet per vijand.** Een crit geldt voor alle vijanden van die ene aanval (splash, ketting, kegel), en per vijand maar één keer. Zo kan een AOE-aanval nooit meerdere keren een crit stapelen.
+  - DoT-tikken en lava doen geen crits.
+  - Komt de crit in de berekening, dan na de basisschade en vóór de boss-vermenigvuldiger.
+  - Crit-treffers krijgen een eigen markering in de attributie, zodat de client later een ander getal of effect kan tonen.
+  - Crits worden onderdeel van AOE-stap 1, met een test op de kans en op "één keer per aanval".
+
+### 7.5 Oorspronkelijke vragen (beantwoord in 7.4)
 
 1. **Volgorde:** moet AOE 1 en 2 vóór Fase A stap 3 / Fase B? Mijn advies: ja. AOE 1 is klein, en attributie is nodig voor mastery en quests.
 2. **BossDamageMultiplier:** standaard 1,0 (niets verandert). Mag dat zo?

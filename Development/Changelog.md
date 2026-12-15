@@ -52,6 +52,7 @@
   - Opslaan bij weggaan probeert het 3 keer; bij het stoppen van de server slaat iedereen tegelijk op.
   - Levels van een Guardian die (tijdelijk) niet in `GuardianConfig` staat blijven bewaard (permanente ID's). Voorheen werden die weggegooid.
   - Alleen in Studio: speler-attribuut `StudioGrant` (bijvoorbeeld `"Gems 100"`) om valuta's te testen.
+- `Development/Architectuurvoorstel.md`: deel 7 (AOE-schade, attributie en crits) goedgekeurd. Deel 6 (admin-paneel) goedgekeurd, met Owner-UserId, eigendom en de regels voor testpotjes. Nog geen code.
 - `Development/Architectuurvoorstel.md`: audit en samengevoegd plan voor werelden/Endless en Guardian-progressie. Wacht op goedkeuring; nog geen code.
 - **Lobby uitgebreid tot Prism Haven** (`MapService`, nieuw `LobbyKit`). Getest 15-12-2026.
   - Het eiland is groter (straal 60, was 45). De randen zijn mee gegroeid.
