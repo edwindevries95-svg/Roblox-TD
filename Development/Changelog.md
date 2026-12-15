@@ -27,6 +27,15 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Battle-start stap 4: snelheid 1x/2x** (Architectuurvoorstel 8.2 punt 7). Backup vooraf: branch `backup/voor-battlestart4`. Nog niet getest in Studio.
+  - Eén spelklok voor de hele server (`GameClock`, nieuw). Vijanden (lopen, branden, genezen, slow, stun), aanvallen van Guardians, lava en DoT, bosses en het verloop van de waves (spawns, pauzes) lopen allemaal via deze klok. Op 2x gaat alles twee keer zo snel; de schade per aanval verandert niet.
+  - Niet versneld: de plaatstijd en het aftellen vóór "BATTLE START!", de speltimer, de terugweg naar de lobby, opslaan, ranglijsten en rate limits.
+  - Stemmen (`GameSpeedService`, nieuw): alleen tijdens het gevecht. Een verandering (ook terug naar 1x) moet door alle spelers in de arena goedgekeurd worden. Eén "nee" of geen antwoord binnen 15 s: de snelheid blijft. Alleen in de arena: meteen. Wie weggaat of naar de lobby gaat telt niet meer mee; een nieuwe speler moet ook akkoord zijn. Ieder potje begint op 1x.
+  - Remote `GameSpeed`; Workspace-attributen `GameSpeed`, `SpeedVoteTarget`, `SpeedVoteBy`, `SpeedVoteEndsAt`, `SpeedVoteCount`, `SpeedVoteNeeded`; speler-attribuut `SpeedVote`.
+  - HUD: knop "▶ 1x" / "▶▶ 2x" onder de timer, paneel "Vriend wil 2x (1/2)" met Ja/Nee, en kort de uitslag.
+  - Instelbaar in `WaveConfig.Speed` (`Options` { 1, 2 }, `VoteSeconds` 15).
+  - Simulatie (hele potje met 15 waves en Thornmaw, vaste verdediging): 1x Victory met 22 levens, 51.030 schade, 264 kills, 793 s; 2x Victory met 22 levens, 51.044 schade, 264 kills, 400 s. Een zwakkere verdediging: op 1x en 2x allebei Defeat in wave 15 (schade 42.399 en 42.205). Kleine verschillen komen doordat een aanval op hele frames valt.
+  - Geen combatwaarden veranderd.
 - **Battle-start stap 3: boss-intro** (Architectuurvoorstel 8.2 punt 8). Backup vooraf: branch `backup/voor-battlestart3`. Nog niet getest in Studio.
   - Verschijnt er een boss, dan stuurt `BossService` iedereen `BossEvent("Intro", model, type)`.
   - Nieuwe `BossIntroController` (client): grote naamkaart "THORNMAW" met "de Overwoekering", knop "Overslaan", en een camerashot van 2 s op de boss. Daarna glijdt de camera terug. Ben je op dat moment een Guardian aan het plaatsen, dan geen camerashot (wel de kaart). De camera blijft 3D.

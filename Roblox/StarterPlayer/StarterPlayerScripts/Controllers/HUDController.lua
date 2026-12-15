@@ -248,6 +248,128 @@ function HUDController.Init()
 		timeLabel.Visible = true
 	end
 
+	-- Snelheid 1x/2x (battle-start stap 4): knop onder de timer. De server beslist; met meer
+	-- spelers moet iedereen akkoord zijn (Remotes > GameSpeed, GameSpeedService).
+	local speedRemote: RemoteEvent? = nil
+	task.spawn(function()
+		speedRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("GameSpeed") :: RemoteEvent
+	end)
+	local speedButton = UITheme.Button(waveCard, "1x", "Dark", 15)
+	speedButton.Name = "Speed"
+	speedButton.Position = UDim2.new(1, 8, 0, 38)
+	speedButton.Size = UDim2.fromOffset(74, 30)
+	speedButton.Visible = false
+
+	-- Stemming: "Sanne wil 2x" met Ja/Nee, of "Wachten op de anderen". Daarna kort de uitslag.
+	local votePanel = Instance.new("Frame")
+	votePanel.Name = "SpeedVote"
+	votePanel.Position = UDim2.new(1, 8, 0, 76)
+	votePanel.Size = UDim2.fromOffset(200, 68)
+	votePanel.Visible = false
+	votePanel.Parent = waveCard
+	UITheme.StylePanel(votePanel)
+	local voteLabel = UITheme.Text(votePanel, "", 13, Colors.Text, UITheme.Fonts.Title)
+	voteLabel.Name = "Label"
+	voteLabel.Position = UDim2.fromOffset(8, 4)
+	voteLabel.Size = UDim2.new(1, -16, 0, 22)
+	local voteYes = UITheme.Button(votePanel, "Ja", "Green", 15)
+	voteYes.Name = "Yes"
+	voteYes.Position = UDim2.new(0, 8, 1, -36)
+	voteYes.Size = UDim2.new(0.5, -12, 0, 30)
+	local voteNo = UITheme.Button(votePanel, "Nee", "Red", 15)
+	voteNo.Name = "No"
+	voteNo.AnchorPoint = Vector2.new(1, 0)
+	voteNo.Position = UDim2.new(1, -8, 1, -36)
+	voteNo.Size = UDim2.new(0.5, -12, 0, 30)
+	local voteResultUntil = 0
+	local voteResultText = ""
+
+	local function speedOptions(): { number }
+		local options = WaveConfig.Speed and WaveConfig.Speed.Options
+		return if type(options) == "table" and #options > 0 then options else { 1, 2 }
+	end
+
+	local function updateSpeed()
+		local inBattle = player:GetAttribute("Location") ~= "Lobby"
+			and type(Workspace:GetAttribute("BattleStartedAt")) == "number"
+			and Workspace:GetAttribute("BattleEndedAt") == nil
+		local speed = Workspace:GetAttribute("GameSpeed") or 1
+		speedButton.Visible = inBattle
+		speedButton.Text = string.format("%s %dx", if speed > 1 then "▶▶" else "▶", speed)
+		speedButton.BackgroundColor3 = if speed > 1 then UITheme.ButtonColors.Purple else UITheme.ButtonColors.Dark
+
+		local target = Workspace:GetAttribute("SpeedVoteTarget")
+		if inBattle and type(target) == "number" then
+			local count = Workspace:GetAttribute("SpeedVoteCount") or 0
+			local needed = Workspace:GetAttribute("SpeedVoteNeeded") or 0
+			local endsAt = Workspace:GetAttribute("SpeedVoteEndsAt")
+			local secondsLeft = if type(endsAt) == "number" then math.max(0, math.ceil(endsAt - Workspace:GetServerTimeNow())) else 0
+			local voted = player:GetAttribute("SpeedVote") == true
+			if voted then
+				voteLabel.Text = string.format("%dx: wachten op de anderen (%d/%d) · %d s", target, count, needed, secondsLeft)
+			else
+				voteLabel.Text = string.format("%s wil %dx (%d/%d) · %d s", tostring(Workspace:GetAttribute("SpeedVoteBy") or "Iemand"), target, count, needed, secondsLeft)
+			end
+			voteYes.Visible = not voted
+			voteNo.Visible = not voted
+			votePanel.Size = UDim2.fromOffset(200, if voted then 32 else 68)
+			if not votePanel.Visible then
+				UITheme.Pop(votePanel)
+			end
+			votePanel.Visible = true
+		elseif inBattle and os.clock() < voteResultUntil then
+			voteLabel.Text = voteResultText
+			voteYes.Visible = false
+			voteNo.Visible = false
+			votePanel.Size = UDim2.fromOffset(200, 32)
+			votePanel.Visible = true
+		else
+			votePanel.Visible = false
+		end
+	end
+
+	speedButton.Activated:Connect(function()
+		if not speedRemote or Workspace:GetAttribute("SpeedVoteTarget") ~= nil then
+			return
+		end
+		local options = speedOptions()
+		local current = table.find(options, Workspace:GetAttribute("GameSpeed") or 1) or 0
+		local nextSpeed = options[current % #options + 1]
+		speedRemote:FireServer("Propose", nextSpeed)
+	end)
+	voteYes.Activated:Connect(function()
+		if speedRemote then
+			speedRemote:FireServer("Vote", true)
+		end
+	end)
+	voteNo.Activated:Connect(function()
+		if speedRemote then
+			speedRemote:FireServer("Vote", false)
+		end
+	end)
+	task.spawn(function()
+		local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("GameSpeed") :: RemoteEvent
+		remote.OnClientEvent:Connect(function(kind, result, target, name)
+			if kind ~= "Result" or type(target) ~= "number" then
+				return
+			end
+			local speed = Workspace:GetAttribute("GameSpeed") or 1
+			if result == "Accepted" then
+				voteResultText = string.format("Snelheid: %dx", target)
+			elseif result == "Rejected" then
+				voteResultText = string.format("%s zegt nee: blijft %dx", tostring(name or "Iemand"), speed)
+			else
+				voteResultText = string.format("Geen antwoord: blijft %dx", speed)
+			end
+			voteResultUntil = os.clock() + 3
+			updateSpeed()
+		end)
+	end)
+	for _, name in ipairs({ "GameSpeed", "SpeedVoteTarget", "SpeedVoteCount", "SpeedVoteNeeded", "BattleStartedAt", "BattleEndedAt" }) do
+		Workspace:GetAttributeChangedSignal(name):Connect(updateSpeed)
+	end
+	player:GetAttributeChangedSignal("SpeedVote"):Connect(updateSpeed)
+
 	local enemiesFolder: Instance? = nil
 	local function updateWave()
 		local wave = Workspace:GetAttribute("CurrentWave") or 0
@@ -1011,6 +1133,7 @@ function HUDController.Init()
 			elapsed = 0
 			updateBanner()
 			updateTimer()
+			updateSpeed()
 		elseif countdownLabel.Visible or Workspace:GetAttribute("MatchPhase") == "Countdown" then
 			updateCountdown() -- de 3-2-1 precies op tijd
 		end

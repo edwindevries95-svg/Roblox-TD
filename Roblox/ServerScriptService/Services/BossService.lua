@@ -43,6 +43,7 @@ local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 
@@ -220,6 +221,7 @@ local function stepBoss(boss: Boss, deltaTime: number)
 end
 
 local function step(deltaTime: number)
+	deltaTime = GameClock.Scale(deltaTime) -- fases en aanvallen volgen de spelklok
 	local index = 1
 	while index <= #bosses do
 		local boss = bosses[index]

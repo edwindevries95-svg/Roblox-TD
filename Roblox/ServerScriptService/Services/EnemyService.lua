@@ -66,6 +66,7 @@ local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
+local GameClock = require(game:GetService("ServerScriptService"):WaitForChild("Services"):WaitForChild("GameClock")) -- 1x/2x: één spelklok
 
 local LOG_PREFIX = "[EnemyService]"
 local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
@@ -278,6 +279,7 @@ local function step(deltaTime: number)
 	if #activeEnemies == 0 then
 		return
 	end
+	deltaTime = GameClock.Scale(deltaTime) -- op 2x lopen, branden, genezen en slows twee keer zo snel
 
 	local parts = {}
 	local cframes = {}

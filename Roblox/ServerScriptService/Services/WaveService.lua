@@ -40,6 +40,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
@@ -159,10 +160,10 @@ local function readSettings()
 	return settings
 end
 
--- Wacht en geeft false terug als het potje intussen gestopt is.
+-- Wacht (in speltijd: op 2x half zo lang) en geeft false terug als het potje intussen gestopt is.
 local function waitWhileCurrent(seconds: number, myRun: number): boolean
 	if seconds > 0 then
-		task.wait(seconds)
+		GameClock.Wait(seconds)
 	end
 	return runId == myRun
 end
@@ -455,6 +456,11 @@ function WaveService.SetReady(player: Player, ready: boolean): boolean
 	readyPlayers[player.UserId] = if ready then true else nil
 	publishReady()
 	return true
+end
+
+-- Wie meedoet aan het potje (iedereen in de arena). Ook gebruikt door de GameSpeedService.
+function WaveService.GetParticipants(): { Player }
+	return participants()
 end
 
 -- De fase van de voorbereiding ("Deployment" of "Countdown"), of nil.

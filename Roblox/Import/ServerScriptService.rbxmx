@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000017"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
 	BaseService
 	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
 
@@ -137,6 +137,7 @@ local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 
@@ -314,6 +315,7 @@ local function stepBoss(boss: Boss, deltaTime: number)
 end
 
 local function step(deltaTime: number)
+	deltaTime = GameClock.Scale(deltaTime) -- fases en aanvallen volgen de spelklok
 	local index = 1
 	while index <= #bosses do
 		local boss = bosses[index]
@@ -430,6 +432,7 @@ local Workspace = game:GetService("Workspace")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
@@ -842,6 +845,7 @@ local function step(deltaTime: number)
 		end
 		return
 	end
+	deltaTime = GameClock.Scale(deltaTime) -- op 2x vallen Guardians twee keer zo vaak aan; schade per aanval gelijk
 	local guardians = GuardianService.GetGuardians()
 	for _, record in ipairs(guardians) do
 		stepGuardian(record, deltaTime, guardians)
@@ -2282,6 +2286,7 @@ local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
+local GameClock = require(game:GetService("ServerScriptService"):WaitForChild("Services"):WaitForChild("GameClock")) -- 1x/2x: één spelklok
 
 local LOG_PREFIX = "[EnemyService]"
 local DEATH_CLEANUP_DELAY = 0.35 -- seconden; hetzelfde als in de oude WaveManager
@@ -2494,6 +2499,7 @@ local function step(deltaTime: number)
 	if #activeEnemies == 0 then
 		return
 	end
+	deltaTime = GameClock.Scale(deltaTime) -- op 2x lopen, branden, genezen en slows twee keer zo snel
 
 	local parts = {}
 	local cframes = {}
@@ -3352,7 +3358,382 @@ function EssenceService.AwardWaveBonus(waveNumber: number)
 end
 
 return EssenceService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">GameClock</string><ProtectedString name="Source"><![CDATA[--[[
+	GameClock
+	Plek in Studio: ServerScriptService > Services > GameClock (ModuleScript)
+
+	De ene spelklok van de server (battle-start stap 4, Architectuurvoorstel 8.2 punt 7).
+
+	Op 2x loopt alles in het gevecht twee keer zo snel: vijanden (lopen, branden, genezen,
+	slow en stun), aanvallen van Guardians, lava en DoT, bosses en het verloop van de waves
+	(spawns, pauzes). De schade per aanval verandert NIET: er gebeurt alleen meer per seconde.
+
+	Hoe: iedere service die met tijd werkt, haalt die door deze klok.
+	- Heartbeat-lussen (EnemyService, CombatService, BossService): deltaTime = GameClock.Scale(deltaTime)
+	- Wachten in het verloop van een potje (WaveService): GameClock.Wait(seconden)
+	Er is dus maar één plek die de snelheid bepaalt. Geen dubbel systeem.
+
+	Niet versneld (echte tijd): de plaatstijd en het aftellen vóór "BATTLE START!", de speltimer
+	in de HUD, de terugweg naar de lobby, opslaan, ranglijsten en rate limits.
+
+	Wie de snelheid kiest: de GameSpeedService (alle spelers moeten akkoord zijn).
+	Voor de client: Workspace-attribuut GameSpeed (1 of 2).
+]]
+
+local Workspace = game:GetService("Workspace")
+
+local GameClock = {}
+
+local MAX_CHUNK = 0.25 -- seconden echte tijd per stap in Wait, zodat een snelheidswissel snel meetelt
+
+local speed = 1
+
+local function isNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- De huidige snelheid (1 = normaal, 2 = dubbel).
+function GameClock.GetSpeed(): number
+	return speed
+end
+
+-- Zet de snelheid. Alleen de GameSpeedService (en tests) roepen dit aan.
+-- Ongeldige waarden (geen getal, 0 of negatief, of hoger dan 10) worden genegeerd.
+function GameClock.SetSpeed(value: number): boolean
+	if not isNumber(value) or value <= 0 or value > 10 then
+		return false
+	end
+	speed = value
+	Workspace:SetAttribute("GameSpeed", value)
+	return true
+end
+
+-- Echte tijd omrekenen naar speltijd (voor Heartbeat-lussen).
+function GameClock.Scale(deltaTime: number): number
+	return deltaTime * speed
+end
+
+-- Wacht een aantal seconden speltijd. Op 2x duurt Wait(1) dus een halve seconde.
+-- Verandert de snelheid tijdens het wachten, dan telt de nieuwe snelheid vanaf de volgende stap.
+-- Geeft de gewachte speltijd terug.
+function GameClock.Wait(seconds: number): number
+	local waited = 0
+	while waited < seconds do
+		local current = speed
+		local chunk = math.min((seconds - waited) / current, MAX_CHUNK)
+		waited += task.wait(chunk) * current
+	end
+	return waited
+end
+
+Workspace:SetAttribute("GameSpeed", speed)
+
+return GameClock
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">GameSpeedService</string><ProtectedString name="Source"><![CDATA[--[[
+	GameSpeedService
+	Plek in Studio: ServerScriptService > Services > GameSpeedService (ModuleScript)
+
+	Wie kiest de snelheid (1x of 2x)? Battle-start stap 4, Architectuurvoorstel 8.2 punt 7.
+	De snelheid zelf zit in de GameClock (één spelklok voor alle services).
+
+	Regels (besluit eigenaar 15-12-2026):
+	- Alleen tijdens het gevecht (na "BATTLE START!" en voor het einde).
+	- Een verandering moet door ALLE spelers in de arena goedgekeurd worden.
+	  Ben je alleen, dan gaat het meteen.
+	- Zegt iemand "nee", of is de tijd om (WaveConfig.Speed.VoteSeconds), dan blijft de
+	  huidige snelheid.
+	- Gaat iemand weg of terug naar de lobby, dan telt hij niet meer mee.
+	- Ieder nieuw potje begint op 1x. Aan het einde gaat de snelheid terug naar 1x.
+
+	Remote: ReplicatedStorage > Remotes > GameSpeed (RemoteEvent)
+	  client -> server: ("Propose", snelheid)   een andere snelheid voorstellen (telt als ja)
+	                    ("Vote", true/false)    ja of nee op het lopende voorstel
+	  server -> clients: ("Result", "Accepted"/"Rejected"/"Expired", snelheid, naam)
+	Attributen voor de HUD:
+	  Workspace: GameSpeed, SpeedVoteTarget, SpeedVoteBy (naam), SpeedVoteEndsAt,
+	             SpeedVoteCount, SpeedVoteNeeded
+	  Speler:    SpeedVote (true = heeft ja gezegd)
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+
+local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
+local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
+
+local LOG_PREFIX = "[GameSpeedService]"
+local REQUEST_COOLDOWN = 0.5 -- seconden tussen twee verzoeken van dezelfde speler
+local DEFAULT_OPTIONS = { 1, 2 }
+local DEFAULT_VOTE_SECONDS = 15
+
+local GameSpeedService = {}
+
+local initialized = false
+local remote: RemoteEvent
+local lastRequest: { [Player]: number } = {}
+
+-- Het lopende voorstel, of nil. Yes = { [UserId] = true }
+type Vote = { Target: number, By: string, Yes: { [number]: boolean }, EndsAt: number }
+local vote: Vote? = nil
+
+--------------------------------------------------------------------------------
+-- Instellingen
+--------------------------------------------------------------------------------
+
+local function isNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- De toegestane snelheden. Ongeldige config: terug naar { 1, 2 }.
+function GameSpeedService.GetOptions(): { number }
+	local config = WaveConfig.Speed
+	local options = type(config) == "table" and config.Options
+	if type(options) ~= "table" or #options == 0 then
+		return DEFAULT_OPTIONS
+	end
+	for _, value in ipairs(options) do
+		if not isNumber(value) or value <= 0 or value > 10 then
+			return DEFAULT_OPTIONS
+		end
+	end
+	return options
+end
+
+local function voteSeconds(): number
+	local config = WaveConfig.Speed
+	local value = type(config) == "table" and config.VoteSeconds
+	if isNumber(value) and value > 0 then
+		return value
+	end
+	return DEFAULT_VOTE_SECONDS
+end
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
+
+-- True tussen "BATTLE START!" en het einde van het potje.
+local function inBattle(): boolean
+	return WaveService.IsMatchActive()
+		and WaveService.GetPhase() == nil
+		and type(Workspace:GetAttribute("BattleStartedAt")) == "number"
+		and Workspace:GetAttribute("BattleEndedAt") == nil
+end
+
+local function isParticipant(player: Player): boolean
+	return table.find(WaveService.GetParticipants(), player) ~= nil
+end
+
+local function setIfChanged(instance: Instance, name: string, value: any)
+	if instance:GetAttribute(name) ~= value then
+		instance:SetAttribute(name, value)
+	end
+end
+
+-- Zet de stemgegevens voor de HUD.
+local function publish()
+	local current = vote
+	local count, needed = 0, 0
+	if current then
+		for _, player in ipairs(WaveService.GetParticipants()) do
+			needed += 1
+			if current.Yes[player.UserId] then
+				count += 1
+			end
+		end
+	end
+	setIfChanged(Workspace, "SpeedVoteTarget", if current then current.Target else nil)
+	setIfChanged(Workspace, "SpeedVoteBy", if current then current.By else nil)
+	setIfChanged(Workspace, "SpeedVoteEndsAt", if current then current.EndsAt else nil)
+	setIfChanged(Workspace, "SpeedVoteCount", if current then count else nil)
+	setIfChanged(Workspace, "SpeedVoteNeeded", if current then needed else nil)
+	for _, player in ipairs(Players:GetPlayers()) do
+		setIfChanged(player, "SpeedVote", if current and current.Yes[player.UserId] then true else nil)
+	end
+end
+
+local function finish(result: string, target: number, by: string)
+	vote = nil
+	publish()
+	if remote then
+		remote:FireAllClients("Result", result, target, by)
+	end
+end
+
+-- Iedereen ja? Dan de nieuwe snelheid. Wordt na iedere verandering aangeroepen.
+-- leaving: een speler die net weggaat en niet meer mag meetellen.
+local function checkVote(leaving: Player?)
+	local current = vote
+	if not current then
+		return
+	end
+	if not inBattle() then
+		vote = nil
+		publish()
+		return
+	end
+	local list = WaveService.GetParticipants()
+	local index = if leaving then table.find(list, leaving) else nil
+	if index then
+		table.remove(list, index)
+	end
+	local allYes = #list > 0
+	for _, player in ipairs(list) do
+		if not current.Yes[player.UserId] then
+			allYes = false
+		end
+	end
+	if allYes then
+		GameClock.SetSpeed(current.Target)
+		print(string.format("%s Iedereen akkoord: snelheid %dx", LOG_PREFIX, current.Target))
+		finish("Accepted", current.Target, current.By)
+	else
+		publish()
+	end
+end
+
+local function reset()
+	vote = nil
+	GameClock.SetSpeed(1)
+	publish()
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Een speler stelt een andere snelheid voor. Telt meteen als zijn eigen "ja".
+-- Loopt er al een voorstel voor dezelfde snelheid, dan is dit gewoon "ja".
+-- Geeft true als het verwerkt is.
+function GameSpeedService.Propose(player: Player, target: number): boolean
+	if not isNumber(target) or not table.find(GameSpeedService.GetOptions(), target) then
+		return false
+	end
+	if not inBattle() or not isParticipant(player) then
+		return false
+	end
+	local current = vote
+	if current then
+		if current.Target ~= target then
+			return false -- eerst het lopende voorstel afmaken
+		end
+		current.Yes[player.UserId] = true
+		checkVote()
+		return true
+	end
+	if target == GameClock.GetSpeed() then
+		return false
+	end
+	vote = {
+		Target = target,
+		By = player.DisplayName,
+		Yes = { [player.UserId] = true },
+		EndsAt = Workspace:GetServerTimeNow() + voteSeconds(),
+	}
+	print(string.format("%s %s stelt %dx voor", LOG_PREFIX, player.Name, target))
+	checkVote()
+	return true
+end
+
+-- Ja (true) of nee (false) op het lopende voorstel. Eén "nee" = afgewezen.
+function GameSpeedService.Vote(player: Player, yes: boolean): boolean
+	local current = vote
+	if not current or type(yes) ~= "boolean" or not isParticipant(player) then
+		return false
+	end
+	if yes then
+		current.Yes[player.UserId] = true
+		checkVote()
+	else
+		print(string.format("%s %s zegt nee: snelheid blijft %dx", LOG_PREFIX, player.Name, GameClock.GetSpeed()))
+		finish("Rejected", current.Target, player.DisplayName)
+	end
+	return true
+end
+
+function GameSpeedService.GetSpeed(): number
+	return GameClock.GetSpeed()
+end
+
+-- Het lopende voorstel (doelsnelheid) of nil. Voor tests.
+function GameSpeedService.GetVoteTarget(): number?
+	return if vote then vote.Target else nil
+end
+
+-- Eén keer aanroepen bij het opstarten van de server, ná WaveService.Init().
+function GameSpeedService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "Remotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	remote = Instance.new("RemoteEvent")
+	remote.Name = "GameSpeed"
+	remote.Parent = remotes
+	remote.OnServerEvent:Connect(function(player: Player, kind, value)
+		local now = os.clock()
+		local last = lastRequest[player]
+		if last and now - last < REQUEST_COOLDOWN then
+			return
+		end
+		lastRequest[player] = now
+		if kind == "Propose" and type(value) == "number" then
+			GameSpeedService.Propose(player, value)
+		elseif kind == "Vote" and type(value) == "boolean" then
+			GameSpeedService.Vote(player, value)
+		end
+	end)
+
+	-- Ieder potje begint op 1x, en aan het einde terug naar 1x.
+	WaveService.MatchStarted:Connect(reset)
+	WaveService.MatchEnded:Connect(reset)
+
+	-- Iemand weg of naar de lobby: opnieuw tellen (misschien is nu iedereen akkoord).
+	local function watchPlayer(player: Player)
+		player:GetAttributeChangedSignal("Location"):Connect(function()
+			checkVote()
+		end)
+	end
+	Players.PlayerAdded:Connect(function(player)
+		watchPlayer(player)
+		checkVote() -- een nieuwe speler moet ook akkoord zijn
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		watchPlayer(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastRequest[player] = nil
+		checkVote(player) -- opnieuw tellen zonder deze speler
+	end)
+
+	-- Tijd om: voorstel vervalt, snelheid blijft.
+	RunService.Heartbeat:Connect(function()
+		local current = vote
+		if current and Workspace:GetServerTimeNow() >= current.EndsAt then
+			print(string.format("%s Geen antwoord van iedereen: snelheid blijft %dx", LOG_PREFIX, GameClock.GetSpeed()))
+			finish("Expired", current.Target, current.By)
+		end
+	end)
+
+	reset()
+	print(LOG_PREFIX, "Klaar")
+end
+
+return GameSpeedService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
 	GuardianService
 	Plek in Studio: ServerScriptService > Services > GuardianService (ModuleScript)
 
@@ -3910,7 +4291,7 @@ function GuardianService.ClearAll()
 end
 
 return GuardianService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source"><![CDATA[--[[
 	LeaderboardService
 	Plek in Studio: ServerScriptService > Services > LeaderboardService (ModuleScript)
 
@@ -4139,7 +4520,7 @@ function LeaderboardService.Init()
 end
 
 return LeaderboardService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">LobbyKit</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">LobbyKit</string><ProtectedString name="Source"><![CDATA[--[[
 	LobbyKit
 	Plek in Studio: ServerScriptService > Services > LobbyKit (ModuleScript)
 
@@ -4714,7 +5095,7 @@ function LobbyKit.Statue(parent: Instance, base: Vector3, facing: Vector3, templ
 end
 
 return LobbyKit
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
 	MapService
 	Plek in Studio: ServerScriptService > Services > MapService (ModuleScript)
 
@@ -5858,7 +6239,7 @@ function MapService.GetCurrentMapId(): string?
 end
 
 return MapService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
 	MatchService
 	Plek in Studio: ServerScriptService > Services > MatchService (ModuleScript)
 
@@ -6336,7 +6717,7 @@ function MatchService.StartTestMatch(): boolean
 end
 
 return MatchService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">ProfileMigrations</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">ProfileMigrations</string><ProtectedString name="Source"><![CDATA[--[[
 	ProfileMigrations
 	Plek in Studio: ServerScriptService > Services > ProfileMigrations (ModuleScript)
 
@@ -6407,7 +6788,7 @@ function ProfileMigrations.Run(data, targetVersion: number): (boolean, number, s
 end
 
 return ProfileMigrations
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
 	ShopService
 	Plek in Studio: ServerScriptService > Services > ShopService (ModuleScript)
 
@@ -6702,7 +7083,7 @@ function ShopService.Init()
 end
 
 return ShopService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveService
 	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
 
@@ -6744,6 +7125,7 @@ local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local BaseService = require(ServicesFolder:WaitForChild("BaseService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
 
@@ -6863,10 +7245,10 @@ local function readSettings()
 	return settings
 end
 
--- Wacht en geeft false terug als het potje intussen gestopt is.
+-- Wacht (in speltijd: op 2x half zo lang) en geeft false terug als het potje intussen gestopt is.
 local function waitWhileCurrent(seconds: number, myRun: number): boolean
 	if seconds > 0 then
-		task.wait(seconds)
+		GameClock.Wait(seconds)
 	end
 	return runId == myRun
 end
@@ -7161,6 +7543,11 @@ function WaveService.SetReady(player: Player, ready: boolean): boolean
 	return true
 end
 
+-- Wie meedoet aan het potje (iedereen in de arena). Ook gebruikt door de GameSpeedService.
+function WaveService.GetParticipants(): { Player }
+	return participants()
+end
+
 -- De fase van de voorbereiding ("Deployment" of "Countdown"), of nil.
 function WaveService.GetPhase(): string?
 	return Workspace:GetAttribute("MatchPhase")
@@ -7194,7 +7581,7 @@ function WaveService.IsMatchActive(): boolean
 end
 
 return WaveService
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000016"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000018"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveManager
 	Plek in Studio: ServerScriptService > WaveManager (Script)
 
@@ -7206,9 +7593,10 @@ return WaveService
 	3. GuardianService (plaatsen; alleen Guardians uit je team)
 	4. CombatService   (Guardians laten aanvallen)
 	5. BossService     (fases en aanvallen van bosses, zoals Thornmaw in wave 15)
-	6. ShopService     (kisten in de lobby: Coins, gratis en Robux)
-	7. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
-	8. LeaderboardService (de drie ranglijsten in de lobby; niet in testmodus)
+	6. GameSpeedService (snelheid 1x/2x: iedereen moet akkoord zijn; de klok zelf is GameClock)
+	7. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	8. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	9. LeaderboardService (de drie ranglijsten in de lobby; niet in testmodus)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -7231,6 +7619,7 @@ local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 local BossService = require(ServicesFolder:WaitForChild("BossService"))
+local GameSpeedService = require(ServicesFolder:WaitForChild("GameSpeedService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 local LeaderboardService = require(ServicesFolder:WaitForChild("LeaderboardService"))
 
@@ -7239,6 +7628,7 @@ local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
 BossService.Init()
+GameSpeedService.Init()
 ShopService.Init()
 
 if WaveService.ShouldAutoStart() then

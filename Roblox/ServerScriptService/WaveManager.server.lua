@@ -10,9 +10,10 @@
 	3. GuardianService (plaatsen; alleen Guardians uit je team)
 	4. CombatService   (Guardians laten aanvallen)
 	5. BossService     (fases en aanvallen van bosses, zoals Thornmaw in wave 15)
-	6. ShopService     (kisten in de lobby: Coins, gratis en Robux)
-	7. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
-	8. LeaderboardService (de drie ranglijsten in de lobby; niet in testmodus)
+	6. GameSpeedService (snelheid 1x/2x: iedereen moet akkoord zijn; de klok zelf is GameClock)
+	7. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	8. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	9. LeaderboardService (de drie ranglijsten in de lobby; niet in testmodus)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -35,6 +36,7 @@ local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
 local BossService = require(ServicesFolder:WaitForChild("BossService"))
+local GameSpeedService = require(ServicesFolder:WaitForChild("GameSpeedService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 local LeaderboardService = require(ServicesFolder:WaitForChild("LeaderboardService"))
 
@@ -43,6 +45,7 @@ local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
 BossService.Init()
+GameSpeedService.Init()
 ShopService.Init()
 
 if WaveService.ShouldAutoStart() then

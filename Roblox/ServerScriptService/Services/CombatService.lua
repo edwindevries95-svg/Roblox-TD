@@ -50,6 +50,7 @@ local Workspace = game:GetService("Workspace")
 
 local ServicesFolder = ServerScriptService:WaitForChild("Services")
 local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GameClock = require(ServicesFolder:WaitForChild("GameClock"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local EssenceService = require(ServicesFolder:WaitForChild("EssenceService"))
@@ -462,6 +463,7 @@ local function step(deltaTime: number)
 		end
 		return
 	end
+	deltaTime = GameClock.Scale(deltaTime) -- op 2x vallen Guardians twee keer zo vaak aan; schade per aanval gelijk
 	local guardians = GuardianService.GetGuardians()
 	for _, record in ipairs(guardians) do
 		stepGuardian(record, deltaTime, guardians)
