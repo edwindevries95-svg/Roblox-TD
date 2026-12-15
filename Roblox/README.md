@@ -39,6 +39,7 @@ Huidige scripts:
 | `StarterPlayer/StarterPlayerScripts/Controllers/SelectionController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > SelectionController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/ShopController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > ShopController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/VFXController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > VFXController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/UI/UITheme.lua` | StarterPlayer > StarterPlayerScripts > UI > UITheme | ModuleScript |
 
 Alles in één keer in Studio laden: zie [Import/README.md](Import/README.md).
 

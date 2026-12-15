@@ -1,5 +1,7 @@
 # Shattered Realms: Tower Defense – Game Design Document v1.0
 
+Versie 1.4 – 15 december 2026 (nieuwe UI-stijl, camera altijd 3D; zie hoofdstuk 15)
+
 Versie 1.3 – 14 december 2026 (prototype: 15 waves, 4 nieuwe vijanden, balans aangepast; zie hieronder)
 
 Versie 1.2 – 14 december 2026 (kisten in de lobby met Coins, gratis en Robux; team van 5 kiezen; 14 Guardians in het prototype)
@@ -1024,13 +1026,24 @@ Het midden van de lobby is de Heartshard: een groot gebroken kristal dat bij elk
 | Winkel | Alleen cosmetica, VIP en Realm Pass, met duidelijke prijzen |
 | Instellingen | Grafische kwaliteit, geluid, schaduwen uit, effecten minder, taal |
 
+### Camera (besluit eigenaar 15-12-2026)
+
+De game is **altijd 3D**. Je speelt met de gewone Roblox-camera achter je eigen poppetje, ook tijdens een potje. Er komt **geen bovenaanzicht** en geen vaste camera van bovenaf. Alle UI (HUD, kaarten, panelen) ligt over het 3D-beeld heen. Informatie boven vijanden en Guardians (levensbalk, schadegetallen) staat als zwevend label in de 3D-wereld.
+
 ### Stijl van de UI
 
-- Panelen van donker glas met een dunne gouden rand en gefacetteerde hoeken.
+Besluit eigenaar 15-12-2026: de UI moet "gelikt" ogen, op het niveau van de populaire Tower Defense-games op Roblox, maar met een eigen uiterlijk. Alle stijlregels staan op één plek: `StarterPlayerScripts > UI > UITheme`.
+
+- Panelen van donker glas: paars verloop van boven naar beneden, een gouden rand van 3 px en ronde hoeken.
+- Dikke, ronde knoppen met een verloop (boven licht, onder donker) en een donkere rand. Ze veren bij aanraken en indrukken. Kleuren met een vaste betekenis: groen = doen/kopen, goud = Coins, rood = verkopen of gevaar, grijs = kan nu niet.
+- Titels en grote getallen in Fredoka One met een donkere rand. Gewone tekst in Gotham.
+- Iconen zijn kristallen (een gedraaid vierkantje met verloop): rood = levens, paars = Essence, goud = Coins. Dit past bij "Gebroken glas en licht" en heeft geen plaatjes uit de Creator Store nodig.
+- Getallen lopen op als ze veranderen. Panelen ploppen open. Animaties duren maximaal 0,3 s, behalve het openen van een kist (ongeveer 1 s schudden, dan onthullen).
+- Kaarten tonen het 3D-model van de Guardian (ViewportFrame), met rand en verloop in de rarity-kleur.
+- Feedback in de wereld: levensbalk boven iedere vijand (groen, geel, rood; lichtblauw voor een schild), zwevende schadegetallen, glasscherven bij een kill, een ring en vonken bij plaatsen en upgraden.
 - Rarity-kleuren altijd hetzelfde (zie hoofdstuk 6).
-- Een rustig lettertype voor tekst en een krachtig lettertype voor titels en grote cijfers.
-- Animaties kort: maximaal 0,3 s voor menu's. Spektakel is voor summons, evolutie en Ultimates.
 - Nederlands en Engels vanaf de MVP, via Roblox-vertaling (Localization).
+- Nog niet gedaan: geluid (klik-, kill- en wave-geluiden kies je zelf in de Creator Store) en echte modellen in plaats van blokmodellen.
 
 ## 16. Technische architectuur
 

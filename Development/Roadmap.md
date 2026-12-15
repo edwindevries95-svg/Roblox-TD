@@ -11,7 +11,7 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Nog niet gestart |
 | 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
 | 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Nog niet gestart |
-| 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | Nog niet gestart |
+| 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | UI-stijl en feedback gebouwd (15-12-2026), wacht op Studio-test |
 | 9 | Quests, trading, events | 27-30 | Trading doorstaat een test met opzettelijke scam-pogingen | Nog niet gestart |
 | 10 | Testen en lancering | 31-34 | 60 fps op een middenklasse telefoon; geen kritieke bugs open | Nog niet gestart |
 
@@ -47,10 +47,12 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Lobby Prism Haven, wereld kiezen, terug naar lobby | `MatchService.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
 | Map Lanternroot Glade met terrain, zichtbaar pad | `MapConfig.lua`, `MapService.lua` | Fase 3 stap F (wacht op Studio-test) |
 | 30 s voorbereiding en "Start nu" | `WaveService.lua`, `HUDController.lua` | Fase 3 stap F (wacht op Studio-test) |
-| Opslag spelersdata (Coins, Guardians, team) | `Roblox/ServerScriptService/Services/DataService.lua` | Kisten en team (wacht op Studio-test) |
-| Kistenhoek: Coins, 5 gratis per dag, Robux | `ShopService.lua`, `ShopConfig.lua`, `ShopController.lua` | Kisten en team (wacht op Studio-test) |
-| Team van 5 kiezen | `DataService.lua`, `LoadoutController.lua`, `PlacementController.lua` | Kisten en team (wacht op Studio-test) |
-| 10 nieuwe Guardians (ketting, stun, fracture, lava, executie, aura, support, farm, hybride) | `GuardianConfig.lua`, `CombatService.lua`, `EnemyService.lua` | Kisten en team (wacht op Studio-test) |
-| Coins na een potje | `MatchService.lua` | Kisten en team (wacht op Studio-test) |
-| 4 nieuwe vijanden (schild, genezen, splitsen, elite met aura en grondslag) | `WaveConfig.lua`, `EnemyService.lua`, `CombatService.lua` | Fase 3 afronden (wacht op Studio-test) |
-| Potje van 15 waves met rustwaves, balans doorgerekend | `WaveConfig.lua`, `EssenceService.lua` | Fase 3 afronden (wacht op Studio-test) |
+| Opslag spelersdata (Coins, Guardians, team) | `Roblox/ServerScriptService/Services/DataService.lua` | Kisten en team (getest 15-12-2026) |
+| Kistenhoek: Coins, 5 gratis per dag, Robux | `ShopService.lua`, `ShopConfig.lua`, `ShopController.lua` | Kisten en team (getest 15-12-2026) |
+| Team van 5 kiezen | `DataService.lua`, `LoadoutController.lua`, `PlacementController.lua` | Kisten en team (getest 15-12-2026) |
+| 10 nieuwe Guardians (ketting, stun, fracture, lava, executie, aura, support, farm, hybride) | `GuardianConfig.lua`, `CombatService.lua`, `EnemyService.lua` | Kisten en team (getest 15-12-2026) |
+| Coins na een potje | `MatchService.lua` | Kisten en team (getest 15-12-2026) |
+| 4 nieuwe vijanden (schild, genezen, splitsen, elite met aura en grondslag) | `WaveConfig.lua`, `EnemyService.lua`, `CombatService.lua` | Fase 3 afronden (getest 15-12-2026) |
+| Potje van 15 waves met rustwaves, balans doorgerekend | `WaveConfig.lua`, `EssenceService.lua` | Fase 3 afronden (getest 15-12-2026) |
+| Gelikte UI: UITheme, HUD, kaarten met 3D-model, upgradepaneel, wave-aankondiging, uitslag | `UI/UITheme.lua`, alle Controllers | UI-stijl (wacht op Studio-test) |
+| Levensbalken, schadegetallen, glasscherven, plaats- en upgrade-effecten | `VFXController.lua` | UI-stijl (wacht op Studio-test) |

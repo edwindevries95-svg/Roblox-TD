@@ -32,167 +32,266 @@ end
 	HUDController
 	Plek in Studio: StarterPlayer > StarterPlayerScripts > Controllers > HUDController (ModuleScript)
 
-	Toont linksboven de levens van de basis, de wave en je Essence (GDD hoofdstuk 15).
-	Bovenin het midden staat een banner:
-	- in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
-	- op een tegel in de lobby: "Naar Verdant Isles over 3 s";
-	- tijdens de voorbereiding: de aftelklok en de knop "Start nu" (Remotes > RequestEarlyStart);
-	- na het potje: de uitslag en wanneer je terug naar de lobby gaat.
+	Het scherm tijdens het spel (GDD hoofdstuk 15), in de stijl van UITheme:
+	- Linksboven (alleen in het potje): een levensbalk voor de basis en je Essence.
+	  Verliest de basis levens, dan flitst de rand van het scherm rood.
+	- Boven in het midden (alleen in het potje): "WAVE 6 / 15", een voortgangsbalk en
+	  hoeveel vijanden er nog lopen.
+	- Rechtsboven (altijd): je Coins. Getallen lopen op als ze veranderen.
+	- Daaronder een banner:
+	    in de lobby: hoe je een wereld kiest (alleen de eerste seconden na aankomst);
+	    op een tegel in de lobby: "Naar Verdant Isles over 3 s";
+	    tijdens de voorbereiding: de aftelklok en de knop "Start nu" (Remotes > RequestEarlyStart).
+	- Bij een nieuwe wave: groot in beeld "WAVE 6", met wat er bijzonder is (nieuwe vijand,
+	  elite, rustwave, laatste wave). Verdwijnt na 2,5 s.
+	- Na het potje: een groot scherm "OVERWINNING!" of "VERLOREN" met de beloning en
+	  wanneer je terug naar de lobby gaat (eigen ScreenGui "MatchResult", boven alles).
+
 	Leest alleen wat de server publiceert:
 	- Workspace-attributen BaseHealth, BaseMaxHealth, CurrentWave, MatchState,
 	  PrepEndsAt, EarlyStartVotes, EarlyStartNeeded en ReturnToLobbyAt
 	- de attributen Essence, Coins, LastReward, Location, QueueWorld en QueueEndsAt op je eigen Player
-	Rechtsboven staan altijd je Coins (bewaard tussen potjes, voor kisten in de lobby).
-
-	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
+	- het aantal kinderen van Workspace > ActiveEnemies
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
+local Colors = UITheme.Colors
 
 local STATE_TEXT = {
 	Idle = "Wacht op start",
-	Starting = "Het potje begint zo",
-	Running = "Bezig",
+	Starting = "Voorbereiding",
+	Running = "Vijanden onderweg",
 	Intermission = "Pauze",
 	Victory = "Gewonnen!",
 	Defeat = "Verloren",
 	Stopped = "Gestopt",
 }
 
-local BANNER_COLOR = Color3.fromRGB(20, 18, 30)
-local START_COLOR = Color3.fromRGB(60, 170, 100)
-local VOTED_COLOR = Color3.fromRGB(90, 90, 110)
 local LOBBY_HINT_SECONDS = 8 -- zo lang blijft de uitleg in beeld na aankomst in de lobby
+local ANNOUNCE_SECONDS = 2.5 -- zo lang staat "WAVE 6" groot in beeld
+local TOP = 58 -- ruimte voor de Roblox-balk bovenin
 
 local HUDController = {}
 
-local function makeLabel(parent: Instance, order: number): TextLabel
-	local label = Instance.new("TextLabel")
-	label.LayoutOrder = order
-	label.Size = UDim2.new(1, 0, 0, 26)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 18
-	label.TextColor3 = Color3.fromRGB(255, 255, 255)
-	label.TextStrokeTransparency = 0.5
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = ""
-	label.Parent = parent
-	return label
+--------------------------------------------------------------------------------
+-- Wat is er bijzonder aan een wave? (voor de grote aankondiging)
+--------------------------------------------------------------------------------
+
+-- Per vijandtype de eerste wave waarin hij voorkomt.
+local firstWaveOf: { [string]: number } = {}
+for waveNumber = 1, #WaveConfig.Waves do
+	for _, group in ipairs(WaveConfig.Waves[waveNumber]) do
+		if firstWaveOf[group.Type] == nil then
+			firstWaveOf[group.Type] = waveNumber
+		end
+	end
 end
+
+local function isElite(typeKey: string): boolean
+	local stats = WaveConfig.EnemyTypes[typeKey]
+	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil)
+end
+
+-- Geeft de ondertitel en kleur voor de aankondiging van een wave.
+local function describeWave(waveNumber: number, totalWaves: number): (string, Color3)
+	local groups = WaveConfig.Waves[waveNumber] or {}
+	if waveNumber == totalWaves then
+		return "LAATSTE WAVE!", Colors.Bad
+	end
+	for _, group in ipairs(groups) do
+		if isElite(group.Type) then
+			local stats = WaveConfig.EnemyTypes[group.Type]
+			return string.format("ELITE: %s!", stats and stats.DisplayName or group.Type), Color3.fromRGB(255, 120, 200)
+		end
+	end
+	for _, group in ipairs(groups) do
+		if firstWaveOf[group.Type] == waveNumber and waveNumber > 1 then
+			local stats = WaveConfig.EnemyTypes[group.Type]
+			return string.format("Nieuwe vijand: %s", stats and stats.DisplayName or group.Type), Colors.Shield
+		end
+	end
+	if WaveConfig.RestWaves and WaveConfig.RestWaves[waveNumber] then
+		return string.format("Rustwave: +%d Essence extra na deze wave", WaveConfig.RestWaves[waveNumber]), Colors.Good
+	end
+	return "Houd ze tegen!", Colors.Muted
+end
+
+--------------------------------------------------------------------------------
+-- Opbouw
+--------------------------------------------------------------------------------
 
 function HUDController.Init()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "HUD"
 	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
-	local frame = Instance.new("Frame")
-	frame.Name = "Stats"
-	frame.Position = UDim2.fromOffset(16, 60)
-	frame.Size = UDim2.fromOffset(240, 90)
-	frame.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
-	frame.BackgroundTransparency = 0.35
-	frame.Parent = screenGui
+	-- Rode rand als de basis schade krijgt.
+	local damageFlash = Instance.new("Frame")
+	damageFlash.Name = "DamageFlash"
+	damageFlash.Size = UDim2.fromScale(1, 1)
+	damageFlash.BackgroundColor3 = Color3.fromRGB(255, 30, 50)
+	damageFlash.BackgroundTransparency = 1
+	damageFlash.BorderSizePixel = 0
+	damageFlash.ZIndex = 0
+	damageFlash.Parent = screenGui
+	local flashGradient = Instance.new("UIGradient")
+	-- Midden doorzichtig, randen rood.
+	flashGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.25, 0.85),
+		NumberSequenceKeypoint.new(0.75, 0.85),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	flashGradient.Parent = damageFlash
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = frame
+	----------------------------------------------------------------------------
+	-- Linksboven: levens en Essence
+	----------------------------------------------------------------------------
 
-	local padding = Instance.new("UIPadding")
-	padding.PaddingLeft = UDim.new(0, 10)
-	padding.PaddingTop = UDim.new(0, 6)
-	padding.Parent = frame
+	local stats = Instance.new("Frame")
+	stats.Name = "Stats"
+	stats.Position = UDim2.fromOffset(16, TOP + 8)
+	stats.Size = UDim2.fromOffset(250, 96)
+	stats.BackgroundTransparency = 1
+	stats.Parent = screenGui
 
-	local layout = Instance.new("UIListLayout")
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = frame
+	local healthIcon = UITheme.Crystal(stats, Colors.Health, 46)
+	healthIcon.Position = UDim2.fromOffset(-6, -4)
+	healthIcon.ZIndex = 4
+	healthIcon:FindFirstChild("Gem").ZIndex = 4
+	local healthBar = UITheme.Bar(stats, Colors.Health, 220, 30)
+	healthBar.Frame.Position = UDim2.fromOffset(22, 4)
+	healthBar.Label.TextXAlignment = Enum.TextXAlignment.Center
 
-	local healthLabel = makeLabel(frame, 1)
-	local waveLabel = makeLabel(frame, 2)
-	local essenceLabel = makeLabel(frame, 3)
-	essenceLabel.TextColor3 = Color3.fromRGB(200, 150, 255)
+	local essencePill, essenceLabel = UITheme.Pill(stats, Colors.Essence, 170, 40)
+	essencePill.Position = UDim2.fromOffset(4, 48)
 
+	local lastHealth: number? = nil
 	local function updateHealth()
 		local health = Workspace:GetAttribute("BaseHealth") or 0
 		local maxHealth = Workspace:GetAttribute("BaseMaxHealth") or 0
-		healthLabel.Text = string.format("Basis: %d / %d", health, maxHealth)
+		local fraction = if maxHealth > 0 then health / maxHealth else 0
+		local color = if fraction > 0.5 then Colors.Good elseif fraction > 0.25 then Colors.Coins else Colors.Health
+		healthBar.Set(fraction, string.format("%d / %d", health, maxHealth), color)
+		if lastHealth and health < lastHealth then
+			damageFlash.BackgroundTransparency = 0.35
+			TweenService:Create(damageFlash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+			UITheme.Bounce(healthBar.Frame, 0.08)
+		end
+		lastHealth = health
 	end
 
+	local lastEssence: number? = nil
+	local function updateEssence()
+		local essence = player:GetAttribute("Essence") or 0
+		UITheme.CountTo(essenceLabel, essence, "%d")
+		if lastEssence and essence > lastEssence then
+			UITheme.Bounce(essencePill, 0.08)
+		end
+		lastEssence = essence
+	end
+
+	----------------------------------------------------------------------------
+	-- Boven midden: wave
+	----------------------------------------------------------------------------
+
+	local waveCard = Instance.new("Frame")
+	waveCard.Name = "Wave"
+	waveCard.AnchorPoint = Vector2.new(0.5, 0)
+	waveCard.Position = UDim2.new(0.5, 0, 0, TOP + 6)
+	waveCard.Size = UDim2.fromOffset(240, 74)
+	waveCard.Parent = screenGui
+	UITheme.StylePanel(waveCard)
+
+	local waveTitle = UITheme.Title(waveCard, "", 28, Colors.Gold)
+	waveTitle.Position = UDim2.fromOffset(0, 4)
+	waveTitle.Size = UDim2.new(1, 0, 0, 32)
+
+	local waveBar = UITheme.Bar(waveCard, Colors.Gold, 200, 10)
+	waveBar.Frame.Position = UDim2.new(0.5, -100, 0, 38)
+	waveBar.Label.Visible = false
+
+	local waveState = UITheme.Text(waveCard, "", 14, Colors.Muted)
+	waveState.Position = UDim2.fromOffset(0, 50)
+	waveState.Size = UDim2.new(1, 0, 0, 18)
+
+	local enemiesFolder: Instance? = nil
 	local function updateWave()
 		local wave = Workspace:GetAttribute("CurrentWave") or 0
 		local state = Workspace:GetAttribute("MatchState") or "Idle"
 		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
-		waveLabel.Text = string.format("Wave %d / %d  ·  %s", wave, total, STATE_TEXT[state] or state)
+		-- Tijdens de voorbereiding is wave 1 de volgende.
+		waveTitle.Text = string.format("WAVE %d / %d", math.max(wave, 1), total)
+		waveBar.Set(if total > 0 then wave / total else 0)
+		local enemies = if enemiesFolder then #enemiesFolder:GetChildren() else 0
+		if state == "Running" and enemies > 0 then
+			waveState.Text = string.format("%d %s onderweg", enemies, if enemies == 1 then "vijand" else "vijanden")
+		else
+			waveState.Text = STATE_TEXT[state] or state
+		end
 	end
 
-	local function updateEssence()
-		essenceLabel.Text = string.format("Essence: %d", player:GetAttribute("Essence") or 0)
-	end
-
-	Workspace:GetAttributeChangedSignal("BaseHealth"):Connect(updateHealth)
-	Workspace:GetAttributeChangedSignal("BaseMaxHealth"):Connect(updateHealth)
-	Workspace:GetAttributeChangedSignal("CurrentWave"):Connect(updateWave)
-	Workspace:GetAttributeChangedSignal("MatchState"):Connect(updateWave)
-	player:GetAttributeChangedSignal("Essence"):Connect(updateEssence)
-
-	updateHealth()
-	updateWave()
-	updateEssence()
-
-	-- Coins rechtsboven (altijd zichtbaar).
-	local coinsLabel = Instance.new("TextLabel")
-	coinsLabel.Name = "Coins"
-	coinsLabel.AnchorPoint = Vector2.new(1, 0)
-	coinsLabel.Position = UDim2.new(1, -16, 0, 60)
-	coinsLabel.Size = UDim2.fromOffset(170, 34)
-	coinsLabel.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
-	coinsLabel.BackgroundTransparency = 0.35
-	coinsLabel.Font = Enum.Font.GothamBold
-	coinsLabel.TextSize = 18
-	coinsLabel.TextColor3 = Color3.fromRGB(255, 215, 90)
-	coinsLabel.Parent = screenGui
-	local coinsCorner = Instance.new("UICorner")
-	coinsCorner.CornerRadius = UDim.new(0, 8)
-	coinsCorner.Parent = coinsLabel
-	local function updateCoins()
-		local coins = player:GetAttribute("Coins")
-		coinsLabel.Text = if type(coins) == "number" then string.format("Coins: %d", coins) else "Coins: ..."
-	end
-	player:GetAttributeChangedSignal("Coins"):Connect(updateCoins)
-	updateCoins()
+	task.spawn(function()
+		local folder = Workspace:WaitForChild("ActiveEnemies")
+		enemiesFolder = folder
+		folder.ChildAdded:Connect(updateWave)
+		folder.ChildRemoved:Connect(updateWave)
+		updateWave()
+	end)
 
 	----------------------------------------------------------------------------
-	-- Banner bovenin het midden
+	-- Rechtsboven: Coins
+	----------------------------------------------------------------------------
+
+	local coinsPill, coinsLabel = UITheme.Pill(screenGui, Colors.Coins, 170, 40)
+	coinsPill.Name = "Coins"
+	coinsPill.AnchorPoint = Vector2.new(1, 0)
+	coinsPill.Position = UDim2.new(1, -16, 0, TOP + 8)
+	local lastCoins: number? = nil
+	local function updateCoins()
+		local coins = player:GetAttribute("Coins")
+		if type(coins) ~= "number" then
+			coinsLabel.Text = "..."
+			return
+		end
+		UITheme.CountTo(coinsLabel, coins, "%d")
+		if lastCoins and coins ~= lastCoins then
+			UITheme.Bounce(coinsPill, 0.1)
+		end
+		lastCoins = coins
+	end
+
+	----------------------------------------------------------------------------
+	-- Banner (lobby, tegel, voorbereiding)
 	----------------------------------------------------------------------------
 
 	local banner = Instance.new("Frame")
 	banner.Name = "Banner"
 	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 60)
+	banner.Position = UDim2.new(0.5, 0, 0, TOP + 90)
 	banner.Size = UDim2.fromOffset(460, 0)
 	banner.AutomaticSize = Enum.AutomaticSize.Y
-	banner.BackgroundColor3 = BANNER_COLOR
-	banner.BackgroundTransparency = 0.35
 	banner.Visible = false
 	banner.Parent = screenGui
-
-	local bannerCorner = Instance.new("UICorner")
-	bannerCorner.CornerRadius = UDim.new(0, 8)
-	bannerCorner.Parent = banner
+	UITheme.StylePanel(banner)
 
 	local bannerPadding = Instance.new("UIPadding")
-	bannerPadding.PaddingTop = UDim.new(0, 8)
-	bannerPadding.PaddingBottom = UDim.new(0, 8)
-	bannerPadding.PaddingLeft = UDim.new(0, 10)
-	bannerPadding.PaddingRight = UDim.new(0, 10)
+	bannerPadding.PaddingTop = UDim.new(0, 10)
+	bannerPadding.PaddingBottom = UDim.new(0, 12)
+	bannerPadding.PaddingLeft = UDim.new(0, 14)
+	bannerPadding.PaddingRight = UDim.new(0, 14)
 	bannerPadding.Parent = banner
 
 	local bannerLayout = Instance.new("UIListLayout")
@@ -201,34 +300,20 @@ function HUDController.Init()
 	bannerLayout.Padding = UDim.new(0, 6)
 	bannerLayout.Parent = banner
 
-	local titleLabel = makeLabel(banner, 1)
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Center
-	titleLabel.TextSize = 22
-	titleLabel.Size = UDim2.new(1, 0, 0, 28)
+	local titleLabel = UITheme.Title(banner, "", 26, Colors.Gold)
+	titleLabel.LayoutOrder = 1
+	titleLabel.Size = UDim2.new(1, 0, 0, 30)
 
-	local subLabel = makeLabel(banner, 2)
-	subLabel.TextXAlignment = Enum.TextXAlignment.Center
-	subLabel.Font = Enum.Font.Gotham
-	subLabel.TextSize = 16
-	subLabel.TextWrapped = true
+	local subLabel = UITheme.Text(banner, "", 16, Colors.Text, UITheme.Fonts.Light)
+	subLabel.LayoutOrder = 2
 	subLabel.Size = UDim2.new(1, 0, 0, 0)
 	subLabel.AutomaticSize = Enum.AutomaticSize.Y
 
-	local startButton = Instance.new("TextButton")
+	local startButton = UITheme.Button(banner, "Start nu", "Green", 22)
 	startButton.Name = "StartNow"
 	startButton.LayoutOrder = 3
-	startButton.Size = UDim2.fromOffset(200, 40)
-	startButton.BackgroundColor3 = START_COLOR
-	startButton.Font = Enum.Font.GothamBold
-	startButton.TextSize = 18
-	startButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	startButton.Text = "Start nu"
+	startButton.Size = UDim2.fromOffset(220, 46)
 	startButton.Visible = false
-	startButton.Parent = banner
-
-	local buttonCorner = Instance.new("UICorner")
-	buttonCorner.CornerRadius = UDim.new(0, 8)
-	buttonCorner.Parent = startButton
 
 	-- Of ik al op "Start nu" heb gedrukt. Bij een nieuwe voorbereiding weer uit.
 	local voted = false
@@ -248,11 +333,164 @@ function HUDController.Init()
 		voted = false
 	end)
 
-	local RESULT_TEXT = {
-		Victory = "Gewonnen!",
-		Defeat = "Verloren...",
-		Stopped = "Potje gestopt",
+	----------------------------------------------------------------------------
+	-- Grote aankondiging van een wave
+	----------------------------------------------------------------------------
+
+	local announce = Instance.new("Frame")
+	announce.Name = "Announce"
+	announce.AnchorPoint = Vector2.new(0.5, 0.5)
+	announce.Position = UDim2.fromScale(0.5, 0.36)
+	announce.Size = UDim2.fromOffset(600, 120)
+	announce.BackgroundTransparency = 1
+	announce.Visible = false
+	announce.Parent = screenGui
+
+	local announceTitle = UITheme.Title(announce, "", 64, Colors.Gold)
+	announceTitle.Size = UDim2.new(1, 0, 0, 70)
+	UITheme.Gradient(announceTitle, Color3.fromRGB(255, 245, 190), Color3.fromRGB(255, 170, 40))
+
+	local announceSub = UITheme.Title(announce, "", 26, Colors.Text)
+	announceSub.Position = UDim2.fromOffset(0, 74)
+	announceSub.Size = UDim2.new(1, 0, 0, 32)
+
+	local announceToken = 0
+	local function announceWave(waveNumber: number)
+		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
+		local subText, subColor = describeWave(waveNumber, total)
+		announceToken += 1
+		local myToken = announceToken
+		announceTitle.Text = string.format("WAVE %d", waveNumber)
+		announceSub.Text = subText
+		announceSub.TextColor3 = subColor
+		announceTitle.TextTransparency = 0
+		announceSub.TextTransparency = 0
+		for _, label in ipairs({ announceTitle, announceSub }) do
+			local stroke = label:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Transparency = 0
+			end
+		end
+		announce.Visible = true
+		UITheme.Pop(announce)
+		task.delay(ANNOUNCE_SECONDS, function()
+			if announceToken ~= myToken then
+				return
+			end
+			local fade = TweenInfo.new(0.3)
+			for _, label in ipairs({ announceTitle, announceSub }) do
+				TweenService:Create(label, fade, { TextTransparency = 1 }):Play()
+				local stroke = label:FindFirstChildOfClass("UIStroke")
+				if stroke then
+					TweenService:Create(stroke, fade, { Transparency = 1 }):Play()
+				end
+			end
+			task.delay(0.3, function()
+				if announceToken == myToken then
+					announce.Visible = false
+				end
+			end)
+		end)
+	end
+
+	----------------------------------------------------------------------------
+	-- Uitslag na het potje
+	----------------------------------------------------------------------------
+
+	-- Een eigen ScreenGui met een hoge DisplayOrder: de uitslag ligt over alle andere schermen.
+	local resultGui = Instance.new("ScreenGui")
+	resultGui.Name = "MatchResult"
+	resultGui.ResetOnSpawn = false
+	resultGui.IgnoreGuiInset = true
+	resultGui.DisplayOrder = 10
+	resultGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	resultGui.Parent = player:WaitForChild("PlayerGui")
+
+	local resultOverlay = Instance.new("Frame")
+	resultOverlay.Name = "Result"
+	resultOverlay.Size = UDim2.fromScale(1, 1)
+	resultOverlay.BackgroundColor3 = Color3.fromRGB(8, 6, 16)
+	resultOverlay.BackgroundTransparency = 0.45
+	resultOverlay.BorderSizePixel = 0
+	resultOverlay.Visible = false
+	resultOverlay.Parent = resultGui
+
+	local resultCard = Instance.new("Frame")
+	resultCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultCard.Position = UDim2.fromScale(0.5, 0.5)
+	resultCard.Size = UDim2.fromOffset(460, 270)
+	resultCard.Parent = resultOverlay
+	UITheme.StylePanel(resultCard)
+
+	local resultTitle = UITheme.Title(resultCard, "", 54, Colors.Gold)
+	resultTitle.Position = UDim2.fromOffset(0, 18)
+	resultTitle.Size = UDim2.new(1, 0, 0, 62)
+	local resultGradient = UITheme.Gradient(resultTitle, Color3.new(1, 1, 1), Color3.new(1, 1, 1))
+
+	local resultWave = UITheme.Text(resultCard, "", 18, Colors.Muted)
+	resultWave.Position = UDim2.fromOffset(0, 84)
+	resultWave.Size = UDim2.new(1, 0, 0, 24)
+
+	local rewardPill, rewardLabel = UITheme.Pill(resultCard, Colors.Coins, 200, 48)
+	rewardPill.AnchorPoint = Vector2.new(0.5, 0)
+	rewardPill.Position = UDim2.new(0.5, 0, 0, 126)
+
+	local resultTimer = UITheme.Text(resultCard, "", 16, Colors.Text, UITheme.Fonts.Light)
+	resultTimer.Position = UDim2.fromOffset(0, 200)
+	resultTimer.Size = UDim2.new(1, 0, 0, 40)
+
+	local RESULT_STYLE = {
+		Victory = { Text = "OVERWINNING!", Top = Color3.fromRGB(255, 250, 200), Bottom = Color3.fromRGB(255, 175, 40), Border = Colors.Gold },
+		Defeat = { Text = "VERLOREN", Top = Color3.fromRGB(255, 170, 170), Bottom = Color3.fromRGB(200, 40, 60), Border = Colors.Bad },
+		Stopped = { Text = "POTJE GESTOPT", Top = Color3.new(1, 1, 1), Bottom = Colors.Muted, Border = Colors.Muted },
 	}
+	local shownResult: string? = nil
+
+	local function showResult(state: string, returnAt: number, now: number)
+		local style = RESULT_STYLE[state]
+		if shownResult ~= state then
+			shownResult = state
+			resultTitle.Text = style.Text
+			resultGradient.Color = ColorSequence.new(style.Top, style.Bottom)
+			local cardStroke = resultCard:FindFirstChildOfClass("UIStroke")
+			if cardStroke then
+				cardStroke.Color = style.Border
+			end
+			local wave = Workspace:GetAttribute("CurrentWave") or 0
+			local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
+			resultWave.Text = if state == "Victory"
+				then string.format("Alle %d waves tegengehouden", total)
+				else string.format("Gehaald tot wave %d van %d", wave, total)
+			resultOverlay.Visible = true
+			UITheme.Pop(resultCard)
+			-- De beloning telt op vanaf 0.
+			local reward = player:GetAttribute("LastReward")
+			UITheme.CountTo(rewardLabel, 0, "+%d Coins", true)
+			task.delay(0.3, function()
+				UITheme.CountTo(rewardLabel, if type(reward) == "number" then reward else 0, "+%d Coins")
+			end)
+		end
+		resultTimer.Text = string.format("Terug naar Prism Haven over %d s", math.max(0, math.ceil(returnAt - now)))
+	end
+
+	local function hideResult()
+		if shownResult then
+			shownResult = nil
+			resultOverlay.Visible = false
+		end
+	end
+
+	-- LastReward komt soms net na de uitslag binnen: dan opnieuw laten optellen.
+	player:GetAttributeChangedSignal("LastReward"):Connect(function()
+		if shownResult then
+			local reward = player:GetAttribute("LastReward")
+			UITheme.CountTo(rewardLabel, if type(reward) == "number" then reward else 0, "+%d Coins")
+		end
+	end)
+
+	----------------------------------------------------------------------------
+	-- Bijwerken
+	----------------------------------------------------------------------------
 
 	-- Tot wanneer de uitleg in de lobby zichtbaar is (os.clock). Opnieuw bij iedere aankomst.
 	local lobbyHintUntil = os.clock() + LOBBY_HINT_SECONDS
@@ -262,23 +500,34 @@ function HUDController.Init()
 		end
 	end)
 
-	-- Ververst de banner. Wordt vaak aangeroepen vanwege de aftelklok; het is alleen tekst.
+	local bannerWasVisible = false
+	local function setBanner(visible: boolean)
+		banner.Visible = visible
+		if visible and not bannerWasVisible then
+			UITheme.Pop(banner)
+		end
+		bannerWasVisible = visible
+	end
+
+	-- Ververst de banner en de uitslag. Wordt vaak aangeroepen vanwege de aftelklok; het is alleen tekst.
 	local function updateBanner()
 		local inLobby = player:GetAttribute("Location") == "Lobby"
-		frame.Visible = not inLobby
+		stats.Visible = not inLobby
+		waveCard.Visible = not inLobby
 		local now = Workspace:GetServerTimeNow()
 		local state = Workspace:GetAttribute("MatchState") or "Idle"
 
 		if inLobby then
+			hideResult()
 			startButton.Visible = false
 			local queueWorld = player:GetAttribute("QueueWorld")
 			local queueEndsAt = player:GetAttribute("QueueEndsAt")
 			if type(queueWorld) == "string" and type(queueEndsAt) == "number" then
-				banner.Visible = true
+				setBanner(true)
 				titleLabel.Text = string.format("Naar %s over %d s", queueWorld, math.max(0, math.ceil(queueEndsAt - now)))
 				subLabel.Text = "Stap van de tegel om te stoppen."
 			elseif os.clock() < lobbyHintUntil then
-				banner.Visible = true
+				setBanner(true)
 				titleLabel.Text = "Prism Haven"
 				if state == "Starting" or state == "Running" or state == "Intermission" then
 					subLabel.Text = "Er is een potje bezig. Ga op de groene tegel voor het portaal staan om mee te doen."
@@ -286,21 +535,30 @@ function HUDController.Init()
 					subLabel.Text = "Ga op de groene tegel voor het portaal van Verdant Isles staan om te beginnen. Kisten staan in het oosten, je team kies je bij de Teamzuil of met de knop Team."
 				end
 			else
-				banner.Visible = false
+				setBanner(false)
 			end
 			return
 		end
 
+		local returnAt = Workspace:GetAttribute("ReturnToLobbyAt")
+		if RESULT_STYLE[state] and type(returnAt) == "number" then
+			setBanner(false)
+			startButton.Visible = false
+			showResult(state, returnAt, now)
+			return
+		end
+		hideResult()
+
 		local prepEndsAt = Workspace:GetAttribute("PrepEndsAt")
 		if state == "Starting" and type(prepEndsAt) == "number" then
 			local secondsLeft = math.max(0, math.ceil(prepEndsAt - now))
-			banner.Visible = true
+			setBanner(true)
 			titleLabel.Text = string.format("Voorbereiding: %d s", secondsLeft)
 			subLabel.Text = "Plaats je Guardians langs het pad. Wave 1 begint als de tijd op is."
 			local votes = Workspace:GetAttribute("EarlyStartVotes") or 0
 			local needed = Workspace:GetAttribute("EarlyStartNeeded") or 1
 			startButton.Visible = true
-			startButton.BackgroundColor3 = if voted then VOTED_COLOR else START_COLOR
+			startButton.BackgroundColor3 = if voted then UITheme.ButtonColors.Gray else UITheme.ButtonColors.Green
 			if needed <= 1 then
 				startButton.Text = "Start nu"
 			else
@@ -309,20 +567,31 @@ function HUDController.Init()
 			return
 		end
 
-		local returnAt = Workspace:GetAttribute("ReturnToLobbyAt")
-		if RESULT_TEXT[state] and type(returnAt) == "number" then
-			banner.Visible = true
-			startButton.Visible = false
-			titleLabel.Text = RESULT_TEXT[state]
-			local reward = player:GetAttribute("LastReward")
-			local rewardText = if type(reward) == "number" and reward > 0 then string.format("+%d Coins. ", reward) else ""
-			subLabel.Text = string.format("%sTerug naar Prism Haven over %d s", rewardText, math.max(0, math.ceil(returnAt - now)))
-			return
-		end
-
-		banner.Visible = false
+		setBanner(false)
 		startButton.Visible = false
 	end
+
+	-- Nieuwe wave: grote aankondiging (alleen in het potje, niet bij het opstarten).
+	local lastAnnounced = Workspace:GetAttribute("CurrentWave") or 0
+	Workspace:GetAttributeChangedSignal("CurrentWave"):Connect(function()
+		local wave = Workspace:GetAttribute("CurrentWave") or 0
+		if wave > 0 and wave ~= lastAnnounced and player:GetAttribute("Location") ~= "Lobby" then
+			announceWave(wave)
+		end
+		lastAnnounced = wave
+	end)
+
+	Workspace:GetAttributeChangedSignal("BaseHealth"):Connect(updateHealth)
+	Workspace:GetAttributeChangedSignal("BaseMaxHealth"):Connect(updateHealth)
+	Workspace:GetAttributeChangedSignal("CurrentWave"):Connect(updateWave)
+	Workspace:GetAttributeChangedSignal("MatchState"):Connect(updateWave)
+	player:GetAttributeChangedSignal("Essence"):Connect(updateEssence)
+	player:GetAttributeChangedSignal("Coins"):Connect(updateCoins)
+
+	updateHealth()
+	updateWave()
+	updateEssence()
+	updateCoins()
 
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(deltaTime)
@@ -343,17 +612,18 @@ return HUDController
 	Het scherm "Jouw team": kies welke Guardians (maximaal 5) je meeneemt naar het potje.
 	Openen: de knop "Team" linksboven (alleen in de lobby) of E bij de Teamzuil.
 
-	- Bovenin: je 5 plekken. Klik op een plek om die Guardian eruit te halen.
-	- Daaronder: alle Guardians. Kleur van de rand = rarity. Grijs = nog niet in bezit
-	  (die vind je in kisten). Klik op een Guardian om hem toe te voegen of weg te halen,
-	  en om zijn uitleg te lezen.
+	- Bovenin: je 5 plekken, met het 3D-model. Klik op een plek om die Guardian eruit te halen.
+	- Daaronder: alle Guardians als kaarten met 3D-model. Kleur van de rand = rarity.
+	  Groen vinkje = in je team. Donker met slotje-tekst = nog niet in bezit (die vind je in
+	  kisten). Klik op een Guardian om hem toe te voegen of weg te halen, en om zijn uitleg
+	  te lezen.
 	- "Opslaan" stuurt het team naar de server (Remotes > ProfileRequest "SetLoadout").
 	  De server controleert of je de Guardians hebt en of je in de lobby bent.
 
 	Er is steeds maar één scherm tegelijk open: dat regelt het lokale speler-attribuut
 	OpenPanel ("Loadout" of "Shop"). Alleen op de client, de server ziet het niet.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
@@ -364,20 +634,22 @@ local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
 local PANEL_NAME = "Loadout"
-local PANEL_COLOR = Color3.fromRGB(24, 20, 36)
-local CARD_COLOR = Color3.fromRGB(40, 32, 60)
-local CARD_LOCKED_COLOR = Color3.fromRGB(32, 30, 38)
-local CARD_IN_TEAM_COLOR = Color3.fromRGB(70, 110, 80)
-local SAVE_COLOR = Color3.fromRGB(60, 170, 100)
-local CLOSE_COLOR = Color3.fromRGB(90, 90, 110)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local MUTED_COLOR = Color3.fromRGB(150, 150, 160)
-local GOOD_COLOR = Color3.fromRGB(110, 230, 140)
-local BAD_COLOR = Color3.fromRGB(240, 100, 100)
+local PANEL_WIDTH = 700
+local PANEL_HEIGHT = 540
+local CARD_COLOR = Color3.fromRGB(62, 52, 100)
+local CARD_LOCKED_COLOR = Color3.fromRGB(36, 33, 48)
+local CARD_IN_TEAM_COLOR = Color3.fromRGB(60, 140, 90)
+local SAVE_COLOR = UITheme.ButtonColors.Green
+local CLOSE_COLOR = UITheme.ButtonColors.Gray
+local TEXT_COLOR = UITheme.Colors.Text
+local MUTED_COLOR = UITheme.Colors.Muted
+local GOOD_COLOR = UITheme.Colors.Good
+local BAD_COLOR = UITheme.Colors.Bad
 
 local LoadoutController = {}
 
@@ -391,6 +663,8 @@ local saveButton: TextButton
 
 local draft: { string } = {}
 local cards: { [string]: TextButton } = {}
+local templatesFolder: Instance? = nil
+local panelScale: UIScale
 local saving = false
 
 --------------------------------------------------------------------------------
@@ -398,44 +672,30 @@ local saving = false
 --------------------------------------------------------------------------------
 
 local function corner(parent: Instance, radius: number?)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius or 8)
-	c.Parent = parent
+	UITheme.Corner(parent, radius)
 end
 
-local function stroke(parent: Instance, color: Color3, thickness: number?)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thickness or 2
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
+local function stroke(parent: Instance, color: Color3, thickness: number?): UIStroke
+	return UITheme.Stroke(parent, color, thickness or 2.5)
 end
 
+-- Zonder lettertype: een titel (krachtig lettertype met rand). Met lettertype: gewone tekst.
 local function label(parent: Instance, text: string, size: number, font: Enum.Font?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Font = font or Enum.Font.GothamBold
-	l.TextSize = size
-	l.TextColor3 = TEXT_COLOR
-	l.TextWrapped = true
-	l.Text = text
-	l.Parent = parent
-	return l
+	if font then
+		return UITheme.Text(parent, text, size, TEXT_COLOR, font)
+	end
+	return UITheme.Title(parent, text, size, TEXT_COLOR)
 end
 
 local function button(parent: Instance, text: string, color: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 16
-	b.TextColor3 = TEXT_COLOR
-	b.TextWrapped = true
-	b.Text = text
-	b.AutoButtonColor = true
-	b.Parent = parent
-	corner(b)
-	return b
+	return UITheme.Button(parent, text, color, 17)
+end
+
+-- Het 3D-model van een Guardian in een kaart of plek.
+local function modelView(parent: Instance, guardianId: string): ViewportFrame
+	local config = GuardianConfig.Guardians[guardianId]
+	local template = if config and templatesFolder then templatesFolder:FindFirstChild(config.ModelName) else nil
+	return UITheme.ModelView(parent, template)
 end
 
 local function rarityColor(guardianId: string): Color3
@@ -513,16 +773,28 @@ function refresh()
 	for slot = 1, ProfileConfig.LoadoutSize do
 		local guardianId = draft[slot]
 		local config = guardianId and GuardianConfig.Guardians[guardianId]
-		local slotButton = button(slotsFrame, if config then config.DisplayName else "leeg", if config then CARD_IN_TEAM_COLOR else CARD_LOCKED_COLOR)
+		local slotButton = button(slotsFrame, "", if config then CARD_COLOR else CARD_LOCKED_COLOR)
 		slotButton.LayoutOrder = slot
-		slotButton.Size = UDim2.fromOffset(112, 48)
-		slotButton.TextSize = 14
+		slotButton.Size = UDim2.fromOffset(112, 96)
 		if config then
-			stroke(slotButton, rarityColor(guardianId))
+			local slotStroke = slotButton:FindFirstChildOfClass("UIStroke")
+			if slotStroke then
+				slotStroke.Color = rarityColor(guardianId)
+			end
+			local view = modelView(slotButton, guardianId)
+			view.Position = UDim2.fromOffset(4, 2)
+			view.Size = UDim2.new(1, -8, 0, 70)
+			local name = label(slotButton, config.DisplayName, 13)
+			name.Position = UDim2.new(0, 2, 1, -24)
+			name.Size = UDim2.new(1, -4, 0, 20)
+			name.TextScaled = true
+			name.TextWrapped = false
 			slotButton.Activated:Connect(function()
 				toggle(guardianId)
 			end)
 		else
+			slotButton.Text = string.format("Plek %d\nleeg", slot)
+			slotButton.TextSize = 15
 			slotButton.TextColor3 = MUTED_COLOR
 		end
 	end
@@ -531,7 +803,18 @@ function refresh()
 		local owned = ProfileController.Owns(guardianId)
 		local inTeam = table.find(draft, guardianId) ~= nil
 		card.BackgroundColor3 = if inTeam then CARD_IN_TEAM_COLOR elseif owned then CARD_COLOR else CARD_LOCKED_COLOR
-		card.TextColor3 = if owned then TEXT_COLOR else MUTED_COLOR
+		local view = card:FindFirstChild("ModelView") :: ViewportFrame?
+		if view then
+			view.ImageColor3 = if owned then Color3.new(1, 1, 1) else Color3.fromRGB(40, 40, 50)
+		end
+		local check = card:FindFirstChild("InTeam") :: TextLabel?
+		if check then
+			check.Visible = inTeam
+		end
+		local locked = card:FindFirstChild("Locked") :: TextLabel?
+		if locked then
+			locked.Visible = not owned
+		end
 	end
 	local changed = profile ~= nil and not sameList(draft, profile.Loadout)
 	saveButton.Text = if changed then "Opslaan" else "Opgeslagen"
@@ -551,7 +834,11 @@ function LoadoutController.Open()
 	showMessage(if profile then "Klik op een Guardian om hem toe te voegen of weg te halen." else "Je gegevens worden nog geladen...")
 	detailLabel.Text = ""
 	player:SetAttribute("OpenPanel", PANEL_NAME)
+	local wasVisible = panel.Visible
 	panel.Visible = true
+	if not wasVisible then
+		UITheme.Pop(panel, panelScale.Scale)
+	end
 	refresh()
 end
 
@@ -580,16 +867,17 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "Loadout"
 	screenGui.ResetOnSpawn = false
 	screenGui.DisplayOrder = 5
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
-	teamButton = button(screenGui, "Team", Color3.fromRGB(60, 120, 90))
+	teamButton = button(screenGui, "Team", UITheme.ButtonColors.Green)
 	teamButton.Name = "TeamButton"
-	teamButton.Position = UDim2.fromOffset(16, 60)
-	teamButton.Size = UDim2.fromOffset(110, 40)
-	teamButton.TextSize = 18
+	teamButton.Position = UDim2.fromOffset(16, 12)
+	teamButton.Size = UDim2.fromOffset(120, 46)
+	teamButton.TextSize = 22
 	teamButton.Activated:Connect(function()
 		if panel.Visible then
 			LoadoutController.Close()
@@ -602,23 +890,17 @@ local function buildGui()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(660, 470)
-	panel.BackgroundColor3 = PANEL_COLOR
-	panel.BackgroundTransparency = 0.05
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 	panel.Visible = false
 	panel.Parent = screenGui
-	corner(panel, 12)
-	stroke(panel, Color3.fromRGB(80, 220, 150))
-	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MaxSize = Vector2.new(660, 470)
-	sizeLimit.Parent = panel
-	local scale = Instance.new("UIScale")
-	scale.Parent = panel
+	UITheme.StylePanel(panel, Color3.fromRGB(80, 220, 150))
+	local scale = UITheme.GetScale(panel)
+	panelScale = scale
 	local function fitScreen()
 		local camera = workspace.CurrentCamera
 		if camera then
 			local viewport = camera.ViewportSize
-			scale.Scale = math.min(1, (viewport.X - 20) / 660, (viewport.Y - 20) / 470)
+			scale.Scale = math.min(1, (viewport.X - 20) / PANEL_WIDTH, (viewport.Y - 20) / PANEL_HEIGHT)
 		end
 	end
 	fitScreen()
@@ -626,14 +908,15 @@ local function buildGui()
 		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 	end
 
-	local title = label(panel, "Jouw team", 24)
-	title.Position = UDim2.fromOffset(0, 10)
-	title.Size = UDim2.new(1, 0, 0, 30)
+	local title = label(panel, "Jouw team", 32)
+	title.TextColor3 = Color3.fromRGB(120, 240, 170)
+	title.Position = UDim2.fromOffset(0, 8)
+	title.Size = UDim2.new(1, 0, 0, 36)
 
 	slotsFrame = Instance.new("Frame")
 	slotsFrame.BackgroundTransparency = 1
-	slotsFrame.Position = UDim2.fromOffset(20, 48)
-	slotsFrame.Size = UDim2.new(1, -40, 0, 52)
+	slotsFrame.Position = UDim2.fromOffset(20, 50)
+	slotsFrame.Size = UDim2.new(1, -40, 0, 100)
 	slotsFrame.Parent = panel
 	local slotsLayout = Instance.new("UIListLayout")
 	slotsLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -644,15 +927,22 @@ local function buildGui()
 
 	cardsFrame = Instance.new("ScrollingFrame")
 	cardsFrame.BackgroundTransparency = 1
-	cardsFrame.Position = UDim2.fromOffset(20, 110)
-	cardsFrame.Size = UDim2.new(1, -40, 0, 210)
+	cardsFrame.Position = UDim2.fromOffset(20, 162)
+	cardsFrame.Size = UDim2.new(1, -40, 0, 230)
+	cardsFrame.ScrollBarImageColor3 = UITheme.Colors.Gold
 	cardsFrame.ScrollBarThickness = 6
 	cardsFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	cardsFrame.CanvasSize = UDim2.new()
 	cardsFrame.Parent = panel
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(116, 62)
-	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.CellSize = UDim2.fromOffset(98, 108)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	-- Ruimte zodat de veer-animatie en de randen niet afgeknipt worden.
+	local gridPadding = Instance.new("UIPadding")
+	gridPadding.PaddingTop = UDim.new(0, 6)
+	gridPadding.PaddingLeft = UDim.new(0, 6)
+	gridPadding.PaddingBottom = UDim.new(0, 6)
+	gridPadding.Parent = cardsFrame
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = cardsFrame
 
@@ -660,11 +950,38 @@ local function buildGui()
 		local config = GuardianConfig.Guardians[guardianId]
 		if config then
 			local rarity = GuardianConfig.Rarities[config.Rarity]
-			local card = button(cardsFrame, string.format("%s\n%s", config.DisplayName, rarity and rarity.DisplayName or ""), CARD_COLOR)
+			local card = button(cardsFrame, "", CARD_COLOR)
 			card.Name = guardianId
 			card.LayoutOrder = order
-			card.TextSize = 14
-			stroke(card, rarityColor(guardianId))
+			local cardStroke = card:FindFirstChildOfClass("UIStroke")
+			if cardStroke then
+				cardStroke.Color = rarityColor(guardianId)
+			end
+			local view = modelView(card, guardianId)
+			view.Position = UDim2.fromOffset(4, 4)
+			view.Size = UDim2.new(1, -8, 0, 62)
+			local name = label(card, config.DisplayName, 13)
+			name.Position = UDim2.new(0, 2, 0, 66)
+			name.Size = UDim2.new(1, -4, 0, 18)
+			name.TextScaled = true
+			name.TextWrapped = false
+			local rarityLabel = label(card, rarity and rarity.DisplayName or "", 12, UITheme.Fonts.Body)
+			rarityLabel.TextColor3 = rarityColor(guardianId)
+			rarityLabel.Position = UDim2.new(0, 2, 0, 84)
+			rarityLabel.Size = UDim2.new(1, -4, 0, 16)
+			local check = label(card, "IN TEAM", 12)
+			check.Name = "InTeam"
+			check.TextColor3 = Color3.fromRGB(140, 255, 170)
+			check.Position = UDim2.fromOffset(4, 2)
+			check.Size = UDim2.new(1, -8, 0, 16)
+			check.TextXAlignment = Enum.TextXAlignment.Left
+			check.Visible = false
+			local locked = label(card, "In kisten", 13)
+			locked.Name = "Locked"
+			locked.TextColor3 = MUTED_COLOR
+			locked.Position = UDim2.fromOffset(4, 26)
+			locked.Size = UDim2.new(1, -8, 0, 18)
+			locked.Visible = false
 			card.Activated:Connect(function()
 				toggle(guardianId)
 			end)
@@ -673,23 +990,23 @@ local function buildGui()
 	end
 
 	detailLabel = label(panel, "", 15, Enum.Font.Gotham)
-	detailLabel.Position = UDim2.fromOffset(20, 328)
+	detailLabel.Position = UDim2.fromOffset(20, 400)
 	detailLabel.Size = UDim2.new(1, -40, 0, 64)
 	detailLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailLabel.TextYAlignment = Enum.TextYAlignment.Top
 
-	messageLabel = label(panel, "", 15)
-	messageLabel.Position = UDim2.fromOffset(20, 394)
+	messageLabel = label(panel, "", 15, UITheme.Fonts.Body)
+	messageLabel.Position = UDim2.fromOffset(20, 462)
 	messageLabel.Size = UDim2.new(1, -40, 0, 22)
 
 	saveButton = button(panel, "Opslaan", SAVE_COLOR)
-	saveButton.Position = UDim2.new(0.5, -170, 1, -50)
-	saveButton.Size = UDim2.fromOffset(160, 38)
+	saveButton.Position = UDim2.new(0.5, -170, 1, -52)
+	saveButton.Size = UDim2.fromOffset(160, 42)
 	saveButton.Activated:Connect(save)
 
 	local closeButton = button(panel, "Sluiten", CLOSE_COLOR)
-	closeButton.Position = UDim2.new(0.5, 10, 1, -50)
-	closeButton.Size = UDim2.fromOffset(160, 38)
+	closeButton.Position = UDim2.new(0.5, 10, 1, -52)
+	closeButton.Size = UDim2.fromOffset(160, 42)
 	closeButton.Activated:Connect(LoadoutController.Close)
 end
 
@@ -698,6 +1015,7 @@ end
 --------------------------------------------------------------------------------
 
 function LoadoutController.Init()
+	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates", 10)
 	buildGui()
 
 	local function refreshLocation()
@@ -742,24 +1060,28 @@ return LoadoutController
 
 	Guardians plaatsen vanaf de client (GDD hoofdstuk 15 en 16).
 
-	1. Onderin staat per Guardian uit je team een knop met naam en prijs (rand in de kleur
-	   van de rarity). Je team stel je samen in de lobby (LoadoutController).
-	2. Klik je op een knop, dan volgt een doorzichtig voorbeeld met range-cirkel je muis.
-	   Groen = de plek lijkt goed, rood = de plek is niet goed of je hebt te weinig Essence.
+	1. Onderin staat per Guardian uit je team een kaart: het 3D-model, de naam, de prijs,
+	   hoeveel je er hebt staan (bijvoorbeeld 2/6) en de sneltoets (1-5). Rand en verloop
+	   in de kleur van de rarity. Te duur = grijs. Je team stel je samen in de lobby
+	   (LoadoutController).
+	2. Klik je op een kaart (of druk je op 1-5), dan volgt een doorzichtig voorbeeld met
+	   range-cirkel je muis. Groen = de plek lijkt goed, rood = de plek is niet goed of je
+	   hebt te weinig Essence.
 	3. Klik op de grond: de client vraagt de server om te plaatsen (Remotes > PlaceGuardian).
 	   De server controleert alles opnieuw en beslist. Het antwoord verschijnt in beeld.
-	4. Annuleren: druk op Q, of klik nog een keer op dezelfde knop.
+	4. Annuleren: druk op Q, of klik nog een keer op dezelfde kaart.
 
 	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
 
 	In de lobby (speler-attribuut Location = "Lobby") is de knoppenbalk verborgen.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -768,15 +1090,16 @@ local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
 local VALID_COLOR = Color3.fromRGB(80, 220, 120)
 local INVALID_COLOR = Color3.fromRGB(230, 70, 70)
-local BUTTON_COLOR = Color3.fromRGB(40, 32, 60)
-local BUTTON_SELECTED_COLOR = Color3.fromRGB(110, 70, 170)
 local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local TEXT_DISABLED_COLOR = Color3.fromRGB(150, 150, 160)
+local CARD_WIDTH = 104
+local CARD_HEIGHT = 128
+local HOTKEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five }
 local MESSAGE_TIME = 2.5 -- seconden
 local RAY_LENGTH = 1000 -- studs
 
@@ -785,8 +1108,19 @@ local PlacementController = {}
 local templatesFolder: Instance
 local placeRemote: RemoteFunction
 local messageLabel: TextLabel
+local messageStroke: UIStroke
 local hintLabel: TextLabel
-local buttons: { [string]: TextButton } = {}
+-- Per Guardian de kaart en de onderdelen die verversen.
+type Card = {
+	Button: TextButton,
+	Stroke: UIStroke,
+	View: ViewportFrame,
+	Cost: TextLabel,
+	Count: TextLabel,
+	Lift: Frame,
+}
+local cards: { [string]: Card } = {}
+local cardOrder: { string } = {}
 local guardianBar: Frame
 
 -- Toestand tijdens het plaatsen
@@ -794,6 +1128,7 @@ local selectedId: string? = nil
 local ghost: Model? = nil
 local ghostPivotHeight = 0
 local rangeCircle: Part? = nil
+local ghostHighlight: Highlight? = nil
 local pathPoints: { Vector3 } = {}
 local currentPosition: Vector3? = nil
 local busy = false
@@ -808,8 +1143,9 @@ local function showMessage(text: string, color: Color3?)
 	messageToken += 1
 	local myToken = messageToken
 	messageLabel.Text = text
-	messageLabel.TextColor3 = color or TEXT_COLOR
+	messageStroke.Color = color or TEXT_COLOR
 	messageLabel.Visible = true
+	UITheme.Pop(messageLabel)
 	task.delay(MESSAGE_TIME, function()
 		if messageToken == myToken then
 			messageLabel.Visible = false
@@ -817,12 +1153,42 @@ local function showMessage(text: string, color: Color3?)
 	end)
 end
 
+-- Hoeveel van deze Guardian heb ik nu staan?
+local function countPlaced(guardianId: string): number
+	local folder = Workspace:FindFirstChild("ActiveGuardians")
+	if not folder then
+		return 0
+	end
+	local count = 0
+	for _, model in ipairs(folder:GetChildren()) do
+		if model:GetAttribute("OwnerUserId") == player.UserId and model:GetAttribute("GuardianId") == guardianId then
+			count += 1
+		end
+	end
+	return count
+end
+
 local function refreshButtons()
 	local essence = player:GetAttribute("Essence") or 0
-	for guardianId, button in pairs(buttons) do
+	for guardianId, card in pairs(cards) do
 		local stats = GuardianConfig.Guardians[guardianId]
-		button.BackgroundColor3 = if guardianId == selectedId then BUTTON_SELECTED_COLOR else BUTTON_COLOR
-		button.TextColor3 = if essence >= stats.Cost then TEXT_COLOR else TEXT_DISABLED_COLOR
+		local rarity = GuardianConfig.Rarities[stats.Rarity]
+		local affordable = essence >= stats.Cost
+		local selected = guardianId == selectedId
+		local placed = countPlaced(guardianId)
+		local maxOnField = GuardianConfig.GetMaxOnField(guardianId)
+		local full = maxOnField ~= nil and placed >= maxOnField
+
+		card.View.ImageColor3 = if affordable and not full then Color3.new(1, 1, 1) else Color3.fromRGB(90, 90, 100)
+		card.Cost.TextColor3 = if affordable then TEXT_COLOR else UITheme.Colors.Bad
+		card.Count.Text = if maxOnField then string.format("%d/%d", placed, maxOnField) else tostring(placed)
+		card.Count.TextColor3 = if full then UITheme.Colors.Bad else UITheme.Colors.Muted
+		card.Stroke.Color = if selected then Color3.new(1, 1, 1) elseif rarity then rarity.Color else UITheme.Colors.Outline
+		card.Stroke.Thickness = if selected then 4 else 2.5
+		-- Geselecteerde kaart komt een stukje omhoog.
+		TweenService:Create(card.Button, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+			Position = UDim2.fromOffset(0, if selected then -14 else 0),
+		}):Play()
 	end
 	hintLabel.Visible = selectedId ~= nil
 end
@@ -905,6 +1271,10 @@ local function updateFromRay(ray: Ray)
 	if not result then
 		currentPosition = nil
 		rangeCircle.Color = INVALID_COLOR
+		if ghostHighlight then
+			ghostHighlight.FillColor = INVALID_COLOR
+			ghostHighlight.OutlineColor = INVALID_COLOR
+		end
 		return
 	end
 
@@ -912,7 +1282,12 @@ local function updateFromRay(ray: Ray)
 	ghost:PivotTo(CFrame.new(result.Position + Vector3.new(0, ghostPivotHeight, 0)))
 	-- Een cilinder ligt standaard op zijn zij; 90 graden draaien maakt hem plat op de grond.
 	rangeCircle.CFrame = CFrame.new(result.Position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	rangeCircle.Color = if looksValid(stats, result) then VALID_COLOR else INVALID_COLOR
+	local valid = looksValid(stats, result)
+	rangeCircle.Color = if valid then VALID_COLOR else INVALID_COLOR
+	if ghostHighlight then
+		ghostHighlight.FillColor = rangeCircle.Color
+		ghostHighlight.OutlineColor = rangeCircle.Color
+	end
 end
 
 local function stopPlacing()
@@ -926,6 +1301,7 @@ local function stopPlacing()
 		ghost:Destroy()
 		ghost = nil
 	end
+	ghostHighlight = nil -- zit in de ghost en is daarmee ook weg
 	if rangeCircle then
 		rangeCircle:Destroy()
 		rangeCircle = nil
@@ -966,6 +1342,13 @@ local function startPlacing(guardianId: string)
 		end
 	end
 	newGhost.Name = "PlacementGhost"
+	local newHighlight = Instance.new("Highlight")
+	newHighlight.FillColor = INVALID_COLOR
+	newHighlight.OutlineColor = INVALID_COLOR
+	newHighlight.FillTransparency = 0.65
+	newHighlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	newHighlight.Parent = newGhost
+	ghostHighlight = newHighlight
 	newGhost.Parent = Workspace
 	ghost = newGhost
 
@@ -974,7 +1357,7 @@ local function startPlacing(guardianId: string)
 	circle.Shape = Enum.PartType.Cylinder
 	circle.Size = Vector3.new(0.2, stats.Range * 2, stats.Range * 2)
 	circle.Material = Enum.Material.Neon
-	circle.Transparency = 0.75
+	circle.Transparency = 0.7
 	circle.Anchored = true
 	circle.CanCollide = false
 	circle.CanQuery = false
@@ -1022,43 +1405,74 @@ end
 -- Scherm opbouwen
 --------------------------------------------------------------------------------
 
--- Maakt de knoppen opnieuw voor de Guardians in je team (ProfileController).
+-- Maakt de kaarten opnieuw voor de Guardians in je team (ProfileController).
 -- Zolang je profiel nog laadt, staan de starters er.
 local function rebuildButtons(loadout: { string })
-	for _, button in pairs(buttons) do
-		button:Destroy()
+	for _, card in pairs(cards) do
+		card.Lift:Destroy()
 	end
-	table.clear(buttons)
+	table.clear(cards)
+	table.clear(cardOrder)
 	if selectedId and not table.find(loadout, selectedId) then
 		stopPlacing()
 	end
 	for order, guardianId in ipairs(loadout) do
 		local stats = GuardianConfig.Guardians[guardianId]
 		if stats then
-			local button = Instance.new("TextButton")
-			button.Name = guardianId
-			button.LayoutOrder = order
-			button.Size = UDim2.fromOffset(140, 70)
-			button.BackgroundColor3 = BUTTON_COLOR
-			button.Font = Enum.Font.GothamBold
-			button.TextSize = 16
-			button.TextColor3 = TEXT_COLOR
-			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
-			button.TextWrapped = true
-			button.AutoButtonColor = true
-			button.Parent = guardianBar
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 8)
-			corner.Parent = button
 			local rarity = GuardianConfig.Rarities[stats.Rarity]
-			if rarity then
-				local stroke = Instance.new("UIStroke")
-				stroke.Color = rarity.Color
-				stroke.Thickness = 2
-				stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-				stroke.Parent = button
+			local rarityColor = if rarity then rarity.Color else UITheme.Colors.Muted
+
+			-- Een leeg vak in de lijst; de kaart zelf kan daarin omhoog schuiven.
+			local lift = Instance.new("Frame")
+			lift.Name = guardianId
+			lift.LayoutOrder = order
+			lift.Size = UDim2.fromOffset(CARD_WIDTH, CARD_HEIGHT)
+			lift.BackgroundTransparency = 1
+			lift.Parent = guardianBar
+
+			local button = Instance.new("TextButton")
+			button.Name = "Card"
+			button.Size = UDim2.fromScale(1, 1)
+			button.Text = ""
+			UITheme.StyleButton(button, Color3.new(1, 1, 1))
+			-- Verloop in de rarity-kleur: boven licht, onder donker.
+			local gradient = button:FindFirstChildOfClass("UIGradient")
+			if gradient then
+				gradient.Color = ColorSequence.new(UITheme.Darken(rarityColor, 0.25), UITheme.Darken(rarityColor, 0.8))
 			end
+			local stroke = button:FindFirstChildOfClass("UIStroke") :: UIStroke
+			stroke.Color = rarityColor
+			button.Parent = lift
+
+			local view = UITheme.ModelView(button, templatesFolder:FindFirstChild(stats.ModelName))
+			view.Position = UDim2.fromOffset(4, 6)
+			view.Size = UDim2.new(1, -8, 0, 70)
+
+			local name = UITheme.Title(button, stats.DisplayName, 13)
+			name.Position = UDim2.fromOffset(2, 74)
+			name.Size = UDim2.new(1, -4, 0, 18)
+			name.TextScaled = true
+			name.TextWrapped = false -- één regel; lange namen worden kleiner
+			local nameLimit = Instance.new("UITextSizeConstraint")
+			nameLimit.MaxTextSize = 15
+			nameLimit.Parent = name
+
+			local costPill, costLabel = UITheme.Pill(button, UITheme.Colors.Essence, CARD_WIDTH - 16, 26)
+			costPill.AnchorPoint = Vector2.new(0.5, 1)
+			costPill.Position = UDim2.new(0.5, 6, 1, -6)
+			costLabel.Text = tostring(stats.Cost)
+
+			local hotkey = UITheme.Title(button, tostring(order), 16, UITheme.Colors.Gold)
+			hotkey.Position = UDim2.fromOffset(6, 2)
+			hotkey.Size = UDim2.fromOffset(16, 20)
+			hotkey.TextXAlignment = Enum.TextXAlignment.Left
+			hotkey.Visible = UserInputService.KeyboardEnabled
+
+			local count = UITheme.Title(button, "", 13, UITheme.Colors.Muted)
+			count.AnchorPoint = Vector2.new(1, 0)
+			count.Position = UDim2.new(1, -6, 0, 3)
+			count.Size = UDim2.fromOffset(40, 18)
+			count.TextXAlignment = Enum.TextXAlignment.Right
 
 			button.Activated:Connect(function()
 				if selectedId == guardianId then
@@ -1067,7 +1481,8 @@ local function rebuildButtons(loadout: { string })
 					startPlacing(guardianId)
 				end
 			end)
-			buttons[guardianId] = button
+			cards[guardianId] = { Button = button, Stroke = stroke, View = view, Cost = costLabel, Count = count, Lift = lift }
+			table.insert(cardOrder, guardianId)
 		end
 	end
 	refreshButtons()
@@ -1075,6 +1490,7 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "Placement"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
@@ -1082,8 +1498,8 @@ local function buildGui()
 	local bar = Instance.new("Frame")
 	bar.Name = "GuardianBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
-	bar.Position = UDim2.new(0.5, 0, 1, -16)
-	bar.Size = UDim2.fromOffset(0, 70)
+	bar.Position = UDim2.new(0.5, 0, 1, -14)
+	bar.Size = UDim2.fromOffset(0, CARD_HEIGHT)
 	bar.AutomaticSize = Enum.AutomaticSize.X
 	bar.BackgroundTransparency = 1
 	bar.Parent = screenGui
@@ -1091,37 +1507,53 @@ local function buildGui()
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.Padding = UDim.new(0, 8)
+	layout.Padding = UDim.new(0, 10)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.Parent = bar
 
-	hintLabel = Instance.new("TextLabel")
+	-- Op een klein scherm (telefoon) wordt de balk kleiner.
+	local barScale = Instance.new("UIScale")
+	barScale.Parent = bar
+	local function fitScreen()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			local width = 5 * (CARD_WIDTH + 10) + 20
+			barScale.Scale = math.clamp(camera.ViewportSize.X / width, 0.6, 1)
+		end
+	end
+	fitScreen()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
+
+	hintLabel = UITheme.Title(screenGui, "", 16)
 	hintLabel.Name = "Hint"
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
-	hintLabel.Position = UDim2.new(0.5, 0, 1, -96)
-	hintLabel.Size = UDim2.fromOffset(420, 24)
-	hintLabel.BackgroundTransparency = 1
-	hintLabel.Font = Enum.Font.Gotham
-	hintLabel.TextSize = 16
-	hintLabel.TextColor3 = TEXT_COLOR
-	hintLabel.TextStrokeTransparency = 0.5
+	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
+	hintLabel.Size = UDim2.fromOffset(460, 22)
 	hintLabel.Text = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-		then "Tik op de grond om te plaatsen. Tik de knop opnieuw om te stoppen."
+		then "Tik op de grond om te plaatsen. Tik de kaart opnieuw om te stoppen."
 		else "Klik op de grond om te plaatsen. Q = stoppen."
 	hintLabel.Visible = false
-	hintLabel.Parent = screenGui
 
-	messageLabel = Instance.new("TextLabel")
+	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
+	messageLabel = UITheme.Text(screenGui, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
 	messageLabel.Name = "Message"
 	messageLabel.AnchorPoint = Vector2.new(0.5, 1)
-	messageLabel.Position = UDim2.new(0.5, 0, 1, -124)
-	messageLabel.Size = UDim2.fromOffset(420, 28)
-	messageLabel.BackgroundTransparency = 1
-	messageLabel.Font = Enum.Font.GothamBold
-	messageLabel.TextSize = 20
-	messageLabel.TextStrokeTransparency = 0.4
+	messageLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 62)
+	messageLabel.Size = UDim2.fromOffset(0, 36)
+	messageLabel.AutomaticSize = Enum.AutomaticSize.X
+	messageLabel.TextWrapped = false
+	messageLabel.BackgroundColor3 = UITheme.Colors.PanelBottom
+	messageLabel.BackgroundTransparency = 0.1
 	messageLabel.Visible = false
-	messageLabel.Parent = screenGui
+	UITheme.Corner(messageLabel, 18)
+	messageStroke = UITheme.Stroke(messageLabel, TEXT_COLOR, 2.5)
+	local messagePadding = Instance.new("UIPadding")
+	messagePadding.PaddingLeft = UDim.new(0, 16)
+	messagePadding.PaddingRight = UDim.new(0, 16)
+	messagePadding.Parent = messageLabel
 end
 
 --------------------------------------------------------------------------------
@@ -1156,8 +1588,34 @@ function PlacementController.Init()
 	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
 	refreshLocation()
 
+	-- Aantal geplaatst (2/6) bijwerken als er een Guardian bij komt of weg gaat.
+	task.spawn(function()
+		local guardians = Workspace:WaitForChild("ActiveGuardians")
+		guardians.ChildAdded:Connect(function()
+			task.defer(refreshButtons) -- de server zet de attributen net na het toevoegen
+		end)
+		guardians.ChildRemoved:Connect(refreshButtons)
+		refreshButtons()
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if not selectedId or gameProcessed then
+		if gameProcessed then
+			return
+		end
+		-- Sneltoetsen 1-5: kaart kiezen (of nog een keer: stoppen).
+		local slot = table.find(HOTKEYS, input.KeyCode)
+		if slot and guardianBar.Visible then
+			local guardianId = cardOrder[slot]
+			if guardianId then
+				if selectedId == guardianId then
+					stopPlacing()
+				else
+					startPlacing(guardianId)
+				end
+			end
+			return
+		end
+		if not selectedId then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Q then
@@ -1247,7 +1705,9 @@ return ProfileController
 
 	Klik op een van je eigen Guardians om hem te selecteren (GDD hoofdstuk 4 en 15).
 	Rechts verschijnt een paneel met:
-	- de stats (schade, range, snelheid, aantal doelen) en het upgrade-niveau
+	- de naam in de kleur van de rarity, de rol en het upgrade-niveau als bolletjes
+	- de stats (schade, range, snelheid, aantal doelen). Met een groen pijltje zie je wat
+	  de volgende upgrade oplevert (bijvoorbeeld "Schade 15 → 18").
 	- Upgrade (met prijs). Bij upgrade 3 kies je tussen pad A en pad B.
 	- Doel: wisselt tussen Eerste, Laatste, Sterkste, Zwakste en Dichtstbij
 	- Verkopen (met hoeveel je terugkrijgt)
@@ -1257,7 +1717,7 @@ return ProfileController
 	ReplicatedStorage > Remotes > GuardianAction. De getallen in het paneel komen uit
 	dezelfde GuardianConfig die de server gebruikt.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
@@ -1267,15 +1727,15 @@ local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
-local PANEL_COLOR = Color3.fromRGB(20, 18, 30)
-local BUTTON_COLOR = Color3.fromRGB(40, 32, 60)
-local SELL_COLOR = Color3.fromRGB(120, 40, 40)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local GOOD_COLOR = Color3.fromRGB(80, 220, 120)
-local BAD_COLOR = Color3.fromRGB(230, 70, 70)
+local TEXT_COLOR = UITheme.Colors.Text
+local GOOD_COLOR = UITheme.Colors.Good
+local BAD_COLOR = UITheme.Colors.Bad
+local PANEL_WIDTH = 290
+local PIP_EMPTY_COLOR = Color3.fromRGB(85, 75, 125)
 local RANGE_COLOR = Color3.fromRGB(200, 150, 255)
 local MESSAGE_TIME = 2.5
 
@@ -1284,6 +1744,9 @@ local SelectionController = {}
 local actionRemote: RemoteFunction
 local panel: Frame
 local titleLabel: TextLabel
+local subtitleLabel: TextLabel
+local pipsFrame: Frame
+local panelScale: UIScale
 local statsLabel: TextLabel
 local messageLabel: TextLabel
 local upgradeButton: TextButton
@@ -1303,37 +1766,37 @@ local messageToken = 0
 -- Hulpfuncties
 --------------------------------------------------------------------------------
 
-local function makeButton(parent: Instance, order: number, color: Color3): TextButton
-	local button = Instance.new("TextButton")
+local function makeButton(parent: Instance, order: number, color: string): TextButton
+	local button = UITheme.Button(parent, "", color, 17)
 	button.LayoutOrder = order
-	button.Size = UDim2.new(1, 0, 0, 36)
-	button.BackgroundColor3 = color
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 15
-	button.TextColor3 = TEXT_COLOR
-	button.TextWrapped = true
-	button.AutoButtonColor = true
-	button.Parent = parent
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = button
+	button.Size = UDim2.new(1, 0, 0, 42)
 	return button
 end
 
 local function makeLabel(parent: Instance, order: number, height: number, size: number): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = UITheme.Text(parent, "", size, TEXT_COLOR)
 	label.LayoutOrder = order
 	label.Size = UDim2.new(1, 0, 0, height)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Gotham
-	label.TextSize = size
-	label.TextColor3 = TEXT_COLOR
-	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Top
-	label.Text = ""
-	label.Parent = parent
 	return label
+end
+
+-- Een regel in het stats-blok: "Schade  15 → 18". Zonder volgende waarde alleen "Schade  15".
+local function statLine(name: string, now: number, nextValue: number?, suffix: string?, lowerIsBetter: boolean?): string
+	local unit = suffix or ""
+	local line = string.format('<font color="#B4AECB">%s</font>  <b>%s%s</b>', name, tostring(now), unit)
+	if nextValue and nextValue ~= now then
+		local better = if lowerIsBetter then nextValue < now else nextValue > now
+		local color = if better then "#5AE682" else "#FF6B6B"
+		line ..= string.format('  <font color="%s">→ %s%s</font>', color, tostring(nextValue), unit)
+	end
+	return line
+end
+
+-- Rondt af op 2 decimalen voor nette getallen in het paneel.
+local function tidy(value: number): number
+	return math.floor(value * 100 + 0.5) / 100
 end
 
 local function showMessage(text: string, color: Color3)
@@ -1390,47 +1853,70 @@ local function refreshPanel()
 	local stats = GuardianConfig.GetStats(guardianId, level, path)
 	local essence = player:GetAttribute("Essence") or 0
 
-	titleLabel.Text = string.format("%s  ·  upgrade %d/%d", base.DisplayName, level, GuardianConfig.MaxUpgrade)
-	local pathText = if path and base.Paths and base.Paths[path] then string.format("\nPad %s: %s", path, base.Paths[path].DisplayName) else ""
-	local extraText = ""
-	if stats.SplashRadius > 0 then
-		extraText ..= string.format("\nSplash-straal: %s studs", tostring(stats.SplashRadius))
-	end
-	if stats.SlowPercent > 0 then
-		extraText ..= string.format("\nVertraagt: %d%% voor %s s", stats.SlowPercent, tostring(stats.SlowDuration))
-	end
-	statsLabel.Text = string.format(
-		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s%s",
-		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, extraText, pathText
-	)
+	local rarity = GuardianConfig.Rarities[base.Rarity]
+	titleLabel.Text = base.DisplayName
+	titleLabel.TextColor3 = if rarity then rarity.Color else TEXT_COLOR
+	local pathName = if path and base.Paths and base.Paths[path] then string.format("  ·  Pad %s: %s", path, base.Paths[path].DisplayName) else ""
+	subtitleLabel.Text = string.format("%s  ·  %s%s", if rarity then rarity.DisplayName else "", base.Role or "", pathName)
 
-	-- Upgrade-knoppen
+	-- Upgrade-niveau als bolletjes (goud = gehaald).
+	for _, pip in ipairs(pipsFrame:GetChildren()) do
+		if pip:IsA("Frame") then
+			local pipLevel = pip.LayoutOrder
+			pip.BackgroundColor3 = if pipLevel <= level then UITheme.Colors.Gold else PIP_EMPTY_COLOR
+		end
+	end
+
 	local nextLevel = level + 1
 	local choosingPath = nextLevel == GuardianConfig.PathChoiceLevel and base.Paths ~= nil
 	local cost = GuardianConfig.GetUpgradeCost(guardianId, nextLevel)
+	-- Wat de volgende upgrade oplevert (niet bij een padkeuze: die staat op de knoppen).
+	local nextStats = nil
+	if cost and nextLevel <= GuardianConfig.MaxUpgrade and not choosingPath then
+		local ok, result = pcall(GuardianConfig.GetStats, guardianId, nextLevel, path)
+		if ok then
+			nextStats = result
+		end
+	end
+
+	local lines = {
+		statLine("Schade", tidy(stats.Damage), nextStats and tidy(nextStats.Damage)),
+		statLine("Range", tidy(stats.Range), nextStats and tidy(nextStats.Range), " studs"),
+		statLine("Aanval elke", tidy(stats.AttackInterval), nextStats and tidy(nextStats.AttackInterval), " s", true),
+		statLine("Doelen", stats.Targets, nextStats and nextStats.Targets),
+	}
+	if stats.SplashRadius > 0 then
+		table.insert(lines, statLine("Splash", tidy(stats.SplashRadius), nextStats and tidy(nextStats.SplashRadius), " studs"))
+	end
+	if stats.SlowPercent > 0 then
+		table.insert(lines, statLine("Vertraagt", tidy(stats.SlowPercent), nextStats and tidy(nextStats.SlowPercent), "%"))
+	end
+	statsLabel.Text = table.concat(lines, "\n")
+
+	-- Upgrade-knoppen
 
 	upgradeButton.Visible = not choosingPath
 	pathAButton.Visible = choosingPath
 	pathBButton.Visible = choosingPath
 
 	if nextLevel > GuardianConfig.MaxUpgrade or not cost then
-		upgradeButton.Text = "Maximaal geüpgraded"
-		upgradeButton.TextColor3 = Color3.fromRGB(150, 150, 160)
+		upgradeButton.Text = "MAX"
+		upgradeButton.BackgroundColor3 = UITheme.ButtonColors.Gold
 	elseif choosingPath then
-		local textColor = if essence >= cost then TEXT_COLOR else BAD_COLOR
-		for _, item in ipairs({ { pathAButton, "A" }, { pathBButton, "B" } }) do
-			local button, key = item[1], item[2]
+		local affordable = essence >= cost
+		for _, item in ipairs({ { pathAButton, "A", UITheme.ButtonColors.Purple }, { pathBButton, "B", UITheme.ButtonColors.Blue } }) do
+			local button, key, color = item[1], item[2], item[3]
 			local info = base.Paths[key]
 			button.Text = string.format("Pad %s: %s (%d)\n%s", key, info.DisplayName, cost, info.Description)
-			button.TextColor3 = textColor
+			button.BackgroundColor3 = if affordable then color else UITheme.ButtonColors.Gray
 		end
 	else
-		upgradeButton.Text = string.format("Upgrade naar %d (%d Essence)", nextLevel, cost)
-		upgradeButton.TextColor3 = if essence >= cost then TEXT_COLOR else BAD_COLOR
+		upgradeButton.Text = string.format("Upgrade  ·  %d Essence", cost)
+		upgradeButton.BackgroundColor3 = if essence >= cost then UITheme.ButtonColors.Green else UITheme.ButtonColors.Gray
 	end
 
 	targetButton.Text = "Doel: " .. (GuardianConfig.TargetModeNames[mode] or mode)
-	sellButton.Text = string.format("Verkopen (+%d Essence)", GuardianConfig.GetSellValue(invested, sameWave))
+	sellButton.Text = string.format("Verkopen  ·  +%d", GuardianConfig.GetSellValue(invested, sameWave))
 
 	if rangeCircle then
 		local position = model:GetPivot().Position
@@ -1463,6 +1949,7 @@ local function deselect()
 end
 
 local function selectGuardian(model: Model)
+	local switching = panel.Visible
 	deselect()
 	selectedModel = model
 
@@ -1500,6 +1987,9 @@ local function selectGuardian(model: Model)
 	panel.Visible = true
 	messageLabel.Text = ""
 	refreshPanel()
+	if not switching then
+		UITheme.Pop(panel, panelScale.Scale)
+	end
 end
 
 local function sendAction(action: string, extra: any)
@@ -1518,6 +2008,9 @@ local function sendAction(action: string, extra: any)
 		return
 	end
 	showMessage(tostring(message or ""), if success then GOOD_COLOR else BAD_COLOR)
+	if success and action == "Upgrade" then
+		UITheme.Bounce(panel, 0.04)
+	end
 	if success and action == "Sell" then
 		deselect()
 	end
@@ -1535,6 +2028,7 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "GuardianPanel"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
@@ -1543,45 +2037,91 @@ local function buildGui()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(1, 0.5)
 	panel.Position = UDim2.new(1, -16, 0.5, 0)
-	panel.Size = UDim2.fromOffset(260, 0)
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, 0)
 	panel.AutomaticSize = Enum.AutomaticSize.Y
-	panel.BackgroundColor3 = PANEL_COLOR
-	panel.BackgroundTransparency = 0.2
 	panel.Visible = false
 	panel.Parent = screenGui
+	UITheme.StylePanel(panel)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = panel
+	-- Op een klein scherm (telefoon) wordt het paneel kleiner.
+	panelScale = UITheme.GetScale(panel)
+	local function fitScreen()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			panelScale.Scale = math.clamp((camera.ViewportSize.Y - 40) / 560, 0.6, 1)
+		end
+	end
+	fitScreen()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
 
 	local padding = Instance.new("UIPadding")
 	for _, side in ipairs({ "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" }) do
-		padding[side] = UDim.new(0, 10)
+		padding[side] = UDim.new(0, 14)
 	end
 	padding.Parent = panel
 
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
+	layout.Padding = UDim.new(0, 8)
 	layout.Parent = panel
 
-	titleLabel = makeLabel(panel, 1, 22, 17)
-	titleLabel.Font = Enum.Font.GothamBold
-	statsLabel = makeLabel(panel, 2, 0, 15)
+	titleLabel = UITheme.Title(panel, "", 26)
+	titleLabel.LayoutOrder = 1
+	titleLabel.Size = UDim2.new(1, 0, 0, 30)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	subtitleLabel = makeLabel(panel, 2, 0, 14)
+	subtitleLabel.AutomaticSize = Enum.AutomaticSize.Y
+	subtitleLabel.TextColor3 = UITheme.Colors.Muted
+
+	-- Bolletjes voor het upgrade-niveau.
+	pipsFrame = Instance.new("Frame")
+	pipsFrame.LayoutOrder = 3
+	pipsFrame.Size = UDim2.new(1, 0, 0, 16)
+	pipsFrame.BackgroundTransparency = 1
+	pipsFrame.Parent = panel
+	local pipsLayout = Instance.new("UIListLayout")
+	pipsLayout.FillDirection = Enum.FillDirection.Horizontal
+	pipsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pipsLayout.Padding = UDim.new(0, 6)
+	pipsLayout.Parent = pipsFrame
+	for pipLevel = 1, GuardianConfig.MaxUpgrade do
+		local pip = Instance.new("Frame")
+		pip.LayoutOrder = pipLevel
+		pip.Size = UDim2.fromOffset(32, 14)
+		pip.BackgroundColor3 = PIP_EMPTY_COLOR
+		pip.BorderSizePixel = 0
+		pip.Parent = pipsFrame
+		UITheme.Corner(pip, 7)
+		UITheme.Stroke(pip, UITheme.Colors.Outline, 2)
+	end
+
+	statsLabel = makeLabel(panel, 4, 0, 16)
 	statsLabel.AutomaticSize = Enum.AutomaticSize.Y
+	statsLabel.RichText = true
+	statsLabel.LineHeight = 1.15
 
-	upgradeButton = makeButton(panel, 3, BUTTON_COLOR)
-	pathAButton = makeButton(panel, 4, BUTTON_COLOR)
-	pathAButton.Size = UDim2.new(1, 0, 0, 64)
-	pathBButton = makeButton(panel, 5, BUTTON_COLOR)
-	pathBButton.Size = UDim2.new(1, 0, 0, 64)
-	targetButton = makeButton(panel, 6, BUTTON_COLOR)
-	sellButton = makeButton(panel, 7, SELL_COLOR)
-	local closeButton = makeButton(panel, 8, BUTTON_COLOR)
+	upgradeButton = makeButton(panel, 5, "Green")
+	upgradeButton.Size = UDim2.new(1, 0, 0, 48)
+	upgradeButton.TextSize = 20
+	pathAButton = makeButton(panel, 6, "Purple")
+	pathAButton.Size = UDim2.new(1, 0, 0, 70)
+	pathAButton.TextSize = 15
+	pathBButton = makeButton(panel, 7, "Blue")
+	pathBButton.Size = UDim2.new(1, 0, 0, 70)
+	pathBButton.TextSize = 15
+	targetButton = makeButton(panel, 8, "Dark")
+	sellButton = makeButton(panel, 9, "Red")
+	local closeButton = makeButton(panel, 10, "Gray")
 	closeButton.Text = "Sluiten (Q)"
+	closeButton.Size = UDim2.new(1, 0, 0, 34)
+	closeButton.TextSize = 15
 
-	messageLabel = makeLabel(panel, 9, 36, 15)
-	messageLabel.Font = Enum.Font.GothamBold
+	messageLabel = makeLabel(panel, 11, 0, 15)
+	messageLabel.AutomaticSize = Enum.AutomaticSize.Y
+	messageLabel.Font = UITheme.Fonts.Title
 
 	upgradeButton.Activated:Connect(function()
 		sendAction("Upgrade", nil)
@@ -1673,36 +2213,41 @@ return SelectionController
 	- Robux: eerst vraagt de client de server of het mag (product ingesteld, en niet
 	  verboden in jouw land). Dan opent Roblox het betaalvenster. Na betalen stuurt de
 	  server het resultaat via Remotes > BoxOpened.
-	- Het resultaat verschijnt groot in beeld: welke Guardian, rarity, NIEUW of
-	  "al in bezit: +Coins".
+	- Het resultaat verschijnt groot in beeld: eerst schudt een kristal in de kleur van de
+	  kist, dan een flits en de Guardian (3D-model) met lichtstralen in de kleur van zijn
+	  rarity, NIEUW of "al in bezit: +Coins". Klik op Ok (of nog een keer) om te sluiten.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local ShopConfig = require(ModulesFolder:WaitForChild("ShopConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
 local PANEL_NAME = "Shop"
-local PANEL_COLOR = Color3.fromRGB(24, 20, 36)
-local COLUMN_COLOR = Color3.fromRGB(36, 30, 52)
-local COIN_COLOR = Color3.fromRGB(200, 150, 40)
-local FREE_COLOR = Color3.fromRGB(60, 170, 100)
-local ROBUX_COLOR = Color3.fromRGB(40, 140, 90)
-local DISABLED_COLOR = Color3.fromRGB(70, 70, 85)
-local CLOSE_COLOR = Color3.fromRGB(90, 90, 110)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local MUTED_COLOR = Color3.fromRGB(160, 160, 170)
-local BAD_COLOR = Color3.fromRGB(240, 100, 100)
+local PANEL_WIDTH = 680
+local PANEL_HEIGHT = 520
+local COLUMN_HEIGHT = 370
+local COIN_COLOR = UITheme.ButtonColors.Gold
+local FREE_COLOR = UITheme.ButtonColors.Green
+local ROBUX_COLOR = Color3.fromRGB(40, 170, 110)
+local DISABLED_COLOR = UITheme.ButtonColors.Gray
+local CLOSE_COLOR = UITheme.ButtonColors.Gray
+local TEXT_COLOR = UITheme.Colors.Text
+local MUTED_COLOR = UITheme.Colors.Muted
+local BAD_COLOR = UITheme.Colors.Bad
+local SHAKE_TIME = 0.9 -- zo lang schudt het kristal voordat de Guardian verschijnt
 
 local ShopController = {}
 
@@ -1710,10 +2255,18 @@ local shopRemote: RemoteFunction
 local panel: Frame
 local messageLabel: TextLabel
 local resetLabel: TextLabel
-local resultFrame: Frame
+local panelScale: UIScale
+local resultFrame: TextButton -- donkere laag over het hele scherm (klik = sluiten)
+local resultCard: Frame
 local resultName: TextLabel
+local resultRarity: TextLabel
 local resultInfo: TextLabel
 local resultStroke: UIStroke
+local resultView: Frame -- hier komt het 3D-model
+local rays: Frame
+local shakeCrystal: Frame
+local raysConnection: RBXScriptConnection? = nil
+local revealToken = 0
 local freeButtons: { [string]: TextButton } = {}
 local coinButtons: { [string]: TextButton } = {}
 local robuxButtons: { [string]: TextButton } = {}
@@ -1724,44 +2277,23 @@ local busy = false
 --------------------------------------------------------------------------------
 
 local function corner(parent: Instance, radius: number?)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius or 8)
-	c.Parent = parent
+	UITheme.Corner(parent, radius)
 end
 
 local function stroke(parent: Instance, color: Color3, thickness: number?): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thickness or 2
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
+	return UITheme.Stroke(parent, color, thickness)
 end
 
+-- Zonder lettertype: een titel (krachtig lettertype met rand). Met lettertype: gewone tekst.
 local function label(parent: Instance, text: string, size: number, font: Enum.Font?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Font = font or Enum.Font.GothamBold
-	l.TextSize = size
-	l.TextColor3 = TEXT_COLOR
-	l.TextWrapped = true
-	l.Text = text
-	l.Parent = parent
-	return l
+	if font then
+		return UITheme.Text(parent, text, size, TEXT_COLOR, font)
+	end
+	return UITheme.Title(parent, text, size, TEXT_COLOR)
 end
 
 local function button(parent: Instance, text: string, color: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 16
-	b.TextColor3 = TEXT_COLOR
-	b.TextWrapped = true
-	b.Text = text
-	b.AutoButtonColor = true
-	b.Parent = parent
-	corner(b)
-	return b
+	return UITheme.Button(parent, text, color, 17)
 end
 
 local function showMessage(text: string, color: Color3?)
@@ -1808,6 +2340,15 @@ end
 -- Resultaat
 --------------------------------------------------------------------------------
 
+local function hideResult()
+	revealToken += 1
+	resultFrame.Visible = false
+	if raysConnection then
+		raysConnection:Disconnect()
+		raysConnection = nil
+	end
+end
+
 local function showResult(result)
 	if type(result) ~= "table" then
 		return
@@ -1818,16 +2359,71 @@ local function showResult(result)
 	end
 	local rarity = GuardianConfig.Rarities[result.Rarity]
 	local color = if rarity then rarity.Color else TEXT_COLOR
-	resultName.Text = config.DisplayName
-	resultName.TextColor3 = color
-	resultStroke.Color = color
-	local extra = if result.IsNew
-		then "NIEUW! Hij staat in je collectie. Zet hem in je team bij de Teamzuil."
-		else string.format("Al in bezit: +%d Coins", result.RefundCoins or 0)
-	resultInfo.Text = string.format("%s  ·  %s\n%s\n\n%s", rarity and rarity.DisplayName or "", config.Role or "", config.Description or "", extra)
+	local box = ShopConfig.Boxes[result.BoxId]
+	local boxColor = if box and box.Color then box.Color else UITheme.Colors.Gold
+
+	hideResult()
+	revealToken += 1
+	local myToken = revealToken
 	resultFrame.Visible = true
-	resultFrame.Size = UDim2.fromOffset(200, 120)
-	TweenService:Create(resultFrame, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(420, 260) }):Play()
+	resultCard.Visible = false
+	rays.Visible = false
+
+	-- 1. Het kristal schudt steeds harder.
+	shakeCrystal.Visible = true
+	local gem = shakeCrystal:FindFirstChild("Gem") :: Frame
+	local gemGradient = gem and gem:FindFirstChildOfClass("UIGradient")
+	if gemGradient then
+		gemGradient.Color = ColorSequence.new(UITheme.Lighten(boxColor, 0.5), UITheme.Darken(boxColor, 0.2))
+	end
+	local crystalScale = UITheme.GetScale(shakeCrystal)
+	crystalScale.Scale = 0.8
+	TweenService:Create(crystalScale, TweenInfo.new(SHAKE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 1.25 }):Play()
+	local started = os.clock()
+	task.spawn(function()
+		while revealToken == myToken and os.clock() - started < SHAKE_TIME do
+			local strength = (os.clock() - started) / SHAKE_TIME
+			shakeCrystal.Rotation = math.random(-10, 10) * (0.3 + strength)
+			task.wait(0.04)
+		end
+		if revealToken ~= myToken then
+			return
+		end
+
+		-- 2. Flits en de Guardian.
+		shakeCrystal.Visible = false
+		shakeCrystal.Rotation = 0
+		resultName.Text = config.DisplayName
+		resultName.TextColor3 = color
+		resultStroke.Color = color
+		resultRarity.Text = string.upper(if rarity then rarity.DisplayName else "")
+		resultRarity.TextColor3 = color
+		local extra = if result.IsNew
+			then "NIEUW! Zet hem in je team bij de Teamzuil."
+			else string.format("Al in bezit: +%d Coins", result.RefundCoins or 0)
+		resultInfo.Text = string.format("%s\n%s\n\n%s", config.Role or "", config.Description or "", extra)
+
+		for _, child in ipairs(resultView:GetChildren()) do
+			child:Destroy()
+		end
+		local templates = ReplicatedStorage:FindFirstChild("GuardianTemplates")
+		local view = UITheme.ModelView(resultView, templates and templates:FindFirstChild(config.ModelName))
+		view.Size = UDim2.fromScale(1, 1)
+
+		for _, ray in ipairs(rays:GetChildren()) do
+			if ray:IsA("Frame") then
+				ray.BackgroundColor3 = color
+			end
+		end
+		rays.Visible = true
+		rays.Rotation = 0
+		raysConnection = RunService.RenderStepped:Connect(function(deltaTime)
+			rays.Rotation = (rays.Rotation + deltaTime * 25) % 360
+		end)
+		resultCard.Visible = true
+		UITheme.Pop(resultCard)
+		UITheme.Pop(rays)
+	end)
 end
 
 --------------------------------------------------------------------------------
@@ -1870,14 +2466,18 @@ function ShopController.Open()
 		return
 	end
 	player:SetAttribute("OpenPanel", PANEL_NAME)
+	local wasVisible = panel.Visible
 	panel.Visible = true
+	if not wasVisible then
+		UITheme.Pop(panel, panelScale.Scale)
+	end
 	showMessage(if ProfileController.Get() then "" else "Je gegevens worden nog geladen...")
 	refresh()
 end
 
 function ShopController.Close()
 	panel.Visible = false
-	resultFrame.Visible = false
+	hideResult()
 	if player:GetAttribute("OpenPanel") == PANEL_NAME then
 		player:SetAttribute("OpenPanel", nil)
 	end
@@ -1892,28 +2492,32 @@ local function buildColumn(parent: Instance, boxId: string, order: number)
 	local column = Instance.new("Frame")
 	column.Name = boxId
 	column.LayoutOrder = order
-	column.Size = UDim2.fromOffset(300, 330)
-	column.BackgroundColor3 = COLUMN_COLOR
+	column.Size = UDim2.fromOffset(300, COLUMN_HEIGHT)
 	column.Parent = parent
-	corner(column, 10)
-	stroke(column, box.Color)
+	UITheme.StyleInner(column, box.Color)
+	UITheme.Gradient(column, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165))
 
-	local title = label(column, box.DisplayName, 22)
+	-- Een groot kristal in de kleur van de kist.
+	local crystal = UITheme.Crystal(column, box.Color, 54)
+	crystal.AnchorPoint = Vector2.new(0.5, 0)
+	crystal.Position = UDim2.new(0.5, 0, 0, 6)
+
+	local title = label(column, box.DisplayName, 24)
 	title.TextColor3 = box.Color
-	title.Position = UDim2.fromOffset(0, 8)
+	title.Position = UDim2.fromOffset(0, 60)
 	title.Size = UDim2.new(1, 0, 0, 28)
 
-	local oddsTitle = label(column, "Kansen", 15, Enum.Font.Gotham)
+	local oddsTitle = label(column, "Kansen", 14, UITheme.Fonts.Light)
 	oddsTitle.TextColor3 = MUTED_COLOR
-	oddsTitle.Position = UDim2.fromOffset(0, 38)
-	oddsTitle.Size = UDim2.new(1, 0, 0, 18)
+	oddsTitle.Position = UDim2.fromOffset(0, 88)
+	oddsTitle.Size = UDim2.new(1, 0, 0, 16)
 
-	local y = 58
+	local y = 106
 	for _, rarityId in ipairs(GuardianConfig.RarityOrder) do
 		local chance = box.Odds[rarityId]
 		if chance and chance > 0 then
 			local rarity = GuardianConfig.Rarities[rarityId]
-			local row = label(column, string.format("%s   %s%%", rarity.DisplayName, tostring(chance)), 16)
+			local row = label(column, string.format("%s   %s%%", rarity.DisplayName, tostring(chance)), 16, UITheme.Fonts.Body)
 			row.TextColor3 = rarity.Color
 			row.Position = UDim2.fromOffset(0, y)
 			row.Size = UDim2.new(1, 0, 0, 20)
@@ -1921,9 +2525,10 @@ local function buildColumn(parent: Instance, boxId: string, order: number)
 		end
 	end
 
-	local buttonY = 330 - 52
+	local buttonY = COLUMN_HEIGHT - 52
 	if box.ProductId then
 		local robuxButton = button(column, "", ROBUX_COLOR)
+		robuxButton.ZIndex = 2
 		robuxButton.Position = UDim2.new(0, 20, 0, buttonY)
 		robuxButton.Size = UDim2.new(1, -40, 0, 40)
 		robuxButton.Activated:Connect(function()
@@ -1958,8 +2563,10 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "Shop"
 	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true -- de donkere laag van een kist bedekt ook de bovenrand
 	screenGui.DisplayOrder = 6
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
@@ -1967,20 +2574,17 @@ local function buildGui()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(680, 480)
-	panel.BackgroundColor3 = PANEL_COLOR
-	panel.BackgroundTransparency = 0.05
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 	panel.Visible = false
 	panel.Parent = screenGui
-	corner(panel, 12)
-	stroke(panel, Color3.fromRGB(255, 205, 90))
-	local scale = Instance.new("UIScale")
-	scale.Parent = panel
+	UITheme.StylePanel(panel)
+	local scale = UITheme.GetScale(panel)
+	panelScale = scale
 	local function fitScreen()
 		local camera = workspace.CurrentCamera
 		if camera then
 			local viewport = camera.ViewportSize
-			scale.Scale = math.min(1, (viewport.X - 20) / 680, (viewport.Y - 20) / 480)
+			scale.Scale = math.min(1, (viewport.X - 20) / PANEL_WIDTH, (viewport.Y - 20) / PANEL_HEIGHT)
 		end
 	end
 	fitScreen()
@@ -1988,14 +2592,15 @@ local function buildGui()
 		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 	end
 
-	local title = label(panel, "Kistenhoek", 24)
-	title.Position = UDim2.fromOffset(0, 10)
-	title.Size = UDim2.new(1, 0, 0, 30)
+	local title = label(panel, "Kistenhoek", 32)
+	title.TextColor3 = UITheme.Colors.Gold
+	title.Position = UDim2.fromOffset(0, 8)
+	title.Size = UDim2.new(1, 0, 0, 36)
 
 	local columns = Instance.new("Frame")
 	columns.BackgroundTransparency = 1
 	columns.Position = UDim2.fromOffset(20, 48)
-	columns.Size = UDim2.new(1, -40, 0, 330)
+	columns.Size = UDim2.new(1, -40, 0, COLUMN_HEIGHT)
 	columns.Parent = panel
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
@@ -2009,53 +2614,110 @@ local function buildGui()
 
 	resetLabel = label(panel, "", 14, Enum.Font.Gotham)
 	resetLabel.TextColor3 = MUTED_COLOR
-	resetLabel.Position = UDim2.fromOffset(20, 382)
+	resetLabel.Position = UDim2.fromOffset(20, 48 + COLUMN_HEIGHT + 4)
 	resetLabel.Size = UDim2.new(1, -40, 0, 18)
 
-	messageLabel = label(panel, "", 15)
-	messageLabel.Position = UDim2.fromOffset(20, 402)
+	messageLabel = label(panel, "", 15, UITheme.Fonts.Body)
+	messageLabel.Position = UDim2.fromOffset(20, 48 + COLUMN_HEIGHT + 24)
 	messageLabel.Size = UDim2.new(1, -40, 0, 22)
 
 	local closeButton = button(panel, "Sluiten", CLOSE_COLOR)
-	closeButton.Position = UDim2.new(0.5, -80, 1, -48)
-	closeButton.Size = UDim2.fromOffset(160, 38)
+	closeButton.Position = UDim2.new(0.5, -80, 1, -50)
+	closeButton.Size = UDim2.fromOffset(160, 40)
 	closeButton.Activated:Connect(ShopController.Close)
 
-	-- Het resultaat van een kist, groot in het midden.
-	resultFrame = Instance.new("Frame")
+	-- Het resultaat van een kist, groot in het midden, over het hele scherm.
+	resultFrame = Instance.new("TextButton")
 	resultFrame.Name = "Result"
-	resultFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	resultFrame.Position = UDim2.fromScale(0.5, 0.5)
-	resultFrame.Size = UDim2.fromOffset(420, 260)
-	resultFrame.BackgroundColor3 = Color3.fromRGB(16, 14, 24)
+	resultFrame.Text = ""
+	resultFrame.AutoButtonColor = false
+	resultFrame.Size = UDim2.fromScale(1, 1)
+	resultFrame.BackgroundColor3 = Color3.fromRGB(8, 6, 16)
+	resultFrame.BackgroundTransparency = 0.35
+	resultFrame.BorderSizePixel = 0
 	resultFrame.Visible = false
 	resultFrame.ZIndex = 10
 	resultFrame.Parent = screenGui
-	corner(resultFrame, 14)
-	resultStroke = stroke(resultFrame, TEXT_COLOR, 4)
-
-	local youGot = label(resultFrame, "Je kreeg", 16, Enum.Font.Gotham)
-	youGot.TextColor3 = MUTED_COLOR
-	youGot.Position = UDim2.fromOffset(0, 12)
-	youGot.Size = UDim2.new(1, 0, 0, 20)
-	youGot.ZIndex = 11
-	resultName = label(resultFrame, "", 30)
-	resultName.Position = UDim2.fromOffset(0, 34)
-	resultName.Size = UDim2.new(1, 0, 0, 36)
-	resultName.ZIndex = 11
-	resultInfo = label(resultFrame, "", 15, Enum.Font.Gotham)
-	resultInfo.Position = UDim2.new(0, 16, 0, 74)
-	resultInfo.Size = UDim2.new(1, -32, 1, -130)
-	resultInfo.TextYAlignment = Enum.TextYAlignment.Top
-	resultInfo.ZIndex = 11
-	local okButton = button(resultFrame, "Ok", FREE_COLOR)
-	okButton.AnchorPoint = Vector2.new(0.5, 1)
-	okButton.Position = UDim2.new(0.5, 0, 1, -12)
-	okButton.Size = UDim2.fromOffset(140, 36)
-	okButton.ZIndex = 11
-	okButton.Activated:Connect(function()
-		resultFrame.Visible = false
+	-- Klik ergens (behalve tijdens het schudden): sluiten.
+	resultFrame.Activated:Connect(function()
+		if resultCard.Visible then
+			hideResult()
+		end
 	end)
+
+	-- Lichtstralen achter de kaart: 8 smalle balken die langzaam draaien.
+	rays = Instance.new("Frame")
+	rays.Name = "Rays"
+	rays.AnchorPoint = Vector2.new(0.5, 0.5)
+	rays.Position = UDim2.fromScale(0.5, 0.5)
+	rays.Size = UDim2.fromOffset(760, 760)
+	rays.BackgroundTransparency = 1
+	rays.ZIndex = 11
+	rays.Parent = resultFrame
+	for index = 0, 7 do
+		local ray = Instance.new("Frame")
+		ray.AnchorPoint = Vector2.new(0.5, 0.5)
+		ray.Position = UDim2.fromScale(0.5, 0.5)
+		ray.Size = UDim2.new(0, 46, 1, 0)
+		ray.Rotation = index * 22.5
+		ray.BackgroundColor3 = UITheme.Colors.Gold
+		ray.BorderSizePixel = 0
+		ray.ZIndex = 11
+		ray.Parent = rays
+		local fade = Instance.new("UIGradient")
+		fade.Rotation = 90
+		fade.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		fade.Parent = ray
+	end
+
+	shakeCrystal = UITheme.Crystal(resultFrame, UITheme.Colors.Gold, 150)
+	shakeCrystal.AnchorPoint = Vector2.new(0.5, 0.5)
+	shakeCrystal.Position = UDim2.fromScale(0.5, 0.5)
+	shakeCrystal.ZIndex = 12
+	shakeCrystal.Visible = false
+
+	resultCard = Instance.new("Frame")
+	resultCard.Name = "Card"
+	resultCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultCard.Position = UDim2.fromScale(0.5, 0.5)
+	resultCard.Size = UDim2.fromOffset(440, 400)
+	resultCard.ZIndex = 12
+	resultCard.Parent = resultFrame
+	UITheme.StylePanel(resultCard)
+	resultStroke = resultCard:FindFirstChildOfClass("UIStroke") :: UIStroke
+	resultStroke.Thickness = 4
+
+	local youGot = label(resultCard, "Je kreeg", 16, UITheme.Fonts.Light)
+	youGot.TextColor3 = MUTED_COLOR
+	youGot.Position = UDim2.fromOffset(0, 10)
+	youGot.Size = UDim2.new(1, 0, 0, 20)
+
+	resultView = Instance.new("Frame")
+	resultView.BackgroundTransparency = 1
+	resultView.AnchorPoint = Vector2.new(0.5, 0)
+	resultView.Position = UDim2.new(0.5, 0, 0, 28)
+	resultView.Size = UDim2.fromOffset(160, 140)
+	resultView.Parent = resultCard
+
+	resultName = label(resultCard, "", 34)
+	resultName.Position = UDim2.fromOffset(0, 168)
+	resultName.Size = UDim2.new(1, 0, 0, 38)
+	resultRarity = label(resultCard, "", 18)
+	resultRarity.Position = UDim2.fromOffset(0, 204)
+	resultRarity.Size = UDim2.new(1, 0, 0, 22)
+	resultInfo = label(resultCard, "", 15, UITheme.Fonts.Light)
+	resultInfo.Position = UDim2.new(0, 20, 0, 232)
+	resultInfo.Size = UDim2.new(1, -40, 0, 110)
+	resultInfo.TextYAlignment = Enum.TextYAlignment.Top
+	local okButton = button(resultCard, "Ok", FREE_COLOR)
+	okButton.AnchorPoint = Vector2.new(0.5, 1)
+	okButton.Position = UDim2.new(0.5, 0, 1, -14)
+	okButton.Size = UDim2.fromOffset(150, 42)
+	okButton.Activated:Connect(hideResult)
 end
 
 --------------------------------------------------------------------------------
@@ -2119,6 +2781,16 @@ return ShopController
 	Vijanden met een schild (attribuut Shield > 0, Prism Sentinel) krijgen een lichtblauwe gloed.
 	Remotes > EnemyEffect("Slam", positie, straal): een donkerpaarse schokgolf (Colossus).
 	Guardians met het attribuut Disabled (door die schokgolf) worden grijs tot ze weer werken.
+
+	Extra feedback (alleen op dit scherm, de server weet er niets van):
+	- Boven iedere vijand een eigen levensbalk (groen → geel → rood) met een lichtblauwe
+	  balk voor het schild. Elites (Colossus) krijgen een grotere balk met hun naam.
+	  De standaard Roblox-balk wordt verborgen.
+	- Schadegetallen die omhoog zweven. Per vijand opgeteld per 0,2 s, zodat het niet
+	  te druk wordt (maximaal 30 tegelijk). Wit = schade, lichtblauw = schild, oranje = vuur.
+	- Een vijand die doodgaat, spat uit elkaar in glasscherven, met "+beloning" in paars.
+	- Een nieuwe Guardian landt met een ring en vonken in de kleur van zijn rarity.
+	- Een upgrade geeft gouden vonken en de tekst "UPGRADE!".
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2127,6 +2799,8 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local PROJECTILE_SPEED = 70 -- studs per seconde (niet te snel, zodat je de pijl ziet vliegen)
 local DEFAULT_COLOR = Color3.fromRGB(190, 90, 255)
@@ -2134,6 +2808,12 @@ local SLOW_TINT = Color3.fromRGB(120, 180, 255)
 local SHIELD_COLOR = Color3.fromRGB(150, 230, 255)
 local SLAM_COLOR = Color3.fromRGB(110, 40, 160)
 local DISABLED_COLOR = Color3.fromRGB(90, 90, 100)
+local BURN_COLOR = Color3.fromRGB(255, 150, 60)
+local HEALTH_HIGH = Color3.fromRGB(90, 230, 110)
+local HEALTH_MID = Color3.fromRGB(255, 210, 60)
+local HEALTH_LOW = Color3.fromRGB(255, 70, 80)
+local MAX_FLOATING_TEXTS = 30 -- maximaal zoveel schadegetallen tegelijk in beeld
+local DAMAGE_FLUSH_TIME = 0.2 -- schade per vijand wordt zo lang opgeteld
 
 local VFXController = {}
 
@@ -2359,11 +3039,252 @@ local function onGuardianFired(model, from, to)
 	end
 end
 
+--------------------------------------------------------------------------------
+-- Zwevende tekst, glasscherven, levensbalken
+--------------------------------------------------------------------------------
+
+local floatingTexts = 0
+
+-- Tekst die op een plek in de wereld verschijnt, omhoog zweeft en vervaagt.
+local function floatingText(position: Vector3, text: string, color: Color3, size: number, rise: number?, duration: number?)
+	if floatingTexts >= MAX_FLOATING_TEXTS then
+		return
+	end
+	floatingTexts += 1
+	local lifetime = duration or 0.8
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "FloatingText"
+	attachment.Parent = Workspace.Terrain
+	attachment.WorldPosition = position
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(160, 44)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 180
+	billboard.Parent = attachment
+
+	local label = UITheme.Title(billboard, text, size, color)
+	label.Size = UDim2.fromScale(1, 1)
+	UITheme.Pop(label)
+	TweenService:Create(billboard, TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		StudsOffsetWorldSpace = Vector3.new(0, rise or 2.5, 0),
+	}):Play()
+	task.delay(lifetime * 0.55, function()
+		local fade = TweenInfo.new(lifetime * 0.45)
+		TweenService:Create(label, fade, { TextTransparency = 1 }):Play()
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			TweenService:Create(stroke, fade, { Transparency = 1 }):Play()
+		end
+	end)
+	task.delay(lifetime, function()
+		attachment:Destroy()
+		floatingTexts -= 1
+	end)
+end
+
+-- Een vijand spat uit elkaar in een paar glasscherven ("Gebroken glas en licht").
+local function shatter(position: Vector3, color: Color3)
+	local random = Random.new()
+	for _ = 1, 6 do
+		local shard = makeEffectPart("Shard", Vector3.new(random:NextNumber(0.3, 0.7), random:NextNumber(0.5, 1.1), 0.15), color)
+		shard.Material = Enum.Material.Glass
+		shard.Transparency = 0.15
+		local start = CFrame.new(position) * CFrame.Angles(random:NextNumber(0, 6.28), random:NextNumber(0, 6.28), 0)
+		shard.CFrame = start
+		shard.Parent = Workspace
+		local direction = Vector3.new(random:NextNumber(-1, 1), random:NextNumber(0.4, 1.2), random:NextNumber(-1, 1)).Unit
+		TweenService:Create(shard, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(position + direction * random:NextNumber(2.5, 4.5)) * CFrame.Angles(random:NextNumber(0, 6.28), random:NextNumber(0, 6.28), 0),
+			Transparency = 1,
+			Size = shard.Size * 0.4,
+		}):Play()
+		destroyAfter(shard, 0.55)
+	end
+	-- Een korte lichtflits in het midden.
+	local flash = makeEffectPart("ShatterFlash", Vector3.new(1, 1, 1), UITheme.Lighten(color, 0.5))
+	flash.Shape = Enum.PartType.Ball
+	flash.Transparency = 0.3
+	flash.CFrame = CFrame.new(position)
+	flash.Parent = Workspace
+	TweenService:Create(flash, TweenInfo.new(0.2), { Size = Vector3.new(3.5, 3.5, 3.5), Transparency = 1 }):Play()
+	destroyAfter(flash, 0.2)
+end
+
+local function isElite(typeKey: string?): boolean
+	local stats = typeKey and WaveConfig.EnemyTypes[typeKey]
+	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil)
+end
+
+local function healthColor(fraction: number): Color3
+	if fraction > 0.5 then
+		return HEALTH_MID:Lerp(HEALTH_HIGH, (fraction - 0.5) * 2)
+	end
+	return HEALTH_LOW:Lerp(HEALTH_MID, fraction * 2)
+end
+
+-- Opgetelde schade per vijand, wordt iedere DAMAGE_FLUSH_TIME getoond.
+type PendingDamage = { Health: number, Shield: number, Burning: boolean, Root: BasePart, Top: number }
+local pendingDamage: { [Model]: PendingDamage } = {}
+
+-- Levensbalk, schadegetallen en scherven voor één vijand.
+local function setupEnemyFeedback(model: Model)
+	local humanoid = model:WaitForChild("Humanoid", 5) :: Humanoid?
+	local root = (model.PrimaryPart or model:WaitForChild("HumanoidRootPart", 5)) :: BasePart?
+	if not humanoid or not root or not model.Parent then
+		return
+	end
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	local top = boxCFrame.Position.Y + boxSize.Y / 2 - root.Position.Y
+	local typeKey = model:GetAttribute("EnemyType")
+	local elite = isElite(typeKey)
+	local mainColor = DEFAULT_COLOR
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.Transparency < 1 then
+			mainColor = part.Color
+			break
+		end
+	end
+
+	-- De balk: in studs, zodat hij met de afstand meeschaalt.
+	local width = if elite then 9 else math.clamp(boxSize.X * 1.3, 3, 6)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "HealthBar"
+	billboard.Adornee = root
+	billboard.Size = UDim2.new(width, 0, if elite then 1.6 else 0.5, 0)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, top + (if elite then 1.6 else 0.9), 0)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 220
+	billboard.Parent = model
+
+	local barHolder = Instance.new("Frame")
+	barHolder.AnchorPoint = Vector2.new(0, 1)
+	barHolder.Position = UDim2.fromScale(0, 1)
+	barHolder.Size = UDim2.fromScale(1, if elite then 0.45 else 1)
+	barHolder.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+	barHolder.BorderSizePixel = 0
+	barHolder.Parent = billboard
+	UITheme.Corner(barHolder, 6)
+	UITheme.Stroke(barHolder, UITheme.Colors.Outline, 1.5)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = HEALTH_HIGH
+	fill.BorderSizePixel = 0
+	fill.Parent = barHolder
+	UITheme.Corner(fill, 6)
+	UITheme.Gradient(fill, Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
+
+	local shieldFill: Frame? = nil
+	if model:GetAttribute("MaxShield") then
+		local shieldBar = Instance.new("Frame")
+		shieldBar.Size = UDim2.fromScale(1, 0.5)
+		shieldBar.BackgroundColor3 = SHIELD_COLOR
+		shieldBar.BorderSizePixel = 0
+		shieldBar.ZIndex = 2
+		shieldBar.Parent = barHolder
+		UITheme.Corner(shieldBar, 4)
+		shieldFill = shieldBar
+	end
+
+	if elite then
+		local nameLabel = UITheme.Title(billboard, (WaveConfig.EnemyTypes[typeKey] or {}).DisplayName or "", 16, Color3.fromRGB(255, 150, 210))
+		nameLabel.Size = UDim2.fromScale(1, 0.5)
+		nameLabel.TextScaled = true
+	end
+
+	local lastHealth = humanoid.Health
+	local lastShield = model:GetAttribute("Shield") or 0
+	local dead = false
+	local function pending(): PendingDamage
+		local entry = pendingDamage[model]
+		if not entry then
+			entry = { Health = 0, Shield = 0, Burning = false, Root = root, Top = top }
+			pendingDamage[model] = entry
+		end
+		return entry
+	end
+
+	local function updateBar()
+		local maxHealth = math.max(humanoid.MaxHealth, 1)
+		local fraction = math.clamp(humanoid.Health / maxHealth, 0, 1)
+		TweenService:Create(fill, TweenInfo.new(0.12), { Size = UDim2.fromScale(fraction, 1) }):Play()
+		fill.BackgroundColor3 = healthColor(fraction)
+		fill.Visible = fraction > 0.001
+		if shieldFill then
+			local maxShield = math.max(model:GetAttribute("MaxShield") or 1, 1)
+			local shieldFraction = math.clamp((model:GetAttribute("Shield") or 0) / maxShield, 0, 1)
+			shieldFill.Size = UDim2.fromScale(shieldFraction, 0.5)
+			shieldFill.Visible = shieldFraction > 0.001
+		end
+	end
+
+	humanoid.HealthChanged:Connect(function(health)
+		local lost = lastHealth - health
+		lastHealth = health
+		if lost > 0 then
+			local entry = pending()
+			entry.Health += lost
+			entry.Burning = model:GetAttribute("Burning") == true
+		end
+		updateBar()
+		if health <= 0 and not dead then
+			dead = true
+			billboard.Enabled = false
+			local position = root.Position
+			shatter(position, mainColor)
+			local reward = model:GetAttribute("RewardCash")
+			if type(reward) == "number" and reward > 0 then
+				floatingText(position + Vector3.new(0, top + 0.5, 0), "+" .. reward, UITheme.Colors.Essence, 20, 3, 1)
+			end
+		end
+	end)
+	model:GetAttributeChangedSignal("Shield"):Connect(function()
+		local shield = model:GetAttribute("Shield") or 0
+		local lost = lastShield - shield
+		lastShield = shield
+		if lost > 0 then
+			pending().Shield += lost
+		end
+		updateBar()
+	end)
+	model.AncestryChanged:Connect(function()
+		if not model.Parent then
+			pendingDamage[model] = nil
+		end
+	end)
+	updateBar()
+end
+
+-- Toont de opgetelde schade van alle vijanden als zwevende getallen.
+local function flushDamage()
+	local random = Random.new()
+	for model, entry in pairs(pendingDamage) do
+		local jitter = Vector3.new(random:NextNumber(-1, 1), 0, random:NextNumber(-1, 1))
+		local position = entry.Root.Position + Vector3.new(0, entry.Top + 0.3, 0) + jitter
+		if entry.Shield >= 0.5 then
+			floatingText(position, tostring(math.floor(entry.Shield + 0.5)), SHIELD_COLOR, 18)
+		end
+		if entry.Health >= 0.5 then
+			local amount = math.floor(entry.Health + 0.5)
+			local size = 18 + math.clamp(amount / 8, 0, 14)
+			floatingText(position + Vector3.new(0, 0.6, 0), tostring(amount), if entry.Burning then BURN_COLOR else Color3.new(1, 1, 1), size)
+		end
+		pendingDamage[model] = nil
+	end
+end
+
 -- Kleurt een vertraagde vijand blauw en zet de kleur terug als de slow voorbij is.
 local function watchEnemy(model: Instance)
 	if not model:IsA("Model") then
 		return
 	end
+	task.spawn(setupEnemyFeedback, model)
 	local originalColors: { [BasePart]: Color3 } = {}
 
 	local function update()
@@ -2405,11 +3326,50 @@ local function watchEnemy(model: Instance)
 	end
 end
 
+-- Ring en vonken als een Guardian geplaatst wordt, gouden vonken bij een upgrade.
+local function guardianGround(model: Model): Vector3
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	return Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 2, boxCFrame.Position.Z)
+end
+
+local function watchGuardianEffects(model: Model, isNew: boolean)
+	local function rarityColor(): Color3
+		local base = GuardianConfig.Guardians[model:GetAttribute("GuardianId") or ""]
+		local rarity = base and GuardianConfig.Rarities[base.Rarity]
+		return if rarity then rarity.Color else UITheme.Colors.Gold
+	end
+	if isNew then
+		-- De server zet GuardianId net na het toevoegen; even wachten.
+		task.defer(function()
+			if not model.Parent then
+				return
+			end
+			local color = rarityColor()
+			local ground = guardianGround(model)
+			pulse(ground, 6, color)
+			harvest(ground, color)
+		end)
+	end
+	local lastLevel = model:GetAttribute("Level") or 0
+	model:GetAttributeChangedSignal("Level"):Connect(function()
+		local level = model:GetAttribute("Level") or 0
+		if level > lastLevel and model.Parent then
+			local ground = guardianGround(model)
+			harvest(ground + Vector3.new(0, 1, 0), UITheme.Colors.Gold)
+			pulse(ground, 4, UITheme.Colors.Gold)
+			local _, boxSize = model:GetBoundingBox()
+			floatingText(ground + Vector3.new(0, boxSize.Y, 0), "UPGRADE!", UITheme.Colors.Gold, 24, 3, 1.1)
+		end
+		lastLevel = level
+	end)
+end
+
 -- Een Guardian die door een grondslag is uitgeschakeld, wordt grijs.
-local function watchGuardian(model: Instance)
+local function watchGuardian(model: Instance, isNew: boolean?)
 	if not model:IsA("Model") then
 		return
 	end
+	watchGuardianEffects(model, isNew == true)
 	local highlight: Highlight? = nil
 	local function update()
 		if model:GetAttribute("Disabled") == true then
@@ -2447,13 +3407,25 @@ function VFXController.Init()
 	end)
 	task.spawn(function()
 		local guardians = Workspace:WaitForChild("ActiveGuardians")
-		guardians.ChildAdded:Connect(watchGuardian)
+		guardians.ChildAdded:Connect(function(child)
+			watchGuardian(child, true)
+		end)
 		for _, child in ipairs(guardians:GetChildren()) do
-			watchGuardian(child)
+			watchGuardian(child, false)
 		end
 	end)
 
 	task.spawn(function()
+		-- Schadegetallen iedere DAMAGE_FLUSH_TIME tonen.
+		local elapsed = 0
+		RunService.Heartbeat:Connect(function(deltaTime)
+			elapsed += deltaTime
+			if elapsed >= DAMAGE_FLUSH_TIME then
+				elapsed = 0
+				flushDamage()
+			end
+		end)
+
 		local enemies = Workspace:WaitForChild("ActiveEnemies")
 		enemies.ChildAdded:Connect(watchEnemy)
 		for _, child in ipairs(enemies:GetChildren()) do
@@ -2463,4 +3435,421 @@ function VFXController.Init()
 end
 
 return VFXController
+]]></ProtectedString></Properties></Item></Item><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">UITheme</string><ProtectedString name="Source"><![CDATA[--[[
+	UITheme
+	Plek in Studio: StarterPlayer > StarterPlayerScripts > UI > UITheme (ModuleScript)
+
+	De vaste stijl van alle schermen (GDD hoofdstuk 15, "Stijl van de UI", v1.4):
+	- Panelen van donker glas (paars verloop) met een gouden rand.
+	- Dikke, ronde knoppen met een verloop, een donkere rand en een kleine "veer" als je
+	  erop drukt of met de muis eroverheen gaat.
+	- Titels en grote getallen in een krachtig lettertype (Fredoka One) met een donkere
+	  rand, gewone tekst in Gotham.
+	- Kristal-icoontjes (een gedraaid vierkantje) voor levens, Essence en Coins: past bij
+	  "Gebroken glas en licht" en heeft geen plaatje uit de Creator Store nodig.
+	- Korte animaties (maximaal 0,3 s) voor openen, tellen en ploppen.
+
+	Alleen opmaak, geen spellogica. Iedere controller kan deze functies gebruiken:
+	    local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
+
+	Kleuren aanpassen? Doe het hier, dan verandert het overal tegelijk.
+]]
+
+local TweenService = game:GetService("TweenService")
+
+local UITheme = {}
+
+UITheme.Colors = {
+	PanelTop = Color3.fromRGB(58, 44, 104),
+	PanelBottom = Color3.fromRGB(22, 18, 42),
+	PanelInner = Color3.fromRGB(34, 28, 62),
+	Gold = Color3.fromRGB(255, 205, 90),
+	Text = Color3.fromRGB(255, 255, 255),
+	Muted = Color3.fromRGB(175, 170, 200),
+	Outline = Color3.fromRGB(20, 12, 34),
+	Good = Color3.fromRGB(90, 230, 130),
+	Bad = Color3.fromRGB(255, 95, 95),
+	Health = Color3.fromRGB(255, 80, 100),
+	Essence = Color3.fromRGB(190, 120, 255),
+	Coins = Color3.fromRGB(255, 200, 60),
+	Shield = Color3.fromRGB(150, 230, 255),
+}
+
+-- Knopkleuren. Een knop kan ook een eigen Color3 krijgen.
+UITheme.ButtonColors = {
+	Green = Color3.fromRGB(70, 205, 105),
+	Gold = Color3.fromRGB(245, 180, 45),
+	Red = Color3.fromRGB(225, 70, 75),
+	Blue = Color3.fromRGB(70, 145, 245),
+	Purple = Color3.fromRGB(150, 95, 245),
+	Gray = Color3.fromRGB(100, 98, 128),
+	Dark = Color3.fromRGB(52, 44, 84),
+}
+
+UITheme.Fonts = {
+	Title = Enum.Font.FredokaOne,
+	Body = Enum.Font.GothamBold,
+	Light = Enum.Font.Gotham,
+}
+
+local QUICK = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local POP = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+--------------------------------------------------------------------------------
+-- Basis: hoeken, randen, verloop
+--------------------------------------------------------------------------------
+
+function UITheme.Corner(parent: Instance, radius: number?): UICorner
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius or 10)
+	corner.Parent = parent
+	return corner
+end
+
+-- Een rand om een vlak (knop, paneel).
+function UITheme.Stroke(parent: Instance, color: Color3?, thickness: number?): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or UITheme.Colors.Outline
+	stroke.Thickness = thickness or 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Parent = parent
+	return stroke
+end
+
+-- Een rand om de letters van een TextLabel (niet voor knoppen: die hebben al een rand).
+function UITheme.TextStroke(label: TextLabel, thickness: number?, color: Color3?): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or UITheme.Colors.Outline
+	stroke.Thickness = thickness or 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Parent = label
+	return stroke
+end
+
+-- Verloop van boven naar beneden. Het verloop vermenigvuldigt met BackgroundColor3,
+-- dus een controller kan BackgroundColor3 later gewoon nog veranderen.
+function UITheme.Gradient(parent: Instance, top: Color3, bottom: Color3, rotation: number?): UIGradient
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new(top, bottom)
+	gradient.Rotation = rotation or 90
+	gradient.Parent = parent
+	return gradient
+end
+
+-- Maakt een kleur donkerder (amount 0..1).
+function UITheme.Darken(color: Color3, amount: number): Color3
+	return color:Lerp(Color3.new(0, 0, 0), amount)
+end
+
+-- Maakt een kleur lichter (amount 0..1).
+function UITheme.Lighten(color: Color3, amount: number): Color3
+	return color:Lerp(Color3.new(1, 1, 1), amount)
+end
+
+--------------------------------------------------------------------------------
+-- Schaal-animaties (ploppen, veren)
+--------------------------------------------------------------------------------
+
+-- Geeft de UIScale van een object (maakt er een als die er nog niet is).
+function UITheme.GetScale(object: GuiObject): UIScale
+	local scale = object:FindFirstChildOfClass("UIScale")
+	if not scale then
+		scale = Instance.new("UIScale")
+		scale.Parent = object
+	end
+	return scale
+end
+
+-- Laat een object vanuit klein "ploppen" naar zijn normale grootte.
+-- target: de normale schaal (standaard 1; een paneel dat op een klein scherm kleiner is, geeft zijn eigen schaal mee).
+function UITheme.Pop(object: GuiObject, target: number?)
+	local scale = UITheme.GetScale(object)
+	local finalScale = target or 1
+	scale.Scale = finalScale * 0.7
+	TweenService:Create(scale, POP, { Scale = finalScale }):Play()
+end
+
+-- Een kort "tikje": even groter en terug. Voor getallen die veranderen.
+function UITheme.Bounce(object: GuiObject, amount: number?)
+	local scale = UITheme.GetScale(object)
+	scale.Scale = 1 + (amount or 0.15)
+	TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+end
+
+--------------------------------------------------------------------------------
+-- Panelen en knoppen
+--------------------------------------------------------------------------------
+
+-- Geeft een bestaand Frame de stijl van een paneel: donker glas, gouden rand.
+function UITheme.StylePanel(frame: Frame, borderColor: Color3?)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.BackgroundTransparency = 0.04
+	frame.BorderSizePixel = 0
+	UITheme.Gradient(frame, UITheme.Colors.PanelTop, UITheme.Colors.PanelBottom)
+	UITheme.Corner(frame, 16)
+	UITheme.Stroke(frame, borderColor or UITheme.Colors.Gold, 3)
+end
+
+-- Een vlak binnen een paneel (kaart, kolom).
+function UITheme.StyleInner(frame: GuiObject, borderColor: Color3?)
+	frame.BackgroundColor3 = UITheme.Colors.PanelInner
+	frame.BackgroundTransparency = 0
+	frame.BorderSizePixel = 0
+	UITheme.Corner(frame, 12)
+	if borderColor then
+		UITheme.Stroke(frame, borderColor, 2)
+	end
+end
+
+-- Geeft een bestaande TextButton de knopstijl, met veer-animaties.
+-- color: een naam uit UITheme.ButtonColors of een Color3.
+function UITheme.StyleButton(button: TextButton, color: (string | Color3)?)
+	local resolved = if typeof(color) == "Color3" then color else UITheme.ButtonColors[color or "Dark"] or UITheme.ButtonColors.Dark
+	button.BackgroundColor3 = resolved
+	button.BackgroundTransparency = 0
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = false
+	button.Font = UITheme.Fonts.Title
+	button.TextColor3 = UITheme.Colors.Text
+	button.TextStrokeColor3 = UITheme.Colors.Outline
+	button.TextStrokeTransparency = 0.2
+	-- Bovenkant lichter, onderkant donkerder: de knop lijkt bol.
+	UITheme.Gradient(button, Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
+	UITheme.Corner(button, 12)
+	UITheme.Stroke(button, UITheme.Colors.Outline, 2.5)
+
+	local scale = UITheme.GetScale(button)
+	local hovering = false
+	local function tweenTo(value: number)
+		TweenService:Create(scale, QUICK, { Scale = value }):Play()
+	end
+	button.MouseEnter:Connect(function()
+		hovering = true
+		tweenTo(1.05)
+	end)
+	button.MouseLeave:Connect(function()
+		hovering = false
+		tweenTo(1)
+	end)
+	button.MouseButton1Down:Connect(function()
+		tweenTo(0.92)
+	end)
+	button.MouseButton1Up:Connect(function()
+		tweenTo(if hovering then 1.05 else 1)
+	end)
+end
+
+-- Maakt een nieuwe knop in de stijl.
+function UITheme.Button(parent: Instance, text: string, color: (string | Color3)?, textSize: number?): TextButton
+	local button = Instance.new("TextButton")
+	button.Text = text
+	button.TextSize = textSize or 18
+	button.TextWrapped = true
+	UITheme.StyleButton(button, color)
+	button.Parent = parent
+	return button
+end
+
+--------------------------------------------------------------------------------
+-- Tekst
+--------------------------------------------------------------------------------
+
+-- Een titel of groot getal: krachtig lettertype met een donkere rand.
+function UITheme.Title(parent: Instance, text: string, size: number, color: Color3?): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Font = UITheme.Fonts.Title
+	label.TextSize = size
+	label.TextColor3 = color or UITheme.Colors.Text
+	label.TextWrapped = true
+	label.Text = text
+	UITheme.TextStroke(label, if size >= 28 then 3 else 2)
+	label.Parent = parent
+	return label
+end
+
+-- Gewone tekst (uitleg, stats).
+function UITheme.Text(parent: Instance, text: string, size: number, color: Color3?, font: Enum.Font?): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Font = font or UITheme.Fonts.Body
+	label.TextSize = size
+	label.TextColor3 = color or UITheme.Colors.Text
+	label.TextWrapped = true
+	label.Text = text
+	label.Parent = parent
+	return label
+end
+
+--------------------------------------------------------------------------------
+-- Iconen, pillen en balken
+--------------------------------------------------------------------------------
+
+-- Een kristal-icoon: een gedraaid vierkantje met een verloop en een lichte rand.
+function UITheme.Crystal(parent: Instance, color: Color3, size: number): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "Crystal"
+	holder.BackgroundTransparency = 1
+	holder.Size = UDim2.fromOffset(size, size)
+	holder.Parent = parent
+
+	local gem = Instance.new("Frame")
+	gem.Name = "Gem"
+	gem.AnchorPoint = Vector2.new(0.5, 0.5)
+	gem.Position = UDim2.fromScale(0.5, 0.5)
+	gem.Size = UDim2.fromScale(0.7, 0.7)
+	gem.Rotation = 45
+	gem.BackgroundColor3 = Color3.new(1, 1, 1)
+	gem.BorderSizePixel = 0
+	gem.Parent = holder
+	UITheme.Gradient(gem, UITheme.Lighten(color, 0.45), UITheme.Darken(color, 0.25), 45)
+	UITheme.Corner(gem, math.max(2, math.floor(size / 8)))
+	UITheme.Stroke(gem, UITheme.Colors.Outline, 2)
+	return holder
+end
+
+-- Een pil: donker afgerond vlak met een kristal links en een getal ernaast.
+-- Geeft het vlak en het label terug.
+function UITheme.Pill(parent: Instance, iconColor: Color3, width: number, height: number?): (Frame, TextLabel)
+	local h = height or 40
+	local pill = Instance.new("Frame")
+	pill.Size = UDim2.fromOffset(width, h)
+	pill.BackgroundColor3 = Color3.new(1, 1, 1)
+	pill.BorderSizePixel = 0
+	pill.Parent = parent
+	UITheme.Gradient(pill, UITheme.Colors.PanelTop, UITheme.Colors.PanelBottom)
+	UITheme.Corner(pill, math.floor(h / 2))
+	UITheme.Stroke(pill, UITheme.Colors.Outline, 2.5)
+
+	local icon = UITheme.Crystal(pill, iconColor, h + 8)
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.new(0, 8, 0.5, 0)
+
+	local label = UITheme.Title(pill, "", math.floor(h * 0.55), UITheme.Colors.Text)
+	label.Name = "Value"
+	label.Position = UDim2.fromOffset(h - 2, 0)
+	label.Size = UDim2.new(1, -h - 8, 1, 0)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	return pill, label
+end
+
+-- Een voortgangsbalk. Geeft een tabel met Frame, Fill, Label en Set(fractie, tekst, kleur?).
+function UITheme.Bar(parent: Instance, color: Color3, width: number, height: number)
+	local back = Instance.new("Frame")
+	back.Size = UDim2.fromOffset(width, height)
+	back.BackgroundColor3 = UITheme.Colors.PanelBottom
+	back.BackgroundTransparency = 0.1
+	back.BorderSizePixel = 0
+	back.ClipsDescendants = false
+	back.Parent = parent
+	UITheme.Corner(back, math.floor(height / 2))
+	UITheme.Stroke(back, UITheme.Colors.Outline, 2.5)
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = color
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+	UITheme.Corner(fill, math.floor(height / 2))
+	UITheme.Gradient(fill, Color3.new(1, 1, 1), Color3.fromRGB(175, 175, 175))
+
+	local label = UITheme.Title(back, "", math.max(12, math.floor(height * 0.62)))
+	label.Size = UDim2.fromScale(1, 1)
+	label.ZIndex = 3
+
+	local bar = { Frame = back, Fill = fill, Label = label }
+	function bar.Set(fraction: number, text: string?, newColor: Color3?)
+		local clamped = math.clamp(if fraction == fraction then fraction else 0, 0, 1)
+		TweenService:Create(fill, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { Size = UDim2.fromScale(clamped, 1) }):Play()
+		fill.Visible = clamped > 0.001
+		if newColor then
+			fill.BackgroundColor3 = newColor
+		end
+		if text then
+			label.Text = text
+		end
+	end
+	return bar
+end
+
+--------------------------------------------------------------------------------
+-- Getallen die optellen
+--------------------------------------------------------------------------------
+
+-- Laat een getal in een label snel naar de nieuwe waarde lopen (0,4 s).
+-- format: bijvoorbeeld "%d" of "+%d Coins" (de eerste keer bepaalt het formaat).
+-- instant = true: meteen op de waarde zetten, zonder optellen.
+local counters: { [TextLabel]: { Value: NumberValue, Connection: RBXScriptConnection } } = {}
+function UITheme.CountTo(label: TextLabel, target: number, format: string?, instant: boolean?)
+	local pattern = format or "%d"
+	local counter = counters[label]
+	if not counter then
+		local value = Instance.new("NumberValue")
+		value.Value = target
+		local entry = { Value = value, Connection = nil :: any }
+		entry.Connection = value.Changed:Connect(function(newValue)
+			label.Text = string.format(pattern, math.floor(newValue + 0.5))
+		end)
+		label.Destroying:Connect(function()
+			entry.Connection:Disconnect()
+			value:Destroy()
+			counters[label] = nil
+		end)
+		counters[label] = entry
+		label.Text = string.format(pattern, math.floor(target + 0.5))
+		return
+	end
+	if instant then
+		-- Een lopende tween stoppen door een korte tween naar dezelfde waarde.
+		TweenService:Create(counter.Value, TweenInfo.new(0), { Value = target }):Play()
+		counter.Value.Value = target
+		return
+	end
+	TweenService:Create(counter.Value, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = target }):Play()
+end
+
+--------------------------------------------------------------------------------
+-- 3D-model in een kaart
+--------------------------------------------------------------------------------
+
+-- Toont een kopie van een model (bijvoorbeeld uit GuardianTemplates) in een ViewportFrame,
+-- schuin van voren. Geeft het ViewportFrame terug. Zonder model blijft het leeg.
+function UITheme.ModelView(parent: Instance, template: Instance?): ViewportFrame
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Name = "ModelView"
+	viewport.BackgroundTransparency = 1
+	viewport.Ambient = Color3.fromRGB(190, 185, 210)
+	viewport.LightColor = Color3.fromRGB(255, 245, 225)
+	viewport.LightDirection = Vector3.new(-0.6, -1, -0.8)
+	viewport.Parent = parent
+
+	if not template or not template:IsA("Model") then
+		return viewport
+	end
+	local model = template:Clone()
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BaseScript") then
+			descendant:Destroy()
+		elseif descendant:IsA("BasePart") then
+			descendant.Anchored = true
+		end
+	end
+	model.Parent = viewport
+
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	local pivot = model:GetPivot()
+	local direction = (pivot.LookVector * 0.85 + pivot.RightVector * 0.45 + Vector3.new(0, 0.35, 0)).Unit
+	local biggest = math.max(boxSize.X, boxSize.Y, boxSize.Z)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 40
+	camera.CFrame = CFrame.lookAt(boxCFrame.Position + direction * biggest * 1.55, boxCFrame.Position)
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+	return viewport
+end
+
+return UITheme
 ]]></ProtectedString></Properties></Item></Item></roblox>

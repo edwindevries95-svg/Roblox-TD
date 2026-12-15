@@ -5,17 +5,18 @@
 	Het scherm "Jouw team": kies welke Guardians (maximaal 5) je meeneemt naar het potje.
 	Openen: de knop "Team" linksboven (alleen in de lobby) of E bij de Teamzuil.
 
-	- Bovenin: je 5 plekken. Klik op een plek om die Guardian eruit te halen.
-	- Daaronder: alle Guardians. Kleur van de rand = rarity. Grijs = nog niet in bezit
-	  (die vind je in kisten). Klik op een Guardian om hem toe te voegen of weg te halen,
-	  en om zijn uitleg te lezen.
+	- Bovenin: je 5 plekken, met het 3D-model. Klik op een plek om die Guardian eruit te halen.
+	- Daaronder: alle Guardians als kaarten met 3D-model. Kleur van de rand = rarity.
+	  Groen vinkje = in je team. Donker met slotje-tekst = nog niet in bezit (die vind je in
+	  kisten). Klik op een Guardian om hem toe te voegen of weg te halen, en om zijn uitleg
+	  te lezen.
 	- "Opslaan" stuurt het team naar de server (Remotes > ProfileRequest "SetLoadout").
 	  De server controleert of je de Guardians hebt en of je in de lobby bent.
 
 	Er is steeds maar één scherm tegelijk open: dat regelt het lokale speler-attribuut
 	OpenPanel ("Loadout" of "Shop"). Alleen op de client, de server ziet het niet.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
@@ -26,20 +27,22 @@ local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
 local PANEL_NAME = "Loadout"
-local PANEL_COLOR = Color3.fromRGB(24, 20, 36)
-local CARD_COLOR = Color3.fromRGB(40, 32, 60)
-local CARD_LOCKED_COLOR = Color3.fromRGB(32, 30, 38)
-local CARD_IN_TEAM_COLOR = Color3.fromRGB(70, 110, 80)
-local SAVE_COLOR = Color3.fromRGB(60, 170, 100)
-local CLOSE_COLOR = Color3.fromRGB(90, 90, 110)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local MUTED_COLOR = Color3.fromRGB(150, 150, 160)
-local GOOD_COLOR = Color3.fromRGB(110, 230, 140)
-local BAD_COLOR = Color3.fromRGB(240, 100, 100)
+local PANEL_WIDTH = 700
+local PANEL_HEIGHT = 540
+local CARD_COLOR = Color3.fromRGB(62, 52, 100)
+local CARD_LOCKED_COLOR = Color3.fromRGB(36, 33, 48)
+local CARD_IN_TEAM_COLOR = Color3.fromRGB(60, 140, 90)
+local SAVE_COLOR = UITheme.ButtonColors.Green
+local CLOSE_COLOR = UITheme.ButtonColors.Gray
+local TEXT_COLOR = UITheme.Colors.Text
+local MUTED_COLOR = UITheme.Colors.Muted
+local GOOD_COLOR = UITheme.Colors.Good
+local BAD_COLOR = UITheme.Colors.Bad
 
 local LoadoutController = {}
 
@@ -53,6 +56,8 @@ local saveButton: TextButton
 
 local draft: { string } = {}
 local cards: { [string]: TextButton } = {}
+local templatesFolder: Instance? = nil
+local panelScale: UIScale
 local saving = false
 
 --------------------------------------------------------------------------------
@@ -60,44 +65,30 @@ local saving = false
 --------------------------------------------------------------------------------
 
 local function corner(parent: Instance, radius: number?)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius or 8)
-	c.Parent = parent
+	UITheme.Corner(parent, radius)
 end
 
-local function stroke(parent: Instance, color: Color3, thickness: number?)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thickness or 2
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
+local function stroke(parent: Instance, color: Color3, thickness: number?): UIStroke
+	return UITheme.Stroke(parent, color, thickness or 2.5)
 end
 
+-- Zonder lettertype: een titel (krachtig lettertype met rand). Met lettertype: gewone tekst.
 local function label(parent: Instance, text: string, size: number, font: Enum.Font?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Font = font or Enum.Font.GothamBold
-	l.TextSize = size
-	l.TextColor3 = TEXT_COLOR
-	l.TextWrapped = true
-	l.Text = text
-	l.Parent = parent
-	return l
+	if font then
+		return UITheme.Text(parent, text, size, TEXT_COLOR, font)
+	end
+	return UITheme.Title(parent, text, size, TEXT_COLOR)
 end
 
 local function button(parent: Instance, text: string, color: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 16
-	b.TextColor3 = TEXT_COLOR
-	b.TextWrapped = true
-	b.Text = text
-	b.AutoButtonColor = true
-	b.Parent = parent
-	corner(b)
-	return b
+	return UITheme.Button(parent, text, color, 17)
+end
+
+-- Het 3D-model van een Guardian in een kaart of plek.
+local function modelView(parent: Instance, guardianId: string): ViewportFrame
+	local config = GuardianConfig.Guardians[guardianId]
+	local template = if config and templatesFolder then templatesFolder:FindFirstChild(config.ModelName) else nil
+	return UITheme.ModelView(parent, template)
 end
 
 local function rarityColor(guardianId: string): Color3
@@ -175,16 +166,28 @@ function refresh()
 	for slot = 1, ProfileConfig.LoadoutSize do
 		local guardianId = draft[slot]
 		local config = guardianId and GuardianConfig.Guardians[guardianId]
-		local slotButton = button(slotsFrame, if config then config.DisplayName else "leeg", if config then CARD_IN_TEAM_COLOR else CARD_LOCKED_COLOR)
+		local slotButton = button(slotsFrame, "", if config then CARD_COLOR else CARD_LOCKED_COLOR)
 		slotButton.LayoutOrder = slot
-		slotButton.Size = UDim2.fromOffset(112, 48)
-		slotButton.TextSize = 14
+		slotButton.Size = UDim2.fromOffset(112, 96)
 		if config then
-			stroke(slotButton, rarityColor(guardianId))
+			local slotStroke = slotButton:FindFirstChildOfClass("UIStroke")
+			if slotStroke then
+				slotStroke.Color = rarityColor(guardianId)
+			end
+			local view = modelView(slotButton, guardianId)
+			view.Position = UDim2.fromOffset(4, 2)
+			view.Size = UDim2.new(1, -8, 0, 70)
+			local name = label(slotButton, config.DisplayName, 13)
+			name.Position = UDim2.new(0, 2, 1, -24)
+			name.Size = UDim2.new(1, -4, 0, 20)
+			name.TextScaled = true
+			name.TextWrapped = false
 			slotButton.Activated:Connect(function()
 				toggle(guardianId)
 			end)
 		else
+			slotButton.Text = string.format("Plek %d\nleeg", slot)
+			slotButton.TextSize = 15
 			slotButton.TextColor3 = MUTED_COLOR
 		end
 	end
@@ -193,7 +196,18 @@ function refresh()
 		local owned = ProfileController.Owns(guardianId)
 		local inTeam = table.find(draft, guardianId) ~= nil
 		card.BackgroundColor3 = if inTeam then CARD_IN_TEAM_COLOR elseif owned then CARD_COLOR else CARD_LOCKED_COLOR
-		card.TextColor3 = if owned then TEXT_COLOR else MUTED_COLOR
+		local view = card:FindFirstChild("ModelView") :: ViewportFrame?
+		if view then
+			view.ImageColor3 = if owned then Color3.new(1, 1, 1) else Color3.fromRGB(40, 40, 50)
+		end
+		local check = card:FindFirstChild("InTeam") :: TextLabel?
+		if check then
+			check.Visible = inTeam
+		end
+		local locked = card:FindFirstChild("Locked") :: TextLabel?
+		if locked then
+			locked.Visible = not owned
+		end
 	end
 	local changed = profile ~= nil and not sameList(draft, profile.Loadout)
 	saveButton.Text = if changed then "Opslaan" else "Opgeslagen"
@@ -213,7 +227,11 @@ function LoadoutController.Open()
 	showMessage(if profile then "Klik op een Guardian om hem toe te voegen of weg te halen." else "Je gegevens worden nog geladen...")
 	detailLabel.Text = ""
 	player:SetAttribute("OpenPanel", PANEL_NAME)
+	local wasVisible = panel.Visible
 	panel.Visible = true
+	if not wasVisible then
+		UITheme.Pop(panel, panelScale.Scale)
+	end
 	refresh()
 end
 
@@ -242,16 +260,17 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "Loadout"
 	screenGui.ResetOnSpawn = false
 	screenGui.DisplayOrder = 5
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
-	teamButton = button(screenGui, "Team", Color3.fromRGB(60, 120, 90))
+	teamButton = button(screenGui, "Team", UITheme.ButtonColors.Green)
 	teamButton.Name = "TeamButton"
-	teamButton.Position = UDim2.fromOffset(16, 60)
-	teamButton.Size = UDim2.fromOffset(110, 40)
-	teamButton.TextSize = 18
+	teamButton.Position = UDim2.fromOffset(16, 12)
+	teamButton.Size = UDim2.fromOffset(120, 46)
+	teamButton.TextSize = 22
 	teamButton.Activated:Connect(function()
 		if panel.Visible then
 			LoadoutController.Close()
@@ -264,23 +283,17 @@ local function buildGui()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(660, 470)
-	panel.BackgroundColor3 = PANEL_COLOR
-	panel.BackgroundTransparency = 0.05
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 	panel.Visible = false
 	panel.Parent = screenGui
-	corner(panel, 12)
-	stroke(panel, Color3.fromRGB(80, 220, 150))
-	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MaxSize = Vector2.new(660, 470)
-	sizeLimit.Parent = panel
-	local scale = Instance.new("UIScale")
-	scale.Parent = panel
+	UITheme.StylePanel(panel, Color3.fromRGB(80, 220, 150))
+	local scale = UITheme.GetScale(panel)
+	panelScale = scale
 	local function fitScreen()
 		local camera = workspace.CurrentCamera
 		if camera then
 			local viewport = camera.ViewportSize
-			scale.Scale = math.min(1, (viewport.X - 20) / 660, (viewport.Y - 20) / 470)
+			scale.Scale = math.min(1, (viewport.X - 20) / PANEL_WIDTH, (viewport.Y - 20) / PANEL_HEIGHT)
 		end
 	end
 	fitScreen()
@@ -288,14 +301,15 @@ local function buildGui()
 		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 	end
 
-	local title = label(panel, "Jouw team", 24)
-	title.Position = UDim2.fromOffset(0, 10)
-	title.Size = UDim2.new(1, 0, 0, 30)
+	local title = label(panel, "Jouw team", 32)
+	title.TextColor3 = Color3.fromRGB(120, 240, 170)
+	title.Position = UDim2.fromOffset(0, 8)
+	title.Size = UDim2.new(1, 0, 0, 36)
 
 	slotsFrame = Instance.new("Frame")
 	slotsFrame.BackgroundTransparency = 1
-	slotsFrame.Position = UDim2.fromOffset(20, 48)
-	slotsFrame.Size = UDim2.new(1, -40, 0, 52)
+	slotsFrame.Position = UDim2.fromOffset(20, 50)
+	slotsFrame.Size = UDim2.new(1, -40, 0, 100)
 	slotsFrame.Parent = panel
 	local slotsLayout = Instance.new("UIListLayout")
 	slotsLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -306,15 +320,22 @@ local function buildGui()
 
 	cardsFrame = Instance.new("ScrollingFrame")
 	cardsFrame.BackgroundTransparency = 1
-	cardsFrame.Position = UDim2.fromOffset(20, 110)
-	cardsFrame.Size = UDim2.new(1, -40, 0, 210)
+	cardsFrame.Position = UDim2.fromOffset(20, 162)
+	cardsFrame.Size = UDim2.new(1, -40, 0, 230)
+	cardsFrame.ScrollBarImageColor3 = UITheme.Colors.Gold
 	cardsFrame.ScrollBarThickness = 6
 	cardsFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	cardsFrame.CanvasSize = UDim2.new()
 	cardsFrame.Parent = panel
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(116, 62)
-	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.CellSize = UDim2.fromOffset(98, 108)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	-- Ruimte zodat de veer-animatie en de randen niet afgeknipt worden.
+	local gridPadding = Instance.new("UIPadding")
+	gridPadding.PaddingTop = UDim.new(0, 6)
+	gridPadding.PaddingLeft = UDim.new(0, 6)
+	gridPadding.PaddingBottom = UDim.new(0, 6)
+	gridPadding.Parent = cardsFrame
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = cardsFrame
 
@@ -322,11 +343,38 @@ local function buildGui()
 		local config = GuardianConfig.Guardians[guardianId]
 		if config then
 			local rarity = GuardianConfig.Rarities[config.Rarity]
-			local card = button(cardsFrame, string.format("%s\n%s", config.DisplayName, rarity and rarity.DisplayName or ""), CARD_COLOR)
+			local card = button(cardsFrame, "", CARD_COLOR)
 			card.Name = guardianId
 			card.LayoutOrder = order
-			card.TextSize = 14
-			stroke(card, rarityColor(guardianId))
+			local cardStroke = card:FindFirstChildOfClass("UIStroke")
+			if cardStroke then
+				cardStroke.Color = rarityColor(guardianId)
+			end
+			local view = modelView(card, guardianId)
+			view.Position = UDim2.fromOffset(4, 4)
+			view.Size = UDim2.new(1, -8, 0, 62)
+			local name = label(card, config.DisplayName, 13)
+			name.Position = UDim2.new(0, 2, 0, 66)
+			name.Size = UDim2.new(1, -4, 0, 18)
+			name.TextScaled = true
+			name.TextWrapped = false
+			local rarityLabel = label(card, rarity and rarity.DisplayName or "", 12, UITheme.Fonts.Body)
+			rarityLabel.TextColor3 = rarityColor(guardianId)
+			rarityLabel.Position = UDim2.new(0, 2, 0, 84)
+			rarityLabel.Size = UDim2.new(1, -4, 0, 16)
+			local check = label(card, "IN TEAM", 12)
+			check.Name = "InTeam"
+			check.TextColor3 = Color3.fromRGB(140, 255, 170)
+			check.Position = UDim2.fromOffset(4, 2)
+			check.Size = UDim2.new(1, -8, 0, 16)
+			check.TextXAlignment = Enum.TextXAlignment.Left
+			check.Visible = false
+			local locked = label(card, "In kisten", 13)
+			locked.Name = "Locked"
+			locked.TextColor3 = MUTED_COLOR
+			locked.Position = UDim2.fromOffset(4, 26)
+			locked.Size = UDim2.new(1, -8, 0, 18)
+			locked.Visible = false
 			card.Activated:Connect(function()
 				toggle(guardianId)
 			end)
@@ -335,23 +383,23 @@ local function buildGui()
 	end
 
 	detailLabel = label(panel, "", 15, Enum.Font.Gotham)
-	detailLabel.Position = UDim2.fromOffset(20, 328)
+	detailLabel.Position = UDim2.fromOffset(20, 400)
 	detailLabel.Size = UDim2.new(1, -40, 0, 64)
 	detailLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailLabel.TextYAlignment = Enum.TextYAlignment.Top
 
-	messageLabel = label(panel, "", 15)
-	messageLabel.Position = UDim2.fromOffset(20, 394)
+	messageLabel = label(panel, "", 15, UITheme.Fonts.Body)
+	messageLabel.Position = UDim2.fromOffset(20, 462)
 	messageLabel.Size = UDim2.new(1, -40, 0, 22)
 
 	saveButton = button(panel, "Opslaan", SAVE_COLOR)
-	saveButton.Position = UDim2.new(0.5, -170, 1, -50)
-	saveButton.Size = UDim2.fromOffset(160, 38)
+	saveButton.Position = UDim2.new(0.5, -170, 1, -52)
+	saveButton.Size = UDim2.fromOffset(160, 42)
 	saveButton.Activated:Connect(save)
 
 	local closeButton = button(panel, "Sluiten", CLOSE_COLOR)
-	closeButton.Position = UDim2.new(0.5, 10, 1, -50)
-	closeButton.Size = UDim2.fromOffset(160, 38)
+	closeButton.Position = UDim2.new(0.5, 10, 1, -52)
+	closeButton.Size = UDim2.fromOffset(160, 42)
 	closeButton.Activated:Connect(LoadoutController.Close)
 end
 
@@ -360,6 +408,7 @@ end
 --------------------------------------------------------------------------------
 
 function LoadoutController.Init()
+	templatesFolder = ReplicatedStorage:WaitForChild("GuardianTemplates", 10)
 	buildGui()
 
 	local function refreshLocation()

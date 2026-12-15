@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "de tests kloppen". Fase 3 afronden (15 waves, 4 nieuwe vijanden, balans), kisten en team getest.
 - 14-12-2026: stap F getest door de eigenaar: lobby, wereld kiezen, map met pad, potje tot Defeat in wave 5 en terug naar de lobby. Geen foutmeldingen in de Output. Guardians schieten (BUG-005).
 - 14-12-2026: BUG-001 en BUG-003 getest en goedgekeurd (testpad 360 studs, wave 1).
 - 14-12-2026: BUG-002 getest en goedgekeurd (`Anchored` staat aan op vijanden tijdens Play).
@@ -50,6 +51,17 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Gelikte UI** (eigenaar 15-12-2026: "zo gelikt als de grote Tower Defense-games, maar niet hetzelfde"). Alleen client-scripts; de server is niet veranderd.
+  - Nieuw: `StarterPlayerScripts > UI > UITheme` (ModuleScript): één stijl voor alle panelen, knoppen, tekst, kristal-iconen, balken en animaties.
+  - HUD: levensbalk en Essence linksboven, "WAVE 6 / 15" met voortgangsbalk en aantal vijanden bovenin, Coins rechtsboven. Getallen lopen op. Rode flits als de basis schade krijgt.
+  - Grote aankondiging bij iedere wave: nieuwe vijand, elite, rustwave of laatste wave.
+  - Uitslagscherm "OVERWINNING!" of "VERLOREN" met de beloning die optelt.
+  - Kaarten onderin met het 3D-model van de Guardian, prijs, aantal geplaatst (bijv. 2/6) en sneltoetsen 1-5. Te duur = grijs. Het voorbeeldmodel kleurt groen of rood.
+  - Upgradepaneel: naam in rarity-kleur, upgrade-bolletjes, en wat de volgende upgrade oplevert ("Schade 15 → 18").
+  - Boven vijanden: eigen levensbalk (en schildbalk), zwevende schadegetallen (wit, lichtblauw voor schild, oranje voor vuur), glasscherven bij een kill met "+beloning". Elites krijgen een grote balk met naam.
+  - Een ring en vonken bij plaatsen, gouden vonken en "UPGRADE!" bij een upgrade.
+  - Kistenhoek en Team in dezelfde stijl. Team-kaarten met 3D-model. Bij een kist schudt eerst een kristal, daarna verschijnt de Guardian met draaiende lichtstralen.
+  - Getest met een nieuwe nagebootste client: alle 7 controllers starten en een heel potje wordt doorlopen. Die test controleert ook elke klasse, eigenschap en elk type tegen de officiële Roblox-lijst. Daarnaast `luau-compile`. **Nog niet getest in Roblox Studio.**
 - **Fase 3 afronden: 15 waves en 4 nieuwe vijanden** (eigenaar: "ga maar verder", 14-12-2026; gebouwd zonder dat de vorige updates al in Studio getest zijn).
   - **Prism Sentinel** (vanaf wave 6): schild dat eerst kapot moet (lichtblauwe gloed); slows en stuns werken half zolang het schild er is. Executie (Vesper) werkt niet door het schild.
   - **Mossmender** (vanaf wave 8): geneest 4% per seconde na 2 s zonder schade. Vuur (Lavahamer, Ignar en zijn lava) houdt dat 4 s tegen.

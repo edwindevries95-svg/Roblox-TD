@@ -23,6 +23,16 @@
 	Vijanden met een schild (attribuut Shield > 0, Prism Sentinel) krijgen een lichtblauwe gloed.
 	Remotes > EnemyEffect("Slam", positie, straal): een donkerpaarse schokgolf (Colossus).
 	Guardians met het attribuut Disabled (door die schokgolf) worden grijs tot ze weer werken.
+
+	Extra feedback (alleen op dit scherm, de server weet er niets van):
+	- Boven iedere vijand een eigen levensbalk (groen → geel → rood) met een lichtblauwe
+	  balk voor het schild. Elites (Colossus) krijgen een grotere balk met hun naam.
+	  De standaard Roblox-balk wordt verborgen.
+	- Schadegetallen die omhoog zweven. Per vijand opgeteld per 0,2 s, zodat het niet
+	  te druk wordt (maximaal 30 tegelijk). Wit = schade, lichtblauw = schild, oranje = vuur.
+	- Een vijand die doodgaat, spat uit elkaar in glasscherven, met "+beloning" in paars.
+	- Een nieuwe Guardian landt met een ring en vonken in de kleur van zijn rarity.
+	- Een upgrade geeft gouden vonken en de tekst "UPGRADE!".
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -31,6 +41,8 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("WaveConfig"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local PROJECTILE_SPEED = 70 -- studs per seconde (niet te snel, zodat je de pijl ziet vliegen)
 local DEFAULT_COLOR = Color3.fromRGB(190, 90, 255)
@@ -38,6 +50,12 @@ local SLOW_TINT = Color3.fromRGB(120, 180, 255)
 local SHIELD_COLOR = Color3.fromRGB(150, 230, 255)
 local SLAM_COLOR = Color3.fromRGB(110, 40, 160)
 local DISABLED_COLOR = Color3.fromRGB(90, 90, 100)
+local BURN_COLOR = Color3.fromRGB(255, 150, 60)
+local HEALTH_HIGH = Color3.fromRGB(90, 230, 110)
+local HEALTH_MID = Color3.fromRGB(255, 210, 60)
+local HEALTH_LOW = Color3.fromRGB(255, 70, 80)
+local MAX_FLOATING_TEXTS = 30 -- maximaal zoveel schadegetallen tegelijk in beeld
+local DAMAGE_FLUSH_TIME = 0.2 -- schade per vijand wordt zo lang opgeteld
 
 local VFXController = {}
 
@@ -263,11 +281,252 @@ local function onGuardianFired(model, from, to)
 	end
 end
 
+--------------------------------------------------------------------------------
+-- Zwevende tekst, glasscherven, levensbalken
+--------------------------------------------------------------------------------
+
+local floatingTexts = 0
+
+-- Tekst die op een plek in de wereld verschijnt, omhoog zweeft en vervaagt.
+local function floatingText(position: Vector3, text: string, color: Color3, size: number, rise: number?, duration: number?)
+	if floatingTexts >= MAX_FLOATING_TEXTS then
+		return
+	end
+	floatingTexts += 1
+	local lifetime = duration or 0.8
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "FloatingText"
+	attachment.Parent = Workspace.Terrain
+	attachment.WorldPosition = position
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(160, 44)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 180
+	billboard.Parent = attachment
+
+	local label = UITheme.Title(billboard, text, size, color)
+	label.Size = UDim2.fromScale(1, 1)
+	UITheme.Pop(label)
+	TweenService:Create(billboard, TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		StudsOffsetWorldSpace = Vector3.new(0, rise or 2.5, 0),
+	}):Play()
+	task.delay(lifetime * 0.55, function()
+		local fade = TweenInfo.new(lifetime * 0.45)
+		TweenService:Create(label, fade, { TextTransparency = 1 }):Play()
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			TweenService:Create(stroke, fade, { Transparency = 1 }):Play()
+		end
+	end)
+	task.delay(lifetime, function()
+		attachment:Destroy()
+		floatingTexts -= 1
+	end)
+end
+
+-- Een vijand spat uit elkaar in een paar glasscherven ("Gebroken glas en licht").
+local function shatter(position: Vector3, color: Color3)
+	local random = Random.new()
+	for _ = 1, 6 do
+		local shard = makeEffectPart("Shard", Vector3.new(random:NextNumber(0.3, 0.7), random:NextNumber(0.5, 1.1), 0.15), color)
+		shard.Material = Enum.Material.Glass
+		shard.Transparency = 0.15
+		local start = CFrame.new(position) * CFrame.Angles(random:NextNumber(0, 6.28), random:NextNumber(0, 6.28), 0)
+		shard.CFrame = start
+		shard.Parent = Workspace
+		local direction = Vector3.new(random:NextNumber(-1, 1), random:NextNumber(0.4, 1.2), random:NextNumber(-1, 1)).Unit
+		TweenService:Create(shard, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(position + direction * random:NextNumber(2.5, 4.5)) * CFrame.Angles(random:NextNumber(0, 6.28), random:NextNumber(0, 6.28), 0),
+			Transparency = 1,
+			Size = shard.Size * 0.4,
+		}):Play()
+		destroyAfter(shard, 0.55)
+	end
+	-- Een korte lichtflits in het midden.
+	local flash = makeEffectPart("ShatterFlash", Vector3.new(1, 1, 1), UITheme.Lighten(color, 0.5))
+	flash.Shape = Enum.PartType.Ball
+	flash.Transparency = 0.3
+	flash.CFrame = CFrame.new(position)
+	flash.Parent = Workspace
+	TweenService:Create(flash, TweenInfo.new(0.2), { Size = Vector3.new(3.5, 3.5, 3.5), Transparency = 1 }):Play()
+	destroyAfter(flash, 0.2)
+end
+
+local function isElite(typeKey: string?): boolean
+	local stats = typeKey and WaveConfig.EnemyTypes[typeKey]
+	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil)
+end
+
+local function healthColor(fraction: number): Color3
+	if fraction > 0.5 then
+		return HEALTH_MID:Lerp(HEALTH_HIGH, (fraction - 0.5) * 2)
+	end
+	return HEALTH_LOW:Lerp(HEALTH_MID, fraction * 2)
+end
+
+-- Opgetelde schade per vijand, wordt iedere DAMAGE_FLUSH_TIME getoond.
+type PendingDamage = { Health: number, Shield: number, Burning: boolean, Root: BasePart, Top: number }
+local pendingDamage: { [Model]: PendingDamage } = {}
+
+-- Levensbalk, schadegetallen en scherven voor één vijand.
+local function setupEnemyFeedback(model: Model)
+	local humanoid = model:WaitForChild("Humanoid", 5) :: Humanoid?
+	local root = (model.PrimaryPart or model:WaitForChild("HumanoidRootPart", 5)) :: BasePart?
+	if not humanoid or not root or not model.Parent then
+		return
+	end
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	local top = boxCFrame.Position.Y + boxSize.Y / 2 - root.Position.Y
+	local typeKey = model:GetAttribute("EnemyType")
+	local elite = isElite(typeKey)
+	local mainColor = DEFAULT_COLOR
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.Transparency < 1 then
+			mainColor = part.Color
+			break
+		end
+	end
+
+	-- De balk: in studs, zodat hij met de afstand meeschaalt.
+	local width = if elite then 9 else math.clamp(boxSize.X * 1.3, 3, 6)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "HealthBar"
+	billboard.Adornee = root
+	billboard.Size = UDim2.new(width, 0, if elite then 1.6 else 0.5, 0)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, top + (if elite then 1.6 else 0.9), 0)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 220
+	billboard.Parent = model
+
+	local barHolder = Instance.new("Frame")
+	barHolder.AnchorPoint = Vector2.new(0, 1)
+	barHolder.Position = UDim2.fromScale(0, 1)
+	barHolder.Size = UDim2.fromScale(1, if elite then 0.45 else 1)
+	barHolder.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+	barHolder.BorderSizePixel = 0
+	barHolder.Parent = billboard
+	UITheme.Corner(barHolder, 6)
+	UITheme.Stroke(barHolder, UITheme.Colors.Outline, 1.5)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = HEALTH_HIGH
+	fill.BorderSizePixel = 0
+	fill.Parent = barHolder
+	UITheme.Corner(fill, 6)
+	UITheme.Gradient(fill, Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
+
+	local shieldFill: Frame? = nil
+	if model:GetAttribute("MaxShield") then
+		local shieldBar = Instance.new("Frame")
+		shieldBar.Size = UDim2.fromScale(1, 0.5)
+		shieldBar.BackgroundColor3 = SHIELD_COLOR
+		shieldBar.BorderSizePixel = 0
+		shieldBar.ZIndex = 2
+		shieldBar.Parent = barHolder
+		UITheme.Corner(shieldBar, 4)
+		shieldFill = shieldBar
+	end
+
+	if elite then
+		local nameLabel = UITheme.Title(billboard, (WaveConfig.EnemyTypes[typeKey] or {}).DisplayName or "", 16, Color3.fromRGB(255, 150, 210))
+		nameLabel.Size = UDim2.fromScale(1, 0.5)
+		nameLabel.TextScaled = true
+	end
+
+	local lastHealth = humanoid.Health
+	local lastShield = model:GetAttribute("Shield") or 0
+	local dead = false
+	local function pending(): PendingDamage
+		local entry = pendingDamage[model]
+		if not entry then
+			entry = { Health = 0, Shield = 0, Burning = false, Root = root, Top = top }
+			pendingDamage[model] = entry
+		end
+		return entry
+	end
+
+	local function updateBar()
+		local maxHealth = math.max(humanoid.MaxHealth, 1)
+		local fraction = math.clamp(humanoid.Health / maxHealth, 0, 1)
+		TweenService:Create(fill, TweenInfo.new(0.12), { Size = UDim2.fromScale(fraction, 1) }):Play()
+		fill.BackgroundColor3 = healthColor(fraction)
+		fill.Visible = fraction > 0.001
+		if shieldFill then
+			local maxShield = math.max(model:GetAttribute("MaxShield") or 1, 1)
+			local shieldFraction = math.clamp((model:GetAttribute("Shield") or 0) / maxShield, 0, 1)
+			shieldFill.Size = UDim2.fromScale(shieldFraction, 0.5)
+			shieldFill.Visible = shieldFraction > 0.001
+		end
+	end
+
+	humanoid.HealthChanged:Connect(function(health)
+		local lost = lastHealth - health
+		lastHealth = health
+		if lost > 0 then
+			local entry = pending()
+			entry.Health += lost
+			entry.Burning = model:GetAttribute("Burning") == true
+		end
+		updateBar()
+		if health <= 0 and not dead then
+			dead = true
+			billboard.Enabled = false
+			local position = root.Position
+			shatter(position, mainColor)
+			local reward = model:GetAttribute("RewardCash")
+			if type(reward) == "number" and reward > 0 then
+				floatingText(position + Vector3.new(0, top + 0.5, 0), "+" .. reward, UITheme.Colors.Essence, 20, 3, 1)
+			end
+		end
+	end)
+	model:GetAttributeChangedSignal("Shield"):Connect(function()
+		local shield = model:GetAttribute("Shield") or 0
+		local lost = lastShield - shield
+		lastShield = shield
+		if lost > 0 then
+			pending().Shield += lost
+		end
+		updateBar()
+	end)
+	model.AncestryChanged:Connect(function()
+		if not model.Parent then
+			pendingDamage[model] = nil
+		end
+	end)
+	updateBar()
+end
+
+-- Toont de opgetelde schade van alle vijanden als zwevende getallen.
+local function flushDamage()
+	local random = Random.new()
+	for model, entry in pairs(pendingDamage) do
+		local jitter = Vector3.new(random:NextNumber(-1, 1), 0, random:NextNumber(-1, 1))
+		local position = entry.Root.Position + Vector3.new(0, entry.Top + 0.3, 0) + jitter
+		if entry.Shield >= 0.5 then
+			floatingText(position, tostring(math.floor(entry.Shield + 0.5)), SHIELD_COLOR, 18)
+		end
+		if entry.Health >= 0.5 then
+			local amount = math.floor(entry.Health + 0.5)
+			local size = 18 + math.clamp(amount / 8, 0, 14)
+			floatingText(position + Vector3.new(0, 0.6, 0), tostring(amount), if entry.Burning then BURN_COLOR else Color3.new(1, 1, 1), size)
+		end
+		pendingDamage[model] = nil
+	end
+end
+
 -- Kleurt een vertraagde vijand blauw en zet de kleur terug als de slow voorbij is.
 local function watchEnemy(model: Instance)
 	if not model:IsA("Model") then
 		return
 	end
+	task.spawn(setupEnemyFeedback, model)
 	local originalColors: { [BasePart]: Color3 } = {}
 
 	local function update()
@@ -309,11 +568,50 @@ local function watchEnemy(model: Instance)
 	end
 end
 
+-- Ring en vonken als een Guardian geplaatst wordt, gouden vonken bij een upgrade.
+local function guardianGround(model: Model): Vector3
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	return Vector3.new(boxCFrame.Position.X, boxCFrame.Position.Y - boxSize.Y / 2 + 2, boxCFrame.Position.Z)
+end
+
+local function watchGuardianEffects(model: Model, isNew: boolean)
+	local function rarityColor(): Color3
+		local base = GuardianConfig.Guardians[model:GetAttribute("GuardianId") or ""]
+		local rarity = base and GuardianConfig.Rarities[base.Rarity]
+		return if rarity then rarity.Color else UITheme.Colors.Gold
+	end
+	if isNew then
+		-- De server zet GuardianId net na het toevoegen; even wachten.
+		task.defer(function()
+			if not model.Parent then
+				return
+			end
+			local color = rarityColor()
+			local ground = guardianGround(model)
+			pulse(ground, 6, color)
+			harvest(ground, color)
+		end)
+	end
+	local lastLevel = model:GetAttribute("Level") or 0
+	model:GetAttributeChangedSignal("Level"):Connect(function()
+		local level = model:GetAttribute("Level") or 0
+		if level > lastLevel and model.Parent then
+			local ground = guardianGround(model)
+			harvest(ground + Vector3.new(0, 1, 0), UITheme.Colors.Gold)
+			pulse(ground, 4, UITheme.Colors.Gold)
+			local _, boxSize = model:GetBoundingBox()
+			floatingText(ground + Vector3.new(0, boxSize.Y, 0), "UPGRADE!", UITheme.Colors.Gold, 24, 3, 1.1)
+		end
+		lastLevel = level
+	end)
+end
+
 -- Een Guardian die door een grondslag is uitgeschakeld, wordt grijs.
-local function watchGuardian(model: Instance)
+local function watchGuardian(model: Instance, isNew: boolean?)
 	if not model:IsA("Model") then
 		return
 	end
+	watchGuardianEffects(model, isNew == true)
 	local highlight: Highlight? = nil
 	local function update()
 		if model:GetAttribute("Disabled") == true then
@@ -351,13 +649,25 @@ function VFXController.Init()
 	end)
 	task.spawn(function()
 		local guardians = Workspace:WaitForChild("ActiveGuardians")
-		guardians.ChildAdded:Connect(watchGuardian)
+		guardians.ChildAdded:Connect(function(child)
+			watchGuardian(child, true)
+		end)
 		for _, child in ipairs(guardians:GetChildren()) do
-			watchGuardian(child)
+			watchGuardian(child, false)
 		end
 	end)
 
 	task.spawn(function()
+		-- Schadegetallen iedere DAMAGE_FLUSH_TIME tonen.
+		local elapsed = 0
+		RunService.Heartbeat:Connect(function(deltaTime)
+			elapsed += deltaTime
+			if elapsed >= DAMAGE_FLUSH_TIME then
+				elapsed = 0
+				flushDamage()
+			end
+		end)
+
 		local enemies = Workspace:WaitForChild("ActiveEnemies")
 		enemies.ChildAdded:Connect(watchEnemy)
 		for _, child in ipairs(enemies:GetChildren()) do

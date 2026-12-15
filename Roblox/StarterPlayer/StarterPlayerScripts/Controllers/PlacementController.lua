@@ -4,24 +4,28 @@
 
 	Guardians plaatsen vanaf de client (GDD hoofdstuk 15 en 16).
 
-	1. Onderin staat per Guardian uit je team een knop met naam en prijs (rand in de kleur
-	   van de rarity). Je team stel je samen in de lobby (LoadoutController).
-	2. Klik je op een knop, dan volgt een doorzichtig voorbeeld met range-cirkel je muis.
-	   Groen = de plek lijkt goed, rood = de plek is niet goed of je hebt te weinig Essence.
+	1. Onderin staat per Guardian uit je team een kaart: het 3D-model, de naam, de prijs,
+	   hoeveel je er hebt staan (bijvoorbeeld 2/6) en de sneltoets (1-5). Rand en verloop
+	   in de kleur van de rarity. Te duur = grijs. Je team stel je samen in de lobby
+	   (LoadoutController).
+	2. Klik je op een kaart (of druk je op 1-5), dan volgt een doorzichtig voorbeeld met
+	   range-cirkel je muis. Groen = de plek lijkt goed, rood = de plek is niet goed of je
+	   hebt te weinig Essence.
 	3. Klik op de grond: de client vraagt de server om te plaatsen (Remotes > PlaceGuardian).
 	   De server controleert alles opnieuw en beslist. Het antwoord verschijnt in beeld.
-	4. Annuleren: druk op Q, of klik nog een keer op dezelfde knop.
+	4. Annuleren: druk op Q, of klik nog een keer op dezelfde kaart.
 
 	Op een telefoon of tablet: tik op de knop en tik daarna op de plek.
 
 	In de lobby (speler-attribuut Location = "Lobby") is de knoppenbalk verborgen.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8; dan verhuist de ScreenGui naar StarterGui.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -30,15 +34,16 @@ local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
 local ProfileController = require(script.Parent:WaitForChild("ProfileController"))
 local PathMath = require(ModulesFolder:WaitForChild("Util"):WaitForChild("PathMath"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
 local VALID_COLOR = Color3.fromRGB(80, 220, 120)
 local INVALID_COLOR = Color3.fromRGB(230, 70, 70)
-local BUTTON_COLOR = Color3.fromRGB(40, 32, 60)
-local BUTTON_SELECTED_COLOR = Color3.fromRGB(110, 70, 170)
 local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local TEXT_DISABLED_COLOR = Color3.fromRGB(150, 150, 160)
+local CARD_WIDTH = 104
+local CARD_HEIGHT = 128
+local HOTKEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five }
 local MESSAGE_TIME = 2.5 -- seconden
 local RAY_LENGTH = 1000 -- studs
 
@@ -47,8 +52,19 @@ local PlacementController = {}
 local templatesFolder: Instance
 local placeRemote: RemoteFunction
 local messageLabel: TextLabel
+local messageStroke: UIStroke
 local hintLabel: TextLabel
-local buttons: { [string]: TextButton } = {}
+-- Per Guardian de kaart en de onderdelen die verversen.
+type Card = {
+	Button: TextButton,
+	Stroke: UIStroke,
+	View: ViewportFrame,
+	Cost: TextLabel,
+	Count: TextLabel,
+	Lift: Frame,
+}
+local cards: { [string]: Card } = {}
+local cardOrder: { string } = {}
 local guardianBar: Frame
 
 -- Toestand tijdens het plaatsen
@@ -56,6 +72,7 @@ local selectedId: string? = nil
 local ghost: Model? = nil
 local ghostPivotHeight = 0
 local rangeCircle: Part? = nil
+local ghostHighlight: Highlight? = nil
 local pathPoints: { Vector3 } = {}
 local currentPosition: Vector3? = nil
 local busy = false
@@ -70,8 +87,9 @@ local function showMessage(text: string, color: Color3?)
 	messageToken += 1
 	local myToken = messageToken
 	messageLabel.Text = text
-	messageLabel.TextColor3 = color or TEXT_COLOR
+	messageStroke.Color = color or TEXT_COLOR
 	messageLabel.Visible = true
+	UITheme.Pop(messageLabel)
 	task.delay(MESSAGE_TIME, function()
 		if messageToken == myToken then
 			messageLabel.Visible = false
@@ -79,12 +97,42 @@ local function showMessage(text: string, color: Color3?)
 	end)
 end
 
+-- Hoeveel van deze Guardian heb ik nu staan?
+local function countPlaced(guardianId: string): number
+	local folder = Workspace:FindFirstChild("ActiveGuardians")
+	if not folder then
+		return 0
+	end
+	local count = 0
+	for _, model in ipairs(folder:GetChildren()) do
+		if model:GetAttribute("OwnerUserId") == player.UserId and model:GetAttribute("GuardianId") == guardianId then
+			count += 1
+		end
+	end
+	return count
+end
+
 local function refreshButtons()
 	local essence = player:GetAttribute("Essence") or 0
-	for guardianId, button in pairs(buttons) do
+	for guardianId, card in pairs(cards) do
 		local stats = GuardianConfig.Guardians[guardianId]
-		button.BackgroundColor3 = if guardianId == selectedId then BUTTON_SELECTED_COLOR else BUTTON_COLOR
-		button.TextColor3 = if essence >= stats.Cost then TEXT_COLOR else TEXT_DISABLED_COLOR
+		local rarity = GuardianConfig.Rarities[stats.Rarity]
+		local affordable = essence >= stats.Cost
+		local selected = guardianId == selectedId
+		local placed = countPlaced(guardianId)
+		local maxOnField = GuardianConfig.GetMaxOnField(guardianId)
+		local full = maxOnField ~= nil and placed >= maxOnField
+
+		card.View.ImageColor3 = if affordable and not full then Color3.new(1, 1, 1) else Color3.fromRGB(90, 90, 100)
+		card.Cost.TextColor3 = if affordable then TEXT_COLOR else UITheme.Colors.Bad
+		card.Count.Text = if maxOnField then string.format("%d/%d", placed, maxOnField) else tostring(placed)
+		card.Count.TextColor3 = if full then UITheme.Colors.Bad else UITheme.Colors.Muted
+		card.Stroke.Color = if selected then Color3.new(1, 1, 1) elseif rarity then rarity.Color else UITheme.Colors.Outline
+		card.Stroke.Thickness = if selected then 4 else 2.5
+		-- Geselecteerde kaart komt een stukje omhoog.
+		TweenService:Create(card.Button, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+			Position = UDim2.fromOffset(0, if selected then -14 else 0),
+		}):Play()
 	end
 	hintLabel.Visible = selectedId ~= nil
 end
@@ -167,6 +215,10 @@ local function updateFromRay(ray: Ray)
 	if not result then
 		currentPosition = nil
 		rangeCircle.Color = INVALID_COLOR
+		if ghostHighlight then
+			ghostHighlight.FillColor = INVALID_COLOR
+			ghostHighlight.OutlineColor = INVALID_COLOR
+		end
 		return
 	end
 
@@ -174,7 +226,12 @@ local function updateFromRay(ray: Ray)
 	ghost:PivotTo(CFrame.new(result.Position + Vector3.new(0, ghostPivotHeight, 0)))
 	-- Een cilinder ligt standaard op zijn zij; 90 graden draaien maakt hem plat op de grond.
 	rangeCircle.CFrame = CFrame.new(result.Position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	rangeCircle.Color = if looksValid(stats, result) then VALID_COLOR else INVALID_COLOR
+	local valid = looksValid(stats, result)
+	rangeCircle.Color = if valid then VALID_COLOR else INVALID_COLOR
+	if ghostHighlight then
+		ghostHighlight.FillColor = rangeCircle.Color
+		ghostHighlight.OutlineColor = rangeCircle.Color
+	end
 end
 
 local function stopPlacing()
@@ -188,6 +245,7 @@ local function stopPlacing()
 		ghost:Destroy()
 		ghost = nil
 	end
+	ghostHighlight = nil -- zit in de ghost en is daarmee ook weg
 	if rangeCircle then
 		rangeCircle:Destroy()
 		rangeCircle = nil
@@ -228,6 +286,13 @@ local function startPlacing(guardianId: string)
 		end
 	end
 	newGhost.Name = "PlacementGhost"
+	local newHighlight = Instance.new("Highlight")
+	newHighlight.FillColor = INVALID_COLOR
+	newHighlight.OutlineColor = INVALID_COLOR
+	newHighlight.FillTransparency = 0.65
+	newHighlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	newHighlight.Parent = newGhost
+	ghostHighlight = newHighlight
 	newGhost.Parent = Workspace
 	ghost = newGhost
 
@@ -236,7 +301,7 @@ local function startPlacing(guardianId: string)
 	circle.Shape = Enum.PartType.Cylinder
 	circle.Size = Vector3.new(0.2, stats.Range * 2, stats.Range * 2)
 	circle.Material = Enum.Material.Neon
-	circle.Transparency = 0.75
+	circle.Transparency = 0.7
 	circle.Anchored = true
 	circle.CanCollide = false
 	circle.CanQuery = false
@@ -284,43 +349,74 @@ end
 -- Scherm opbouwen
 --------------------------------------------------------------------------------
 
--- Maakt de knoppen opnieuw voor de Guardians in je team (ProfileController).
+-- Maakt de kaarten opnieuw voor de Guardians in je team (ProfileController).
 -- Zolang je profiel nog laadt, staan de starters er.
 local function rebuildButtons(loadout: { string })
-	for _, button in pairs(buttons) do
-		button:Destroy()
+	for _, card in pairs(cards) do
+		card.Lift:Destroy()
 	end
-	table.clear(buttons)
+	table.clear(cards)
+	table.clear(cardOrder)
 	if selectedId and not table.find(loadout, selectedId) then
 		stopPlacing()
 	end
 	for order, guardianId in ipairs(loadout) do
 		local stats = GuardianConfig.Guardians[guardianId]
 		if stats then
-			local button = Instance.new("TextButton")
-			button.Name = guardianId
-			button.LayoutOrder = order
-			button.Size = UDim2.fromOffset(140, 70)
-			button.BackgroundColor3 = BUTTON_COLOR
-			button.Font = Enum.Font.GothamBold
-			button.TextSize = 16
-			button.TextColor3 = TEXT_COLOR
-			button.Text = string.format("%s\n%d Essence", stats.DisplayName, stats.Cost)
-			button.TextWrapped = true
-			button.AutoButtonColor = true
-			button.Parent = guardianBar
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 8)
-			corner.Parent = button
 			local rarity = GuardianConfig.Rarities[stats.Rarity]
-			if rarity then
-				local stroke = Instance.new("UIStroke")
-				stroke.Color = rarity.Color
-				stroke.Thickness = 2
-				stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-				stroke.Parent = button
+			local rarityColor = if rarity then rarity.Color else UITheme.Colors.Muted
+
+			-- Een leeg vak in de lijst; de kaart zelf kan daarin omhoog schuiven.
+			local lift = Instance.new("Frame")
+			lift.Name = guardianId
+			lift.LayoutOrder = order
+			lift.Size = UDim2.fromOffset(CARD_WIDTH, CARD_HEIGHT)
+			lift.BackgroundTransparency = 1
+			lift.Parent = guardianBar
+
+			local button = Instance.new("TextButton")
+			button.Name = "Card"
+			button.Size = UDim2.fromScale(1, 1)
+			button.Text = ""
+			UITheme.StyleButton(button, Color3.new(1, 1, 1))
+			-- Verloop in de rarity-kleur: boven licht, onder donker.
+			local gradient = button:FindFirstChildOfClass("UIGradient")
+			if gradient then
+				gradient.Color = ColorSequence.new(UITheme.Darken(rarityColor, 0.25), UITheme.Darken(rarityColor, 0.8))
 			end
+			local stroke = button:FindFirstChildOfClass("UIStroke") :: UIStroke
+			stroke.Color = rarityColor
+			button.Parent = lift
+
+			local view = UITheme.ModelView(button, templatesFolder:FindFirstChild(stats.ModelName))
+			view.Position = UDim2.fromOffset(4, 6)
+			view.Size = UDim2.new(1, -8, 0, 70)
+
+			local name = UITheme.Title(button, stats.DisplayName, 13)
+			name.Position = UDim2.fromOffset(2, 74)
+			name.Size = UDim2.new(1, -4, 0, 18)
+			name.TextScaled = true
+			name.TextWrapped = false -- één regel; lange namen worden kleiner
+			local nameLimit = Instance.new("UITextSizeConstraint")
+			nameLimit.MaxTextSize = 15
+			nameLimit.Parent = name
+
+			local costPill, costLabel = UITheme.Pill(button, UITheme.Colors.Essence, CARD_WIDTH - 16, 26)
+			costPill.AnchorPoint = Vector2.new(0.5, 1)
+			costPill.Position = UDim2.new(0.5, 6, 1, -6)
+			costLabel.Text = tostring(stats.Cost)
+
+			local hotkey = UITheme.Title(button, tostring(order), 16, UITheme.Colors.Gold)
+			hotkey.Position = UDim2.fromOffset(6, 2)
+			hotkey.Size = UDim2.fromOffset(16, 20)
+			hotkey.TextXAlignment = Enum.TextXAlignment.Left
+			hotkey.Visible = UserInputService.KeyboardEnabled
+
+			local count = UITheme.Title(button, "", 13, UITheme.Colors.Muted)
+			count.AnchorPoint = Vector2.new(1, 0)
+			count.Position = UDim2.new(1, -6, 0, 3)
+			count.Size = UDim2.fromOffset(40, 18)
+			count.TextXAlignment = Enum.TextXAlignment.Right
 
 			button.Activated:Connect(function()
 				if selectedId == guardianId then
@@ -329,7 +425,8 @@ local function rebuildButtons(loadout: { string })
 					startPlacing(guardianId)
 				end
 			end)
-			buttons[guardianId] = button
+			cards[guardianId] = { Button = button, Stroke = stroke, View = view, Cost = costLabel, Count = count, Lift = lift }
+			table.insert(cardOrder, guardianId)
 		end
 	end
 	refreshButtons()
@@ -337,6 +434,7 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "Placement"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
@@ -344,8 +442,8 @@ local function buildGui()
 	local bar = Instance.new("Frame")
 	bar.Name = "GuardianBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
-	bar.Position = UDim2.new(0.5, 0, 1, -16)
-	bar.Size = UDim2.fromOffset(0, 70)
+	bar.Position = UDim2.new(0.5, 0, 1, -14)
+	bar.Size = UDim2.fromOffset(0, CARD_HEIGHT)
 	bar.AutomaticSize = Enum.AutomaticSize.X
 	bar.BackgroundTransparency = 1
 	bar.Parent = screenGui
@@ -353,37 +451,53 @@ local function buildGui()
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.Padding = UDim.new(0, 8)
+	layout.Padding = UDim.new(0, 10)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.Parent = bar
 
-	hintLabel = Instance.new("TextLabel")
+	-- Op een klein scherm (telefoon) wordt de balk kleiner.
+	local barScale = Instance.new("UIScale")
+	barScale.Parent = bar
+	local function fitScreen()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			local width = 5 * (CARD_WIDTH + 10) + 20
+			barScale.Scale = math.clamp(camera.ViewportSize.X / width, 0.6, 1)
+		end
+	end
+	fitScreen()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
+
+	hintLabel = UITheme.Title(screenGui, "", 16)
 	hintLabel.Name = "Hint"
 	hintLabel.AnchorPoint = Vector2.new(0.5, 1)
-	hintLabel.Position = UDim2.new(0.5, 0, 1, -96)
-	hintLabel.Size = UDim2.fromOffset(420, 24)
-	hintLabel.BackgroundTransparency = 1
-	hintLabel.Font = Enum.Font.Gotham
-	hintLabel.TextSize = 16
-	hintLabel.TextColor3 = TEXT_COLOR
-	hintLabel.TextStrokeTransparency = 0.5
+	hintLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 34)
+	hintLabel.Size = UDim2.fromOffset(460, 22)
 	hintLabel.Text = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-		then "Tik op de grond om te plaatsen. Tik de knop opnieuw om te stoppen."
+		then "Tik op de grond om te plaatsen. Tik de kaart opnieuw om te stoppen."
 		else "Klik op de grond om te plaatsen. Q = stoppen."
 	hintLabel.Visible = false
-	hintLabel.Parent = screenGui
 
-	messageLabel = Instance.new("TextLabel")
+	-- Melding van de server, als een pil met een gekleurde rand (groen = gelukt, rood = niet).
+	messageLabel = UITheme.Text(screenGui, "", 18, TEXT_COLOR, UITheme.Fonts.Title)
 	messageLabel.Name = "Message"
 	messageLabel.AnchorPoint = Vector2.new(0.5, 1)
-	messageLabel.Position = UDim2.new(0.5, 0, 1, -124)
-	messageLabel.Size = UDim2.fromOffset(420, 28)
-	messageLabel.BackgroundTransparency = 1
-	messageLabel.Font = Enum.Font.GothamBold
-	messageLabel.TextSize = 20
-	messageLabel.TextStrokeTransparency = 0.4
+	messageLabel.Position = UDim2.new(0.5, 0, 1, -CARD_HEIGHT - 62)
+	messageLabel.Size = UDim2.fromOffset(0, 36)
+	messageLabel.AutomaticSize = Enum.AutomaticSize.X
+	messageLabel.TextWrapped = false
+	messageLabel.BackgroundColor3 = UITheme.Colors.PanelBottom
+	messageLabel.BackgroundTransparency = 0.1
 	messageLabel.Visible = false
-	messageLabel.Parent = screenGui
+	UITheme.Corner(messageLabel, 18)
+	messageStroke = UITheme.Stroke(messageLabel, TEXT_COLOR, 2.5)
+	local messagePadding = Instance.new("UIPadding")
+	messagePadding.PaddingLeft = UDim.new(0, 16)
+	messagePadding.PaddingRight = UDim.new(0, 16)
+	messagePadding.Parent = messageLabel
 end
 
 --------------------------------------------------------------------------------
@@ -418,8 +532,34 @@ function PlacementController.Init()
 	player:GetAttributeChangedSignal("Location"):Connect(refreshLocation)
 	refreshLocation()
 
+	-- Aantal geplaatst (2/6) bijwerken als er een Guardian bij komt of weg gaat.
+	task.spawn(function()
+		local guardians = Workspace:WaitForChild("ActiveGuardians")
+		guardians.ChildAdded:Connect(function()
+			task.defer(refreshButtons) -- de server zet de attributen net na het toevoegen
+		end)
+		guardians.ChildRemoved:Connect(refreshButtons)
+		refreshButtons()
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if not selectedId or gameProcessed then
+		if gameProcessed then
+			return
+		end
+		-- Sneltoetsen 1-5: kaart kiezen (of nog een keer: stoppen).
+		local slot = table.find(HOTKEYS, input.KeyCode)
+		if slot and guardianBar.Visible then
+			local guardianId = cardOrder[slot]
+			if guardianId then
+				if selectedId == guardianId then
+					stopPlacing()
+				else
+					startPlacing(guardianId)
+				end
+			end
+			return
+		end
+		if not selectedId then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Q then

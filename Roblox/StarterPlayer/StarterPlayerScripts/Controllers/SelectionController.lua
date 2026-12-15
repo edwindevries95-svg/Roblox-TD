@@ -4,7 +4,9 @@
 
 	Klik op een van je eigen Guardians om hem te selecteren (GDD hoofdstuk 4 en 15).
 	Rechts verschijnt een paneel met:
-	- de stats (schade, range, snelheid, aantal doelen) en het upgrade-niveau
+	- de naam in de kleur van de rarity, de rol en het upgrade-niveau als bolletjes
+	- de stats (schade, range, snelheid, aantal doelen). Met een groen pijltje zie je wat
+	  de volgende upgrade oplevert (bijvoorbeeld "Schade 15 → 18").
 	- Upgrade (met prijs). Bij upgrade 3 kies je tussen pad A en pad B.
 	- Doel: wisselt tussen Eerste, Laatste, Sterkste, Zwakste en Dichtstbij
 	- Verkopen (met hoeveel je terugkrijgt)
@@ -14,7 +16,7 @@
 	ReplicatedStorage > Remotes > GuardianAction. De getallen in het paneel komen uit
 	dezelfde GuardianConfig die de server gebruikt.
 
-	Tijdelijke opmaak. De echte UI komt in Fase 8.
+	Opmaak via UITheme (StarterPlayerScripts > UI).
 ]]
 
 local Players = game:GetService("Players")
@@ -24,15 +26,15 @@ local Workspace = game:GetService("Workspace")
 
 local GuardianConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GuardianConfig"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
+local UITheme = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UITheme"))
 
 local player = Players.LocalPlayer
 
-local PANEL_COLOR = Color3.fromRGB(20, 18, 30)
-local BUTTON_COLOR = Color3.fromRGB(40, 32, 60)
-local SELL_COLOR = Color3.fromRGB(120, 40, 40)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local GOOD_COLOR = Color3.fromRGB(80, 220, 120)
-local BAD_COLOR = Color3.fromRGB(230, 70, 70)
+local TEXT_COLOR = UITheme.Colors.Text
+local GOOD_COLOR = UITheme.Colors.Good
+local BAD_COLOR = UITheme.Colors.Bad
+local PANEL_WIDTH = 290
+local PIP_EMPTY_COLOR = Color3.fromRGB(85, 75, 125)
 local RANGE_COLOR = Color3.fromRGB(200, 150, 255)
 local MESSAGE_TIME = 2.5
 
@@ -41,6 +43,9 @@ local SelectionController = {}
 local actionRemote: RemoteFunction
 local panel: Frame
 local titleLabel: TextLabel
+local subtitleLabel: TextLabel
+local pipsFrame: Frame
+local panelScale: UIScale
 local statsLabel: TextLabel
 local messageLabel: TextLabel
 local upgradeButton: TextButton
@@ -60,37 +65,37 @@ local messageToken = 0
 -- Hulpfuncties
 --------------------------------------------------------------------------------
 
-local function makeButton(parent: Instance, order: number, color: Color3): TextButton
-	local button = Instance.new("TextButton")
+local function makeButton(parent: Instance, order: number, color: string): TextButton
+	local button = UITheme.Button(parent, "", color, 17)
 	button.LayoutOrder = order
-	button.Size = UDim2.new(1, 0, 0, 36)
-	button.BackgroundColor3 = color
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 15
-	button.TextColor3 = TEXT_COLOR
-	button.TextWrapped = true
-	button.AutoButtonColor = true
-	button.Parent = parent
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = button
+	button.Size = UDim2.new(1, 0, 0, 42)
 	return button
 end
 
 local function makeLabel(parent: Instance, order: number, height: number, size: number): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = UITheme.Text(parent, "", size, TEXT_COLOR)
 	label.LayoutOrder = order
 	label.Size = UDim2.new(1, 0, 0, height)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Gotham
-	label.TextSize = size
-	label.TextColor3 = TEXT_COLOR
-	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Top
-	label.Text = ""
-	label.Parent = parent
 	return label
+end
+
+-- Een regel in het stats-blok: "Schade  15 → 18". Zonder volgende waarde alleen "Schade  15".
+local function statLine(name: string, now: number, nextValue: number?, suffix: string?, lowerIsBetter: boolean?): string
+	local unit = suffix or ""
+	local line = string.format('<font color="#B4AECB">%s</font>  <b>%s%s</b>', name, tostring(now), unit)
+	if nextValue and nextValue ~= now then
+		local better = if lowerIsBetter then nextValue < now else nextValue > now
+		local color = if better then "#5AE682" else "#FF6B6B"
+		line ..= string.format('  <font color="%s">→ %s%s</font>', color, tostring(nextValue), unit)
+	end
+	return line
+end
+
+-- Rondt af op 2 decimalen voor nette getallen in het paneel.
+local function tidy(value: number): number
+	return math.floor(value * 100 + 0.5) / 100
 end
 
 local function showMessage(text: string, color: Color3)
@@ -147,47 +152,70 @@ local function refreshPanel()
 	local stats = GuardianConfig.GetStats(guardianId, level, path)
 	local essence = player:GetAttribute("Essence") or 0
 
-	titleLabel.Text = string.format("%s  ·  upgrade %d/%d", base.DisplayName, level, GuardianConfig.MaxUpgrade)
-	local pathText = if path and base.Paths and base.Paths[path] then string.format("\nPad %s: %s", path, base.Paths[path].DisplayName) else ""
-	local extraText = ""
-	if stats.SplashRadius > 0 then
-		extraText ..= string.format("\nSplash-straal: %s studs", tostring(stats.SplashRadius))
-	end
-	if stats.SlowPercent > 0 then
-		extraText ..= string.format("\nVertraagt: %d%% voor %s s", stats.SlowPercent, tostring(stats.SlowDuration))
-	end
-	statsLabel.Text = string.format(
-		"Schade: %s\nRange: %s studs\nAanval elke %s s\nDoelen tegelijk: %d%s%s",
-		tostring(stats.Damage), tostring(stats.Range), tostring(stats.AttackInterval), stats.Targets, extraText, pathText
-	)
+	local rarity = GuardianConfig.Rarities[base.Rarity]
+	titleLabel.Text = base.DisplayName
+	titleLabel.TextColor3 = if rarity then rarity.Color else TEXT_COLOR
+	local pathName = if path and base.Paths and base.Paths[path] then string.format("  ·  Pad %s: %s", path, base.Paths[path].DisplayName) else ""
+	subtitleLabel.Text = string.format("%s  ·  %s%s", if rarity then rarity.DisplayName else "", base.Role or "", pathName)
 
-	-- Upgrade-knoppen
+	-- Upgrade-niveau als bolletjes (goud = gehaald).
+	for _, pip in ipairs(pipsFrame:GetChildren()) do
+		if pip:IsA("Frame") then
+			local pipLevel = pip.LayoutOrder
+			pip.BackgroundColor3 = if pipLevel <= level then UITheme.Colors.Gold else PIP_EMPTY_COLOR
+		end
+	end
+
 	local nextLevel = level + 1
 	local choosingPath = nextLevel == GuardianConfig.PathChoiceLevel and base.Paths ~= nil
 	local cost = GuardianConfig.GetUpgradeCost(guardianId, nextLevel)
+	-- Wat de volgende upgrade oplevert (niet bij een padkeuze: die staat op de knoppen).
+	local nextStats = nil
+	if cost and nextLevel <= GuardianConfig.MaxUpgrade and not choosingPath then
+		local ok, result = pcall(GuardianConfig.GetStats, guardianId, nextLevel, path)
+		if ok then
+			nextStats = result
+		end
+	end
+
+	local lines = {
+		statLine("Schade", tidy(stats.Damage), nextStats and tidy(nextStats.Damage)),
+		statLine("Range", tidy(stats.Range), nextStats and tidy(nextStats.Range), " studs"),
+		statLine("Aanval elke", tidy(stats.AttackInterval), nextStats and tidy(nextStats.AttackInterval), " s", true),
+		statLine("Doelen", stats.Targets, nextStats and nextStats.Targets),
+	}
+	if stats.SplashRadius > 0 then
+		table.insert(lines, statLine("Splash", tidy(stats.SplashRadius), nextStats and tidy(nextStats.SplashRadius), " studs"))
+	end
+	if stats.SlowPercent > 0 then
+		table.insert(lines, statLine("Vertraagt", tidy(stats.SlowPercent), nextStats and tidy(nextStats.SlowPercent), "%"))
+	end
+	statsLabel.Text = table.concat(lines, "\n")
+
+	-- Upgrade-knoppen
 
 	upgradeButton.Visible = not choosingPath
 	pathAButton.Visible = choosingPath
 	pathBButton.Visible = choosingPath
 
 	if nextLevel > GuardianConfig.MaxUpgrade or not cost then
-		upgradeButton.Text = "Maximaal geüpgraded"
-		upgradeButton.TextColor3 = Color3.fromRGB(150, 150, 160)
+		upgradeButton.Text = "MAX"
+		upgradeButton.BackgroundColor3 = UITheme.ButtonColors.Gold
 	elseif choosingPath then
-		local textColor = if essence >= cost then TEXT_COLOR else BAD_COLOR
-		for _, item in ipairs({ { pathAButton, "A" }, { pathBButton, "B" } }) do
-			local button, key = item[1], item[2]
+		local affordable = essence >= cost
+		for _, item in ipairs({ { pathAButton, "A", UITheme.ButtonColors.Purple }, { pathBButton, "B", UITheme.ButtonColors.Blue } }) do
+			local button, key, color = item[1], item[2], item[3]
 			local info = base.Paths[key]
 			button.Text = string.format("Pad %s: %s (%d)\n%s", key, info.DisplayName, cost, info.Description)
-			button.TextColor3 = textColor
+			button.BackgroundColor3 = if affordable then color else UITheme.ButtonColors.Gray
 		end
 	else
-		upgradeButton.Text = string.format("Upgrade naar %d (%d Essence)", nextLevel, cost)
-		upgradeButton.TextColor3 = if essence >= cost then TEXT_COLOR else BAD_COLOR
+		upgradeButton.Text = string.format("Upgrade  ·  %d Essence", cost)
+		upgradeButton.BackgroundColor3 = if essence >= cost then UITheme.ButtonColors.Green else UITheme.ButtonColors.Gray
 	end
 
 	targetButton.Text = "Doel: " .. (GuardianConfig.TargetModeNames[mode] or mode)
-	sellButton.Text = string.format("Verkopen (+%d Essence)", GuardianConfig.GetSellValue(invested, sameWave))
+	sellButton.Text = string.format("Verkopen  ·  +%d", GuardianConfig.GetSellValue(invested, sameWave))
 
 	if rangeCircle then
 		local position = model:GetPivot().Position
@@ -220,6 +248,7 @@ local function deselect()
 end
 
 local function selectGuardian(model: Model)
+	local switching = panel.Visible
 	deselect()
 	selectedModel = model
 
@@ -257,6 +286,9 @@ local function selectGuardian(model: Model)
 	panel.Visible = true
 	messageLabel.Text = ""
 	refreshPanel()
+	if not switching then
+		UITheme.Pop(panel, panelScale.Scale)
+	end
 end
 
 local function sendAction(action: string, extra: any)
@@ -275,6 +307,9 @@ local function sendAction(action: string, extra: any)
 		return
 	end
 	showMessage(tostring(message or ""), if success then GOOD_COLOR else BAD_COLOR)
+	if success and action == "Upgrade" then
+		UITheme.Bounce(panel, 0.04)
+	end
 	if success and action == "Sell" then
 		deselect()
 	end
@@ -292,6 +327,7 @@ end
 
 local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Name = "GuardianPanel"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
@@ -300,45 +336,91 @@ local function buildGui()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(1, 0.5)
 	panel.Position = UDim2.new(1, -16, 0.5, 0)
-	panel.Size = UDim2.fromOffset(260, 0)
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, 0)
 	panel.AutomaticSize = Enum.AutomaticSize.Y
-	panel.BackgroundColor3 = PANEL_COLOR
-	panel.BackgroundTransparency = 0.2
 	panel.Visible = false
 	panel.Parent = screenGui
+	UITheme.StylePanel(panel)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = panel
+	-- Op een klein scherm (telefoon) wordt het paneel kleiner.
+	panelScale = UITheme.GetScale(panel)
+	local function fitScreen()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			panelScale.Scale = math.clamp((camera.ViewportSize.Y - 40) / 560, 0.6, 1)
+		end
+	end
+	fitScreen()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
+	end
 
 	local padding = Instance.new("UIPadding")
 	for _, side in ipairs({ "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" }) do
-		padding[side] = UDim.new(0, 10)
+		padding[side] = UDim.new(0, 14)
 	end
 	padding.Parent = panel
 
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
+	layout.Padding = UDim.new(0, 8)
 	layout.Parent = panel
 
-	titleLabel = makeLabel(panel, 1, 22, 17)
-	titleLabel.Font = Enum.Font.GothamBold
-	statsLabel = makeLabel(panel, 2, 0, 15)
+	titleLabel = UITheme.Title(panel, "", 26)
+	titleLabel.LayoutOrder = 1
+	titleLabel.Size = UDim2.new(1, 0, 0, 30)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	subtitleLabel = makeLabel(panel, 2, 0, 14)
+	subtitleLabel.AutomaticSize = Enum.AutomaticSize.Y
+	subtitleLabel.TextColor3 = UITheme.Colors.Muted
+
+	-- Bolletjes voor het upgrade-niveau.
+	pipsFrame = Instance.new("Frame")
+	pipsFrame.LayoutOrder = 3
+	pipsFrame.Size = UDim2.new(1, 0, 0, 16)
+	pipsFrame.BackgroundTransparency = 1
+	pipsFrame.Parent = panel
+	local pipsLayout = Instance.new("UIListLayout")
+	pipsLayout.FillDirection = Enum.FillDirection.Horizontal
+	pipsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pipsLayout.Padding = UDim.new(0, 6)
+	pipsLayout.Parent = pipsFrame
+	for pipLevel = 1, GuardianConfig.MaxUpgrade do
+		local pip = Instance.new("Frame")
+		pip.LayoutOrder = pipLevel
+		pip.Size = UDim2.fromOffset(32, 14)
+		pip.BackgroundColor3 = PIP_EMPTY_COLOR
+		pip.BorderSizePixel = 0
+		pip.Parent = pipsFrame
+		UITheme.Corner(pip, 7)
+		UITheme.Stroke(pip, UITheme.Colors.Outline, 2)
+	end
+
+	statsLabel = makeLabel(panel, 4, 0, 16)
 	statsLabel.AutomaticSize = Enum.AutomaticSize.Y
+	statsLabel.RichText = true
+	statsLabel.LineHeight = 1.15
 
-	upgradeButton = makeButton(panel, 3, BUTTON_COLOR)
-	pathAButton = makeButton(panel, 4, BUTTON_COLOR)
-	pathAButton.Size = UDim2.new(1, 0, 0, 64)
-	pathBButton = makeButton(panel, 5, BUTTON_COLOR)
-	pathBButton.Size = UDim2.new(1, 0, 0, 64)
-	targetButton = makeButton(panel, 6, BUTTON_COLOR)
-	sellButton = makeButton(panel, 7, SELL_COLOR)
-	local closeButton = makeButton(panel, 8, BUTTON_COLOR)
+	upgradeButton = makeButton(panel, 5, "Green")
+	upgradeButton.Size = UDim2.new(1, 0, 0, 48)
+	upgradeButton.TextSize = 20
+	pathAButton = makeButton(panel, 6, "Purple")
+	pathAButton.Size = UDim2.new(1, 0, 0, 70)
+	pathAButton.TextSize = 15
+	pathBButton = makeButton(panel, 7, "Blue")
+	pathBButton.Size = UDim2.new(1, 0, 0, 70)
+	pathBButton.TextSize = 15
+	targetButton = makeButton(panel, 8, "Dark")
+	sellButton = makeButton(panel, 9, "Red")
+	local closeButton = makeButton(panel, 10, "Gray")
 	closeButton.Text = "Sluiten (Q)"
+	closeButton.Size = UDim2.new(1, 0, 0, 34)
+	closeButton.TextSize = 15
 
-	messageLabel = makeLabel(panel, 9, 36, 15)
-	messageLabel.Font = Enum.Font.GothamBold
+	messageLabel = makeLabel(panel, 11, 0, 15)
+	messageLabel.AutomaticSize = Enum.AutomaticSize.Y
+	messageLabel.Font = UITheme.Fonts.Title
 
 	upgradeButton.Activated:Connect(function()
 		sendAction("Upgrade", nil)

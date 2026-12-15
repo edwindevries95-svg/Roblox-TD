@@ -9,7 +9,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 | --- | --- | --- |
 | `ReplicatedStorage.rbxmx` | ReplicatedStorage | Map `Modules` met map `Util` (`Signal`, `PathMath`), `WaveConfig`, `GuardianConfig`, `MapConfig`, `ProfileConfig` en `ShopConfig` |
 | `ServerScriptService.rbxmx` | ServerScriptService | Map `Services` met alle services, en het Script `WaveManager` |
-| `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain` en map `Controllers` |
+| `StarterPlayerScripts.rbxmx` | StarterPlayer > StarterPlayerScripts | LocalScript `ClientMain`, map `Controllers` en map `UI` (met `UITheme`) |
 
 ## Testopstelling (alleen om te testen)
 
