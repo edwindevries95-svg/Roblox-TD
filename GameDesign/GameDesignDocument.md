@@ -855,6 +855,8 @@ Vijf valuta's, elk met één duidelijk doel. Alle gameplay is bereikbaar zonder 
 
 Shards bestaan in twee soorten: **Element Shards** (zes kleuren) en zeldzame **Prism Shards** (van bosses op Hard en Nightmare). Alleen Guardians zelf kunnen getraded worden, geen valuta. Dat maakt het lastig om valuta voor echt geld door te verkopen.
 
+**Gebouwd (15-12-2026).** De vijf valuta's van het profiel (besluit eigenaar): Coins, Gems, Shards, Prism Shards en Event Tokens (per event). Ze staan in `EconomyConfig`, met startwaarde en maximum. Element Shards en Void Tokens uit de tabel hierboven vallen voorlopig onder Shards en Prism Shards. Essence blijft geld in het potje.
+
 ### Verdientempo (actieve speler, World 1 Normal)
 
 | Valuta | Per gewonnen potje | Per dag bij ongeveer 1 uur spelen |
@@ -1177,6 +1179,12 @@ We vervangen niets dat werkt zonder eerst een getest alternatief te hebben. Eers
 - Het profiel heeft een versienummer. Bij een nieuwe versie past een migratiefunctie oude profielen aan.
 - Aankopen: ProcessReceipt slaat het PurchaseId op in het profiel, zodat niemand twee keer iets krijgt.
 - Leaderboards via OrderedDataStore, met een sleutel per week.
+
+**Gebouwd (Fase A stap 1, 15-12-2026).** In plaats van de open-source ProfileStore is de bestaande `DataService` uitgebreid, zodat er één datasysteem blijft:
+
+- Een sessie-lock in het profiel zelf (UpdateAsync, `ProfileConfig.Session`).
+- Profielversies met omzetstappen (`ProfileMigrations`) en een backup van het oude profiel.
+- Valuta's en een transactielogboek. De getallen staan in `EconomyConfig` (zie hoofdstuk 12).
 
 Voorbeeld van het profiel:
 

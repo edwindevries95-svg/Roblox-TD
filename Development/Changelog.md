@@ -22,6 +22,23 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **Fase A stap 1: veilig profiel (versie 2), sessie-lock en valuta's.** Nog niet getest in Studio.
+  - Backup vooraf: branch `backup/voor-fase-A1` op GitHub (de code van vóór deze stap).
+  - **Profielversie 2** (`ProfileConfig.Version`). Nieuw: `ProfileMigrations` zet oude profielen om bij het laden. Voor het omzetten wordt het oude profiel één keer bewaard in DataStore `SR_PlayerData_Backup_v1` (sleutel `Player_<UserId>_v1`). Er gaat niets verloren: Coins, Guardians, levels, team, kisten, aankopen en statistieken blijven gelijk.
+  - Een profiel dat nieuwer is dan de code (bijvoorbeeld na terugzetten van oude code) wordt nooit opgeslagen.
+  - **Sessie-lock:** een profiel is van één server tegelijk.
+    - Een tweede server wacht maximaal 40 s; lukt het niet, dan krijgt de speler een nette melding om zo terug te komen.
+    - Een lock van een gecrashte server vervalt na 5 minuten.
+    - Neemt een andere server het profiel over, dan slaat deze server niets meer op.
+    - In Studio neemt een nieuwe Play-sessie de lock van de vorige altijd over.
+  - **Valuta's:** Gems, Shards, Prism Shards en Event Tokens (per event), naast Coins.
+    - `DataService.AddCurrency`, `TrySpendCurrency` en `GetCurrency`; `AddCoins` en `TrySpendCoins` werken als voorheen, maar via hetzelfde systeem.
+    - Iedere transactie komt met reden in het logboek (laatste 50).
+    - Speler-attributen `Gems`, `Shards` en `PrismShards`.
+  - **Nieuw `EconomyConfig`:** één plek voor valuta's, startwaarden, maxima, Coins na een potje, Coins voor dubbele Guardians, levelkosten en de prijs van de Kristalkist. `ProfileConfig` en `ShopConfig` lezen hun getallen daar (zelfde waarden als voorheen).
+  - Opslaan bij weggaan probeert het 3 keer; bij het stoppen van de server slaat iedereen tegelijk op.
+  - Levels van een Guardian die (tijdelijk) niet in `GuardianConfig` staat blijven bewaard (permanente ID's). Voorheen werden die weggegooid.
+  - Alleen in Studio: speler-attribuut `StudioGrant` (bijvoorbeeld `"Gems 100"`) om valuta's te testen.
 - `Development/Architectuurvoorstel.md`: audit en samengevoegd plan voor werelden/Endless en Guardian-progressie. Wacht op goedkeuring; nog geen code.
 - **Lobby uitgebreid tot Prism Haven** (`MapService`, nieuw `LobbyKit`). Getest 15-12-2026.
   - Het eiland is groter (straal 60, was 45). De randen zijn mee gegroeid.

@@ -64,3 +64,4 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Team-scherm "Jouw Guardians": zoeken, sorteren, filters, infopaneel, team meteen opgeslagen | `LoadoutController.lua` | Fase 8 UI (getest 15-12-2026) |
 | Prism Haven uitgebreid: plein met Hartkristal, bibliotheek, werkplaats, poorten, upgrade-schrijn | `MapService.lua`, `LobbyKit.lua`, `LobbyController.lua` | Fase 8 lobby (getest 15-12-2026) |
 | Ranglijsten (overwinningen, hoogste wave, Guardians) en "Mijn scores" | `LeaderboardService.lua`, `DataService.lua`, `LobbyController.lua` | Fase 8 lobby (getest 15-12-2026) |
+| Profiel v2: omzetting met backup, sessie-lock, valuta's (Gems, Shards, Prism Shards, Event Tokens), logboek, EconomyConfig | `DataService.lua`, `ProfileMigrations.lua`, `EconomyConfig.lua` | Fase A stap 1 (wacht op Studio-test) |

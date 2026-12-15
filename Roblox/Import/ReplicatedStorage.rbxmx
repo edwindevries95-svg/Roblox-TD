@@ -1,4 +1,92 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000010"><Properties><string name="Name">Modules</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">GuardianConfig</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">Modules</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">EconomyConfig</string><ProtectedString name="Source"><![CDATA[--[[
+	EconomyConfig
+	Plek in Studio: ReplicatedStorage > Modules > EconomyConfig (ModuleScript)
+
+	De centrale plek voor de economie (GDD hoofdstuk 12): welke valuta's er zijn, wat je
+	verdient en wat dingen kosten. Pas de getallen hier aan, niet in de code.
+
+	De vijf valuta's (besluit eigenaar 15-12-2026):
+	- Coins         basisprogressie: potjes, levels, kisten
+	- Gems          eieren en speciale unlocks; later ook te koop met Robux
+	- Shards        evolutie (Awakening en Ascension)
+	- PrismShards   zeldzaam: fusion en de hoogste evolutie
+	- EventTokens   per event een eigen teller (bijvoorbeeld EventTokens van "Kerst2026")
+	Essence is geen valuta van het profiel: dat geld bestaat alleen tijdens een potje (WaveConfig.Essence).
+	Mastery is voortgang per Guardian, geen valuta.
+
+	Alleen de server verandert valuta's (DataService.AddCurrency en TrySpendCurrency).
+	Iedere verandering komt in het logboek (Ledger) van het profiel, met de reden.
+
+	Andere modules lezen hun getallen hier:
+	- ProfileConfig.StartCoins, .CoinRewards en .Levels.CoinsPerLevel
+	- ShopConfig: prijs van de Kristalkist en de Coins voor een dubbele Guardian
+]]
+
+local EconomyConfig = {}
+
+-- Volgorde in schermen.
+EconomyConfig.CurrencyOrder = { "Coins", "Gems", "Shards", "PrismShards", "EventTokens" }
+
+-- Per valuta:
+--   DisplayName  naam in beeld
+--   Color        kleur in beeld
+--   Start        hoeveel een nieuwe speler krijgt
+--   Max          nooit meer dan dit (beschermt tegen fouten en misbruik)
+--   PerEvent     true = een aparte teller per event (alleen EventTokens)
+EconomyConfig.Currencies = {
+	Coins = { DisplayName = "Coins", Color = Color3.fromRGB(255, 205, 90), Start = 500, Max = 1000000000 },
+	Gems = { DisplayName = "Gems", Color = Color3.fromRGB(110, 220, 255), Start = 0, Max = 100000000 },
+	Shards = { DisplayName = "Shards", Color = Color3.fromRGB(150, 230, 170), Start = 0, Max = 10000000 },
+	PrismShards = { DisplayName = "Prism Shards", Color = Color3.fromRGB(255, 140, 230), Start = 0, Max = 1000000 },
+	EventTokens = { DisplayName = "Event Tokens", Color = Color3.fromRGB(255, 170, 80), Start = 0, Max = 10000000, PerEvent = true },
+}
+
+--------------------------------------------------------------------------------
+-- Bronnen: wat je verdient
+--------------------------------------------------------------------------------
+EconomyConfig.Sources = {
+	-- Na een potje, voor iedere speler in de arena (MatchService).
+	-- Gewonnen: VictoryBase + PerWave x gehaalde waves. Verloren of gestopt: PerWave x gehaalde waves.
+	MatchCoins = {
+		VictoryBase = 100,
+		PerWave = 30,
+	},
+	-- Een Guardian uit een kist die je al hebt, wordt Coins (ShopService).
+	DuplicateCoins = {
+		Common = 40,
+		Uncommon = 80,
+		Rare = 150,
+		Epic = 300,
+		Legendary = 800,
+		Mythic = 2000,
+	},
+}
+
+--------------------------------------------------------------------------------
+-- Uitgaven: wat dingen kosten
+--------------------------------------------------------------------------------
+EconomyConfig.Sinks = {
+	-- Een Guardian een level omhoog: CoinsPerLevel x het nieuwe level (DataService.TryLevelUp).
+	LevelUpCoinsPerLevel = 25,
+	-- Kisten die je met Coins koopt (ShopService). nil = niet te koop met Coins.
+	BoxCoinPrice = {
+		Kristalkist = 300,
+	},
+}
+
+--------------------------------------------------------------------------------
+-- Logboek
+--------------------------------------------------------------------------------
+EconomyConfig.Ledger = {
+	Keep = 50, -- zoveel laatste transacties bewaart het profiel (voor controle bij problemen)
+	PrintToOutput = true, -- iedere transactie ook in de Output van Studio
+}
+
+-- Hoe lang een reden in het logboek mag zijn (tekens).
+EconomyConfig.MaxReasonLength = 40
+
+return EconomyConfig
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">GuardianConfig</string><ProtectedString name="Source"><![CDATA[--[[
 	GuardianConfig
 	Plek in Studio: ReplicatedStorage > Modules > GuardianConfig (ModuleScript)
 
@@ -664,7 +752,7 @@ function GuardianConfig.GetSellValue(invested: number, sameWave: boolean): numbe
 end
 
 return GuardianConfig
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">MapConfig</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">MapConfig</string><ProtectedString name="Source"><![CDATA[--[[
 	MapConfig
 	Plek in Studio: ReplicatedStorage > Modules > MapConfig (ModuleScript)
 
@@ -775,7 +863,7 @@ MapConfig.Boundary = {
 MapConfig.ReturnToLobbyDelay = 10
 
 return MapConfig
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">ProfileConfig</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">ProfileConfig</string><ProtectedString name="Source"><![CDATA[--[[
 	ProfileConfig
 	Plek in Studio: ReplicatedStorage > Modules > ProfileConfig (ModuleScript)
 
@@ -784,14 +872,32 @@ return MapConfig
 	Pas de getallen hier aan in plaats van de code.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EconomyConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("EconomyConfig"))
+
 local ProfileConfig = {}
 
 -- Naam van de DataStore. Verander je dit, dan begint iedereen opnieuw.
 ProfileConfig.DataStoreName = "SR_PlayerData_v1"
-ProfileConfig.Version = 1
+-- Versie van het profiel. Versie 2 (Fase A stap 1): valuta's (Gems, Shards, Prism Shards,
+-- Event Tokens), logboek en sessie-lock. Oude profielen worden bij het laden omgezet
+-- (ProfileMigrations); de oude versie wordt eerst als backup bewaard.
+ProfileConfig.Version = 2
+
+-- Backup van een profiel van voor de omzetting, sleutel "Player_<UserId>_v<oude versie>".
+ProfileConfig.BackupDataStoreName = "SR_PlayerData_Backup_v1"
+
+-- Sessie-lock: een profiel is steeds van één server tegelijk. Zo kan een tweede server
+-- nooit oudere gegevens over nieuwere heen schrijven.
+ProfileConfig.Session = {
+	LockExpire = 300, -- seconden; is een lock zo lang niet ververst (server gecrasht), dan mag een andere server hem overnemen
+	WaitSeconds = 40, -- zo lang wacht een nieuwe server op een lock van een andere server (die slaat dan nog op)
+	RetryInterval = 7, -- seconden tussen twee pogingen (Roblox staat max. 1 schrijfactie per 6 s per sleutel toe)
+	SaveRetries = 3, -- pogingen bij opslaan als je weggaat of de server stopt
+}
 
 -- Nieuwe speler
-ProfileConfig.StartCoins = 500
+ProfileConfig.StartCoins = EconomyConfig.Currencies.Coins.Start -- instellen in EconomyConfig
 ProfileConfig.StarterGuardians = { "Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder" }
 
 -- Team (loadout): zoveel Guardians neem je mee naar een potje (GDD: 5).
@@ -799,10 +905,7 @@ ProfileConfig.LoadoutSize = 5
 
 -- Coins na een potje, voor iedere speler in de arena.
 -- Gewonnen: VictoryBase + PerWave x aantal gehaalde waves. Verloren of gestopt: PerWave x gehaalde waves.
-ProfileConfig.CoinRewards = {
-	VictoryBase = 100,
-	PerWave = 30,
-}
+ProfileConfig.CoinRewards = EconomyConfig.Sources.MatchCoins -- instellen in EconomyConfig
 
 -- Levels van Guardians (GDD hoofdstuk 7). Een level blijft bewaard, ook na het potje.
 -- Na een potje krijgen alle Guardians in je team XP. Is de XP-balk vol, dan kun je in het
@@ -815,7 +918,7 @@ ProfileConfig.Levels = {
 	PlacedBonus = 0.5, -- +50% XP voor Guardians die je echt plaatste
 	XPBase = 40, -- XP voor het volgende level: XPBase + XPPerLevel x huidig level
 	XPPerLevel = 20,
-	CoinsPerLevel = 25, -- Coins voor een level: 25 x het nieuwe level (1 naar 20 samen 5.225)
+	CoinsPerLevel = EconomyConfig.Sinks.LevelUpCoinsPerLevel, -- Coins voor een level (instellen in EconomyConfig): 25 x het nieuwe level (1 naar 20 samen 5.225)
 }
 
 -- Hoeveel XP heeft een Guardian op `level` nodig voor het volgende level?
@@ -852,7 +955,7 @@ ProfileConfig.Leaderboards = {
 }
 
 return ProfileConfig
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source"><![CDATA[--[[
 	ShopConfig
 	Plek in Studio: ReplicatedStorage > Modules > ShopConfig (ModuleScript)
 
@@ -871,6 +974,9 @@ return ProfileConfig
 	  Color         kleur van de kist in de lobby
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EconomyConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("EconomyConfig"))
+
 local ShopConfig = {}
 
 ShopConfig.BoxOrder = { "Kristalkist", "Prismakist" }
@@ -878,7 +984,7 @@ ShopConfig.BoxOrder = { "Kristalkist", "Prismakist" }
 ShopConfig.Boxes = {
 	Kristalkist = {
 		DisplayName = "Kristalkist",
-		CoinPrice = 300,
+		CoinPrice = EconomyConfig.Sinks.BoxCoinPrice.Kristalkist, -- instellen in EconomyConfig
 		FreePerDay = 5,
 		Odds = { Common = 40, Uncommon = 35, Rare = 18, Epic = 6, Legendary = 0.9, Mythic = 0.1 },
 		Color = Color3.fromRGB(110, 220, 255),
@@ -893,20 +999,13 @@ ShopConfig.Boxes = {
 }
 
 -- Heb je een Guardian al, dan krijg je Coins in plaats daarvan.
-ShopConfig.DuplicateCoins = {
-	Common = 40,
-	Uncommon = 80,
-	Rare = 150,
-	Epic = 300,
-	Legendary = 800,
-	Mythic = 2000,
-}
+ShopConfig.DuplicateCoins = EconomyConfig.Sources.DuplicateCoins -- instellen in EconomyConfig
 
 -- Minimaal zoveel seconden tussen twee kisten van dezelfde speler (GDD: max 2 per seconde).
 ShopConfig.RequestCooldown = 0.5
 
 return ShopConfig
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">SoundConfig</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">SoundConfig</string><ProtectedString name="Source"><![CDATA[--[[
 	SoundConfig
 	Plek in Studio: ReplicatedStorage > Modules > SoundConfig (ModuleScript)
 
@@ -991,7 +1090,7 @@ SoundConfig.EffectSounds = {
 SoundConfig.SpatialMaxDistance = 150
 
 return SoundConfig
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000008"><Properties><string name="Name">Util</string></Properties><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">PathMath</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000009"><Properties><string name="Name">Util</string></Properties><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">PathMath</string><ProtectedString name="Source"><![CDATA[--[[
 	PathMath
 	Plek in Studio: ReplicatedStorage > Modules > Util > PathMath (ModuleScript)
 
@@ -1058,7 +1157,7 @@ function PathMath.GetWaypointPositions(waypointsFolder: Instance): { Vector3 }
 end
 
 return PathMath
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--[[
 	Signal
 	Plek in Studio: ReplicatedStorage > Modules > Util > Signal (ModuleScript)
 
@@ -1104,7 +1203,7 @@ function Signal:Fire(...)
 end
 
 return Signal
-]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">WaveConfig</string><ProtectedString name="Source"><![CDATA[local WaveConfig = {}
+]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">WaveConfig</string><ProtectedString name="Source"><![CDATA[local WaveConfig = {}
 
 WaveConfig.EnemyTypes = {
 	CinderRunner = {

@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
 	BaseService
 	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
 
@@ -765,10 +765,27 @@ return CombatService
 	  speler-attributen StatVictories, StatHighestWave, StatGuardians en StatMatches.
 	- hoeveel gratis kisten je vandaag al opende
 	- welke Robux-aankopen al verwerkt zijn (zodat niemand iets twee keer krijgt)
+	- valuta's (Currencies): Gems, Shards, PrismShards en EventTokens per event (EconomyConfig).
+	  Coins staan om historische redenen los in het profiel, maar werken net zo.
+	- logboek (Ledger): de laatste transacties, met reden
 
 	Opslag: DataStore ProfileConfig.DataStoreName, sleutel "Player_<UserId>".
 	Laden bij binnenkomen, opslaan bij weggaan, bij het afsluiten van de server, iedere
 	ProfileConfig.AutosaveInterval seconden en direct na een aankoop.
+
+	Profielversie (ProfileConfig.Version): een ouder profiel wordt bij het laden omgezet door
+	ProfileMigrations. Daarvoor wordt het oude profiel één keer als backup bewaard in
+	ProfileConfig.BackupDataStoreName ("Player_<UserId>_v<oude versie>"). Is een profiel nieuwer
+	dan deze code, dan wordt het nooit opgeslagen (tijdelijk profiel).
+
+	Sessie-lock (ProfileConfig.Session): bij het laden schrijft de server zijn sessie in het
+	profiel (Session = { Id, Time }). Iedere autosave ververst de tijd; bij weggaan wordt de lock
+	vrijgegeven. Heeft een andere server de lock nog, dan wacht deze server even (die is
+	waarschijnlijk nog aan het opslaan). Lukt het binnen WaitSeconds niet, dan krijgt de speler
+	een nette melding om zo terug te komen. Een lock die LockExpire seconden niet ververst is
+	(gecrashte server), mag overgenomen worden. In Studio mag een Studio-sessie een oude
+	Studio-lock altijd overnemen. Neemt een andere server de lock over terwijl je speelt, dan
+	stopt deze server met opslaan, zodat er nooit oude gegevens over nieuwe heen gaan.
 
 	Werkt opslaan niet (bijvoorbeeld in Studio zonder "Enable Studio Access to API Services"),
 	dan speel je gewoon verder met een tijdelijk profiel. In de Output staat dan een waarschuwing.
@@ -780,17 +797,24 @@ return CombatService
 	  "SetLoadout" (nieuw team, alleen in de lobby) of "LevelUp" (Guardian een level
 	  omhoog voor Coins, alleen in de lobby, alleen als zijn XP-balk vol is).
 	- ProfileChanged (RemoteEvent, server -> client): stuurt het nieuwe overzicht na iedere wijziging.
-	Het speler-attribuut Coins staat altijd gelijk aan je Coins (voor de HUD).
+	Speler-attributen Coins, Gems, Shards en PrismShards staan altijd gelijk aan het profiel.
 
-	Nog niet gebouwd (GDD): sessie-locking (ProfileStore). Dat is pas nodig voor trading.
+	Alleen in Studio (test): zet op de server het speler-attribuut StudioGrant, bijvoorbeeld
+	"Gems 100", "Shards -20" of "EventTokens Kerst2026 5". De server voert het uit als een
+	gewone transactie en wist het attribuut daarna.
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
 local ProfileConfig = require(ModulesFolder:WaitForChild("ProfileConfig"))
+local EconomyConfig = require(ModulesFolder:WaitForChild("EconomyConfig"))
+local ProfileMigrations = require(ServerScriptService:WaitForChild("Services"):WaitForChild("ProfileMigrations"))
 local GuardianConfig = require(ModulesFolder:WaitForChild("GuardianConfig"))
 local Signal = require(ModulesFolder:WaitForChild("Util"):WaitForChild("Signal"))
 
@@ -799,6 +823,8 @@ local LOAD_RETRIES = 3
 local REQUEST_COOLDOWN = 0.3
 local MAX_ID_LENGTH = 50
 local MAX_PURCHASES_KEPT = 100
+local MAX_EVENT_ID_LENGTH = 40
+local CLOSE_TIMEOUT = 25 -- seconden die BindToClose maximaal wacht op het opslaan
 
 local DataService = {}
 
@@ -807,6 +833,9 @@ DataService.ProfileLoaded = Signal.new()
 
 local initialized = false
 local dataStore: DataStore? = nil
+local backupStore: DataStore? = nil
+-- Unieke naam van deze server-sessie (voor de sessie-lock).
+local SESSION_ID = HttpService:GenerateGUID(false)
 local profiles: { [Player]: any } = {}
 local lastRequest: { [Player]: number } = {}
 local changedRemote: RemoteEvent
@@ -825,6 +854,63 @@ local function nextDayStart(): number
 	return now - now % 86400 + 86400
 end
 
+local function deepCopy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, inner in pairs(value) do
+		copy[key] = deepCopy(inner)
+	end
+	return copy
+end
+
+local function isStudio(): boolean
+	return RunService:IsStudio()
+end
+
+-- De lock die deze server in het profiel schrijft.
+local function makeLock()
+	return { Id = SESSION_ID, Job = game.JobId, Time = os.time(), Studio = isStudio() }
+end
+
+-- Mag deze server een profiel met deze lock overnemen?
+local function canTakeLock(lock): boolean
+	if type(lock) ~= "table" then
+		return true
+	end
+	if lock.Id == SESSION_ID then
+		return true
+	end
+	local age = os.time() - (tonumber(lock.Time) or 0)
+	if age > ProfileConfig.Session.LockExpire then
+		return true -- niet meer ververst: die server is weg
+	end
+	if isStudio() and lock.Studio == true then
+		return true -- Studio-test: een vorige Play-sessie
+	end
+	return false
+end
+
+-- Een geldig, geheel getal tussen 0 en max.
+local function cleanAmount(value, max: number): number
+	local number = tonumber(value) or 0
+	if number ~= number or number < 0 then
+		return 0
+	end
+	return math.min(math.floor(number), max)
+end
+
+local function newCurrencies()
+	local currencies = {}
+	for id, info in pairs(EconomyConfig.Currencies) do
+		if id ~= "Coins" then
+			currencies[id] = if info.PerEvent then {} else info.Start or 0
+		end
+	end
+	return currencies
+end
+
 local function newProfile()
 	local owned = {}
 	for _, id in ipairs(ProfileConfig.StarterGuardians) do
@@ -839,6 +925,8 @@ local function newProfile()
 		Purchases = {},
 		Stats = { BoxesOpened = 0, MatchesPlayed = 0, Victories = 0, HighestWave = 0 },
 		Levels = {}, -- [guardianId] = { Level = 1, XP = 0 }
+		Currencies = newCurrencies(), -- Gems, Shards, PrismShards, EventTokens = { [eventId] = n }
+		Ledger = {}, -- laatste transacties: { T = tijd, C = valuta, A = verschil, B = saldo, R = reden }
 	}
 end
 
@@ -894,8 +982,10 @@ local function reconcile(data)
 	end
 	data.Loadout = cleanLoadout
 	local cleanLevels = {}
+	-- Ook levels van Guardians die (tijdelijk) niet in GuardianConfig staan blijven bewaard:
+	-- Guardian-ID's zijn permanent, dus een Guardian die terugkomt heeft zijn voortgang nog.
 	for id, entry in pairs(data.Levels) do
-		if type(id) == "string" and GuardianConfig.Guardians[id] then
+		if type(id) == "string" and #id <= MAX_ID_LENGTH then
 			cleanLevels[id] = cleanLevel(entry)
 		end
 	end
@@ -908,6 +998,40 @@ local function reconcile(data)
 		end
 		data.Stats[key] = math.floor(value)
 	end
+	-- Valuta's: alleen bekende valuta's, altijd hele getallen van 0 tot het maximum.
+	local currencies = {}
+	for id, info in pairs(EconomyConfig.Currencies) do
+		if id ~= "Coins" then
+			local stored = data.Currencies[id]
+			if info.PerEvent then
+				local perEvent = {}
+				if type(stored) == "table" then
+					for eventId, amount in pairs(stored) do
+						if type(eventId) == "string" and #eventId <= MAX_EVENT_ID_LENGTH then
+							perEvent[eventId] = cleanAmount(amount, info.Max)
+						end
+					end
+				end
+				currencies[id] = perEvent
+			else
+				currencies[id] = cleanAmount(stored, info.Max)
+			end
+		end
+	end
+	data.Currencies = currencies
+	data.Coins = math.min(data.Coins, EconomyConfig.Currencies.Coins.Max)
+	-- Logboek: alleen tabellen, en niet meer dan Keep.
+	local ledger = {}
+	for _, entry in ipairs(data.Ledger) do
+		if type(entry) == "table" then
+			table.insert(ledger, entry)
+		end
+	end
+	while #ledger > EconomyConfig.Ledger.Keep do
+		table.remove(ledger, 1)
+	end
+	data.Ledger = ledger
+	data.Session = nil -- de lock houdt de DataService zelf bij
 	data.Version = ProfileConfig.Version
 	return data
 end
@@ -918,8 +1042,14 @@ local function resetFreeBoxesIfNewDay(data)
 	end
 end
 
+-- Coins, Gems, Shards en PrismShards als speler-attributen (voor HUD en schermen).
 local function publishCoins(player: Player, data)
 	player:SetAttribute("Coins", data.Coins)
+	for id, info in pairs(EconomyConfig.Currencies) do
+		if id ~= "Coins" and not info.PerEvent then
+			player:SetAttribute(id, data.Currencies[id])
+		end
+	end
 end
 
 local function countOwned(data): number
@@ -960,6 +1090,7 @@ local function makeSnapshot(player: Player, data)
 		Loadout = table.clone(data.Loadout),
 		LoadoutSize = ProfileConfig.LoadoutSize,
 		FreeUsed = table.clone(data.FreeBoxes.Used),
+		Currencies = deepCopy(data.Currencies),
 		NextFreeReset = nextDayStart(),
 		Saving = dataStore ~= nil and not data._NoSave,
 	}
@@ -975,49 +1106,200 @@ local function serialize(data)
 	return copy
 end
 
+local function profileKey(player: Player): string
+	return "Player_" .. player.UserId
+end
+
+-- Bewaart het profiel van voor een omzetting, één keer per oude versie. Mislukt dit, dan gaat
+-- het laden gewoon door: de omzetting gooit niets weg (zie ProfileMigrations).
+local function backupOldProfile(player: Player, data, fromVersion: number)
+	if not backupStore or type(data) ~= "table" or data.Coins == nil then
+		return
+	end
+	local copy = deepCopy(data)
+	copy.Session = nil
+	local key = string.format("%s_v%d", profileKey(player), fromVersion)
+	for attempt = 1, 2 do
+		local ok, err = pcall(function()
+			(backupStore :: DataStore):UpdateAsync(key, function(existing)
+				if existing ~= nil then
+					return nil -- er is al een backup van deze versie: niet overschrijven
+				end
+				return copy
+			end)
+		end)
+		if ok then
+			print(string.format("%s Backup van het profiel van %s (versie %d) bewaard", LOG_PREFIX, player.Name, fromVersion))
+			return
+		end
+		warn(LOG_PREFIX, string.format("Backup mislukt voor %s (poging %d): %s", player.Name, attempt, tostring(err)))
+		task.wait(attempt)
+	end
+end
+
+-- Probeert het profiel te laden en de sessie-lock te nemen (één poging, atomair met UpdateAsync).
+-- Geeft: status ("ok", "locked" of "error"), opgeslagen data (nil = nieuwe speler), foutmelding
+local function tryLoadAndLock(player: Player)
+	local status, stored = "error", nil
+	local ok, err = pcall(function()
+		(dataStore :: DataStore):UpdateAsync(profileKey(player), function(old)
+			local lock = if type(old) == "table" then old.Session else nil
+			if not canTakeLock(lock) then
+				status, stored = "locked", nil
+				return nil -- niets schrijven
+			end
+			status = "ok"
+			stored = deepCopy(old)
+			local record = if type(old) == "table" then old else {}
+			record.Session = makeLock()
+			return record
+		end)
+	end)
+	if not ok then
+		return "error", nil, err
+	end
+	if type(stored) == "table" then
+		stored.Session = nil
+	end
+	return status, stored, nil
+end
+
+-- Geeft alleen de sessie-lock vrij (als hij nog van deze server is), zonder gegevens te schrijven.
+local function releaseLockOnly(player: Player)
+	if not dataStore then
+		return
+	end
+	pcall(function()
+		(dataStore :: DataStore):UpdateAsync(profileKey(player), function(old)
+			if type(old) == "table" and type(old.Session) == "table" and old.Session.Id == SESSION_ID then
+				old.Session = nil
+				return old
+			end
+			return nil
+		end)
+	end)
+end
+
 local function load(player: Player)
 	local data = nil
 	local noSave = false
+	local hasLock = false
 	if dataStore then
-		local key = "Player_" .. player.UserId
-		local loaded = false
-		for attempt = 1, LOAD_RETRIES do
-			local ok, result = pcall(function()
-				return (dataStore :: DataStore):GetAsync(key)
-			end)
-			if ok then
-				data = result
-				loaded = true
+		local session = ProfileConfig.Session
+		local started = os.clock()
+		local errors = 0
+		while player.Parent do
+			local status, stored, err = tryLoadAndLock(player)
+			if status == "ok" then
+				data = stored
+				hasLock = true
 				break
+			elseif status == "locked" then
+				if os.clock() - started >= session.WaitSeconds then
+					print(LOG_PREFIX, player.Name, "heeft nog een actieve sessie op een andere server")
+					player:Kick("Je gegevens worden nog opgeslagen op een andere server. Wacht een minuut en kom dan terug.")
+					return
+				end
+				print(LOG_PREFIX, player.Name, "zijn profiel is nog in gebruik op een andere server, even wachten...")
+				task.wait(session.RetryInterval)
+			else
+				errors += 1
+				warn(LOG_PREFIX, string.format("Laden mislukt voor %s (poging %d): %s", player.Name, errors, tostring(err)))
+				if errors >= LOAD_RETRIES then
+					noSave = true
+					warn(LOG_PREFIX, player.Name, "speelt met een tijdelijk profiel. Er wordt niets opgeslagen om je echte gegevens te beschermen.")
+					break
+				end
+				task.wait(2 ^ (errors - 1)) -- 1, 2, 4 seconden
 			end
-			warn(LOG_PREFIX, string.format("Laden mislukt voor %s (poging %d): %s", player.Name, attempt, tostring(result)))
-			task.wait(attempt)
-		end
-		if not loaded then
-			noSave = true
-			warn(LOG_PREFIX, player.Name, "speelt met een tijdelijk profiel. Er wordt niets opgeslagen om je echte gegevens te beschermen.")
 		end
 	end
 	if player.Parent == nil then
+		if hasLock then
+			releaseLockOnly(player) -- weg tijdens het laden: lock niet laten hangen
+		end
 		return
 	end
+
+	-- Oude versie? Eerst een backup, dan omzetten.
+	if type(data) == "table" and not noSave then
+		local fromVersion = ProfileMigrations.GetVersion(data)
+		if fromVersion < ProfileConfig.Version then
+			backupOldProfile(player, data, fromVersion)
+		end
+		local ok, _, message = ProfileMigrations.Run(data, ProfileConfig.Version)
+		if not ok then
+			noSave = true
+			warn(LOG_PREFIX, player.Name, "speelt met een tijdelijk profiel (" .. tostring(message) .. "). Er wordt niets opgeslagen.")
+		elseif fromVersion < ProfileConfig.Version then
+			print(string.format("%s Profiel van %s omgezet van versie %d naar %d", LOG_PREFIX, player.Name, fromVersion, ProfileConfig.Version))
+		end
+	end
+	if player.Parent == nil then
+		if hasLock then
+			releaseLockOnly(player)
+		end
+		return
+	end
+
+	-- Ook een tijdelijk profiel krijgt de echte gegevens te zien; het wordt alleen nooit opgeslagen.
 	local profile = reconcile(data)
 	profile._NoSave = noSave
+	profile._HasLock = hasLock
 	profiles[player] = profile
 	publishCoins(player, profile)
 	publishStats(player, profile)
 	DataService.ProfileLoaded:Fire(player)
 	DataService.PushSnapshot(player)
-	print(string.format("%s Profiel van %s geladen: %d Coins, %d Guardians", LOG_PREFIX, player.Name, profile.Coins, #makeSnapshot(player, profile).Owned))
+	print(string.format("%s Profiel van %s geladen: %d Coins, %d Gems, %d Guardians", LOG_PREFIX, player.Name, profile.Coins, profile.Currencies.Gems or 0, #makeSnapshot(player, profile).Owned))
 end
 
---------------------------------------------------------------------------------
--- Publieke functies
---------------------------------------------------------------------------------
+-- De lock is van een andere server: niet meer opslaan en de speler netjes laten opnieuw joinen.
+local function onLockLost(player: Player, profile)
+	if profile._LockLost then
+		return
+	end
+	profile._LockLost = true
+	profile._NoSave = true
+	warn(LOG_PREFIX, player.Name, "is op een andere server ingelogd; deze server slaat niets meer op")
+	task.defer(function()
+		if player.Parent then
+			player:Kick("Je bent op een andere server verder gegaan.")
+		end
+	end)
+end
+
+-- Eén schrijfpoging. Geeft (gelukt, foutmelding).
+local function writeProfile(player: Player, profile, release: boolean): (boolean, string?)
+	local snapshot = serialize(profile)
+	local lost = false
+	local ok, err = pcall(function()
+		(dataStore :: DataStore):UpdateAsync(profileKey(player), function(old)
+			local lock = if type(old) == "table" then old.Session else nil
+			if type(lock) ~= "table" or lock.Id ~= SESSION_ID then
+				lost = true
+				return nil -- een andere server heeft dit profiel: niets overschrijven
+			end
+			lost = false
+			local record = deepCopy(snapshot)
+			record.Session = if release then nil else makeLock()
+			return record
+		end)
+	end)
+	if not ok then
+		return false, tostring(err)
+	end
+	if lost then
+		onLockLost(player, profile)
+		return false, "lock kwijt"
+	end
+	return true, nil
+end
 
 -- Slaat het profiel op. Geeft true als het gelukt is (of als opslaan uit staat in Studio).
 -- Geeft false als opslaan echt mislukte; gebruik dat bij aankopen.
-function DataService.Save(player: Player): boolean
+-- release = true: de speler gaat weg, geef de sessie-lock vrij (met extra pogingen).
+function DataService.Save(player: Player, release: boolean?): boolean
 	local profile = profiles[player]
 	if not profile then
 		return false
@@ -1025,16 +1307,41 @@ function DataService.Save(player: Player): boolean
 	if not dataStore then
 		return true
 	end
+	-- Wacht als er al een opslag van dit profiel bezig is (bijvoorbeeld autosave en weggaan tegelijk).
+	while profile._Saving do
+		task.wait(0.1)
+	end
+	if profile._Released then
+		return true
+	end
 	if profile._NoSave then
+		-- Tijdelijk profiel: nooit opslaan. Wel een eventuele lock vrijgeven.
+		if release and profile._HasLock and not profile._LockLost then
+			profile._Saving = true
+			releaseLockOnly(player)
+			profile._Saving = false
+			profile._Released = true
+		end
 		return false
 	end
-	local snapshot = serialize(profile)
-	local ok, err = pcall(function()
-		(dataStore :: DataStore):UpdateAsync("Player_" .. player.UserId, function()
-			return snapshot
-		end)
-	end)
-	if not ok then
+
+	profile._Saving = true
+	local attempts = if release then ProfileConfig.Session.SaveRetries else 1
+	local ok, err = false, nil
+	for attempt = 1, attempts do
+		ok, err = writeProfile(player, profile, release == true)
+		if ok or profile._LockLost then
+			break
+		end
+		if attempt < attempts then
+			task.wait(attempt)
+		end
+	end
+	profile._Saving = false
+	if ok and release then
+		profile._Released = true
+	end
+	if not ok and not profile._LockLost then
 		warn(LOG_PREFIX, "Opslaan mislukt voor", player.Name, err)
 	end
 	return ok
@@ -1052,33 +1359,138 @@ function DataService.PushSnapshot(player: Player)
 	end
 end
 
-function DataService.GetCoins(player: Player): number
+--------------------------------------------------------------------------------
+-- Valuta's (EconomyConfig). Alleen de server roept deze functies aan.
+--------------------------------------------------------------------------------
+
+local function validEventId(eventId): boolean
+	return type(eventId) == "string" and #eventId >= 1 and #eventId <= MAX_EVENT_ID_LENGTH and string.match(eventId, "^[%w_]+$") ~= nil
+end
+
+local function readBalance(profile, currencyId: string, eventId: string?): number
+	if currencyId == "Coins" then
+		return profile.Coins
+	end
+	local info = EconomyConfig.Currencies[currencyId]
+	if info.PerEvent then
+		return profile.Currencies[currencyId][eventId :: string] or 0
+	end
+	return profile.Currencies[currencyId] or 0
+end
+
+local function writeBalance(profile, currencyId: string, eventId: string?, value: number)
+	if currencyId == "Coins" then
+		profile.Coins = value
+	elseif EconomyConfig.Currencies[currencyId].PerEvent then
+		profile.Currencies[currencyId][eventId :: string] = value
+	else
+		profile.Currencies[currencyId] = value
+	end
+end
+
+-- Verandert een valuta met `delta` (positief = erbij, negatief = eraf). De enige plek waar
+-- saldo's veranderen. Geeft (gelukt, werkelijk verschil, bericht).
+local function changeCurrency(player: Player, currencyId: any, delta: any, reason: any, eventId: any): (boolean, number, string?)
 	local profile = profiles[player]
-	return if profile then profile.Coins else 0
+	if not profile then
+		return false, 0, "Je gegevens worden nog geladen."
+	end
+	local info = type(currencyId) == "string" and EconomyConfig.Currencies[currencyId]
+	if not info then
+		return false, 0, "Onbekende valuta."
+	end
+	if info.PerEvent then
+		if not validEventId(eventId) then
+			return false, 0, "Onbekend event."
+		end
+	else
+		eventId = nil
+	end
+	if type(delta) ~= "number" or delta ~= delta or math.abs(delta) == math.huge then
+		return false, 0, "Ongeldig bedrag."
+	end
+	delta = if delta >= 0 then math.floor(delta) else -math.floor(-delta)
+	if delta == 0 then
+		return true, 0, nil
+	end
+	local balance = readBalance(profile, currencyId, eventId)
+	if delta < 0 and balance < -delta then
+		return false, 0, string.format("Je hebt %d %s nodig.", -delta, info.DisplayName)
+	end
+	local newBalance = math.clamp(balance + delta, 0, info.Max)
+	local actual = newBalance - balance
+	if actual == 0 then
+		return true, 0, nil -- al op het maximum
+	end
+	writeBalance(profile, currencyId, eventId, newBalance)
+
+	-- Logboek
+	local label = if eventId then currencyId .. ":" .. eventId else currencyId
+	local why = string.sub(tostring(reason or "?"), 1, EconomyConfig.MaxReasonLength)
+	table.insert(profile.Ledger, { T = os.time(), C = label, A = actual, B = newBalance, R = why })
+	while #profile.Ledger > EconomyConfig.Ledger.Keep do
+		table.remove(profile.Ledger, 1)
+	end
+	if EconomyConfig.Ledger.PrintToOutput then
+		print(string.format("%s %s: %+d %s (%s), totaal %d", LOG_PREFIX, player.Name, actual, info.DisplayName .. (if eventId then " " .. eventId else ""), why, newBalance))
+	end
+	publishCoins(player, profile)
+	DataService.PushSnapshot(player)
+	return true, actual, nil
+end
+
+-- Saldo van een valuta (0 als er geen profiel is). eventId alleen voor EventTokens.
+function DataService.GetCurrency(player: Player, currencyId: string, eventId: string?): number
+	local profile = profiles[player]
+	if not profile or not EconomyConfig.Currencies[currencyId] then
+		return 0
+	end
+	if EconomyConfig.Currencies[currencyId].PerEvent and not validEventId(eventId) then
+		return 0
+	end
+	return readBalance(profile, currencyId, eventId)
+end
+
+-- Geeft valuta. Geeft true als het gelukt is. reason komt in het logboek (bijvoorbeeld "Victory").
+function DataService.AddCurrency(player: Player, currencyId: string, amount: number, reason: string?, eventId: string?): boolean
+	if type(amount) ~= "number" or amount ~= amount or amount <= 0 then
+		return false
+	end
+	local ok = changeCurrency(player, currencyId, amount, reason, eventId)
+	return ok
+end
+
+-- Betaalt valuta als de speler genoeg heeft. Geeft (gelukt, bericht).
+function DataService.TrySpendCurrency(player: Player, currencyId: string, amount: number, reason: string?, eventId: string?): (boolean, string?)
+	if type(amount) ~= "number" or amount ~= amount or amount < 0 then
+		return false, "Ongeldig bedrag."
+	end
+	local ok, _, message = changeCurrency(player, currencyId, -amount, reason, eventId)
+	return ok, message
+end
+
+-- Het logboek (kopie), nieuwste achteraan. Voor controle en tests.
+function DataService.GetLedger(player: Player)
+	local profile = profiles[player]
+	return if profile then deepCopy(profile.Ledger) else {}
+end
+
+-- Coins: dezelfde functies als voorheen, nu via het valutasysteem (met logboek).
+function DataService.GetCoins(player: Player): number
+	return DataService.GetCurrency(player, "Coins")
 end
 
 function DataService.AddCoins(player: Player, amount: number, reason: string?)
-	local profile = profiles[player]
-	if not profile or type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
+	if type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
 		return
 	end
-	profile.Coins += math.floor(amount)
-	publishCoins(player, profile)
-	DataService.PushSnapshot(player)
-	print(string.format("%s %s: +%d Coins (%s), totaal %d", LOG_PREFIX, player.Name, math.floor(amount), reason or "?", profile.Coins))
+	changeCurrency(player, "Coins", amount, reason)
 end
 
 -- Betaalt Coins als de speler genoeg heeft. Geeft true als het gelukt is.
 function DataService.TrySpendCoins(player: Player, amount: number, reason: string?): boolean
-	local profile = profiles[player]
-	if not profile or type(amount) ~= "number" or amount ~= amount or amount < 0 or profile.Coins < amount then
-		return false
-	end
-	profile.Coins -= amount
-	publishCoins(player, profile)
-	DataService.PushSnapshot(player)
-	print(string.format("%s %s: -%d Coins (%s), totaal %d", LOG_PREFIX, player.Name, amount, reason or "?", profile.Coins))
-	return true
+	local ok = DataService.TrySpendCurrency(player, "Coins", amount, reason)
+	return ok
 end
 
 function DataService.Owns(player: Player, guardianId: string): boolean
@@ -1196,11 +1608,12 @@ function DataService.TryLevelUp(player: Player, guardianId: string): (boolean, s
 	if profile.Coins < cost then
 		return false, string.format("Je hebt %d Coins nodig.", cost)
 	end
-	profile.Coins -= cost
+	if not changeCurrency(player, "Coins", -cost, "level " .. guardianId) then
+		return false, string.format("Je hebt %d Coins nodig.", cost)
+	end
 	entry.Level = newLevel
 	entry.XP = 0
 	profile.Levels[guardianId] = entry
-	publishCoins(player, profile)
 	DataService.PushSnapshot(player)
 	local name = GuardianConfig.Guardians[guardianId].DisplayName
 	print(string.format("%s %s: %s naar level %d voor %d Coins", LOG_PREFIX, player.Name, name, newLevel, cost))
@@ -1295,6 +1708,33 @@ function DataService.IsSaving(): boolean
 	return dataStore ~= nil
 end
 
+-- Alleen in Studio: speler-attribuut StudioGrant uitvoeren ("Gems 100", "Shards -20",
+-- "EventTokens Kerst2026 5"). Voor tests van het valutasysteem; werkt niet in een live game.
+function DataService._StudioGrant(player: Player)
+	local command = player:GetAttribute("StudioGrant")
+	if not isStudio() or type(command) ~= "string" or command == "" then
+		return
+	end
+	player:SetAttribute("StudioGrant", nil)
+	local currencyId, a, b = string.match(command, "^%s*(%a+)%s+(%S+)%s*(%S*)%s*$")
+	local eventId, amountText = nil, a
+	if b and b ~= "" then
+		eventId, amountText = a, b
+	end
+	local amount = tonumber(amountText)
+	if not currencyId or not amount then
+		warn(LOG_PREFIX, "StudioGrant: gebruik bijvoorbeeld \"Gems 100\" of \"EventTokens Kerst2026 5\"")
+		return
+	end
+	if not DataService.WaitForProfile(player, 10) then
+		return
+	end
+	local ok, _, message = changeCurrency(player, currencyId, amount, "Studio-test", eventId)
+	if not ok then
+		warn(LOG_PREFIX, "StudioGrant geweigerd:", message)
+	end
+end
+
 -- Eén keer aanroepen bij het opstarten van de server, vóór GuardianService.Init.
 function DataService.Init()
 	if initialized then
@@ -1307,6 +1747,12 @@ function DataService.Init()
 	end)
 	if ok and result then
 		dataStore = result
+		local backupOk, backupResult = pcall(function()
+			return DataStoreService:GetDataStore(ProfileConfig.BackupDataStoreName)
+		end)
+		if backupOk and backupResult then
+			backupStore = backupResult
+		end
 	else
 		warn(LOG_PREFIX, "Opslaan staat uit (geen DataStore):", tostring(result), "- In Studio: Game Settings > Security > Enable Studio Access to API Services, en publiceer de game eerst.")
 	end
@@ -1352,21 +1798,39 @@ function DataService.Init()
 		return false, "Ongeldig verzoek."
 	end
 
-	Players.PlayerAdded:Connect(function(player)
+	local function onPlayerAdded(player: Player)
 		task.spawn(load, player)
-	end)
+		if isStudio() then
+			player:GetAttributeChangedSignal("StudioGrant"):Connect(function()
+				DataService._StudioGrant(player)
+			end)
+		end
+	end
+	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in ipairs(Players:GetPlayers()) do
-		task.spawn(load, player)
+		onPlayerAdded(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		DataService.Save(player)
-		profiles[player] = nil
 		lastRequest[player] = nil
+		DataService.Save(player, true) -- opslaan en de sessie-lock vrijgeven
+		profiles[player] = nil
 	end)
 
+	-- Server stopt: iedereen tegelijk opslaan (Roblox geeft maximaal 30 seconden).
 	game:BindToClose(function()
+		local pending = 0
 		for _, player in ipairs(Players:GetPlayers()) do
-			DataService.Save(player)
+			if profiles[player] then
+				pending += 1
+				task.spawn(function()
+					DataService.Save(player, true)
+					pending -= 1
+				end)
+			end
+		end
+		local started = os.clock()
+		while pending > 0 and os.clock() - started < CLOSE_TIMEOUT do
+			task.wait(0.1)
 		end
 	end)
 
@@ -5303,7 +5767,78 @@ function MatchService.StartTestMatch(): boolean
 end
 
 return MatchService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">ProfileMigrations</string><ProtectedString name="Source"><![CDATA[--[[
+	ProfileMigrations
+	Plek in Studio: ServerScriptService > Services > ProfileMigrations (ModuleScript)
+
+	Zet een opgeslagen profiel om naar de nieuwste versie (ProfileConfig.Version).
+	De DataService roept dit aan bij het laden, NA het maken van een backup van het oude profiel.
+
+	Regels voor een omzetstap:
+	- Nooit iets weggooien wat de speler heeft verdiend. Alleen velden toevoegen of verplaatsen.
+	- Een stap mag twee keer draaien zonder schade (bijvoorbeeld als een oude server het
+	  versienummer terugzette).
+	- Bestaande ID's (Guardians, kisten, valuta's) nooit veranderen.
+
+	Een nieuwe versie toevoegen:
+	1. Zet ProfileConfig.Version één hoger.
+	2. Voeg hieronder Steps[<oude versie>] toe: een functie die het profiel van die versie
+	   naar de volgende omzet.
+]]
+
+local ProfileMigrations = {}
+
+-- Steps[n] zet versie n om naar versie n + 1.
+ProfileMigrations.Steps = {
+	-- Versie 1 -> 2 (Fase A stap 1): valuta's en logboek. Coins, Guardians, levels, team,
+	-- kisten, aankopen en statistieken blijven precies zoals ze waren.
+	[1] = function(data)
+		if type(data.Currencies) ~= "table" then
+			data.Currencies = {}
+		end
+		if type(data.Ledger) ~= "table" then
+			data.Ledger = {}
+		end
+	end,
+}
+
+-- Welke versie heeft dit profiel? Profielen van voor het versienummer tellen als versie 1.
+function ProfileMigrations.GetVersion(data): number
+	local version = if type(data) == "table" then tonumber(data.Version) else nil
+	if not version or version ~= version or version < 1 then
+		return 1
+	end
+	return math.floor(version)
+end
+
+-- Zet `data` om naar `targetVersion`. Verandert de tabel zelf.
+-- Geeft terug: ok, fromVersion, bericht
+--   ok = false als het profiel nieuwer is dan deze code (dan niet opslaan!) of als een stap mislukte.
+function ProfileMigrations.Run(data, targetVersion: number): (boolean, number, string?)
+	local fromVersion = ProfileMigrations.GetVersion(data)
+	if type(data) ~= "table" then
+		return true, fromVersion, nil
+	end
+	if fromVersion > targetVersion then
+		return false, fromVersion, string.format("profiel is versie %d, deze server kent maar tot versie %d", fromVersion, targetVersion)
+	end
+	for version = fromVersion, targetVersion - 1 do
+		local step = ProfileMigrations.Steps[version]
+		if not step then
+			return false, fromVersion, string.format("geen omzetstap van versie %d naar %d", version, version + 1)
+		end
+		local ok, err = pcall(step, data)
+		if not ok then
+			return false, fromVersion, string.format("omzetstap %d naar %d mislukt: %s", version, version + 1, tostring(err))
+		end
+		data.Version = version + 1
+	end
+	data.Version = targetVersion
+	return true, fromVersion, nil
+end
+
+return ProfileMigrations
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
 	ShopService
 	Plek in Studio: ServerScriptService > Services > ShopService (ModuleScript)
 
@@ -5582,7 +6117,7 @@ function ShopService.Init()
 end
 
 return ShopService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveService
 	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
 
@@ -5979,7 +6514,7 @@ function WaveService.IsMatchActive(): boolean
 end
 
 return WaveService
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000015"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000016"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveManager
 	Plek in Studio: ServerScriptService > WaveManager (Script)
 

@@ -17,6 +17,9 @@
 	  Color         kleur van de kist in de lobby
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EconomyConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("EconomyConfig"))
+
 local ShopConfig = {}
 
 ShopConfig.BoxOrder = { "Kristalkist", "Prismakist" }
@@ -24,7 +27,7 @@ ShopConfig.BoxOrder = { "Kristalkist", "Prismakist" }
 ShopConfig.Boxes = {
 	Kristalkist = {
 		DisplayName = "Kristalkist",
-		CoinPrice = 300,
+		CoinPrice = EconomyConfig.Sinks.BoxCoinPrice.Kristalkist, -- instellen in EconomyConfig
 		FreePerDay = 5,
 		Odds = { Common = 40, Uncommon = 35, Rare = 18, Epic = 6, Legendary = 0.9, Mythic = 0.1 },
 		Color = Color3.fromRGB(110, 220, 255),
@@ -39,14 +42,7 @@ ShopConfig.Boxes = {
 }
 
 -- Heb je een Guardian al, dan krijg je Coins in plaats daarvan.
-ShopConfig.DuplicateCoins = {
-	Common = 40,
-	Uncommon = 80,
-	Rare = 150,
-	Epic = 300,
-	Legendary = 800,
-	Mythic = 2000,
-}
+ShopConfig.DuplicateCoins = EconomyConfig.Sources.DuplicateCoins -- instellen in EconomyConfig
 
 -- Minimaal zoveel seconden tussen twee kisten van dezelfde speler (GDD: max 2 per seconde).
 ShopConfig.RequestCooldown = 0.5

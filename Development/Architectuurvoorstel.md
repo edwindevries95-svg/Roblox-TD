@@ -1,6 +1,6 @@
 # Architectuurvoorstel: werelden, Endless en Guardian-progressie
 
-Status: **voorstel, wacht op goedkeuring van de eigenaar.** Er is voor dit voorstel nog geen code geschreven.
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, met de besluiten in deel 5. Fase A stap 1 is gebouwd (wacht op Studio-test).
 Datum: 15-12-2026.
 
 Dit document voegt twee opdrachten van de eigenaar samen:
@@ -173,3 +173,71 @@ Ruwe inschatting: Fase A + B is ongeveer 8 pushes en Fase C + D ongeveer 9 pushe
 | 6 | Wereldnamen | Overstappen naar Verdant Isles, Frostfall Kingdom, Ember Dominion en Shattered Dimension (Endless). Neon Rift en The Void komen later of vervallen. |
 | 7 | Modellen voor evolutie, varianten en skins | Ik maak varianten met code (goud, kristal, gloed, deeltjes). Voor echte evolutiemodellen zijn modellen nodig. Ik kan eenvoudige gebouwde modellen maken, net als nu, of jij levert ze aan. |
 | 8 | Volgorde | Fase A eerst, omdat valuta en aankopen zonder sessie-lock riskant zijn. Daarna B. |
+
+---
+
+## Deel 5. Besluiten van de eigenaar (15-12-2026)
+
+1. **Rarities:** intern blijft `Mythic`; in beeld "Mythical". Nieuw: Celestial, Divine en Secret. Oude opgeslagen data blijft werken.
+2. **Top 10 Shiny:** een unieke look, speciale animaties en effecten, en een exclusieve Top 10-titel. Rang 1 krijgt de Champion-titel. Maximaal +5% schade (instelbaar). Nooit twee keer aan dezelfde speler in hetzelfde seizoen. Toekomstige seizoenen kunnen nieuwe cosmetische varianten krijgen.
+3. **Robux:** Robux koopt Gems. Eieren zijn ook gratis via gameplay te krijgen. Premium geeft geen verplichte gameplay-voordelen. Premium-skins en -varianten mogen exclusief zijn. Er is een duidelijk onderscheid tussen cosmetische items en gameplay-items.
+4. **Fusion:** de originele Guardians blijven; fusion maakt een nieuwe. Recepten staan in config. Dubbele Guardians volgen de bestaande duplicate-regels.
+5. **Valuta's:** Coins, Gems, Shards, Prism Shards en Event Tokens, met een centrale economy-config. Mastery is geen valuta.
+6. **Werelden:** Verdant Isles, Frostfall Kingdom, Ember Dominion en Shattered Dimension (Endless). Neon Rift en The Void blijven bewaard als mogelijke uitbreidingen.
+7. **Modellen:** varianten worden met code gemaakt. Evolutiestadia krijgen eigen modellen, met placeholders zolang die er niet zijn. Nieuwe modellen moeten toe te voegen zijn zonder code te herschrijven.
+8. **Volgorde:** Fase A eerst. Iedere stap wordt getest en goedgekeurd voordat de volgende begint. Voor iedere aanpassing aan een belangrijk systeem komt er eerst een backup.
+
+---
+
+## Deel 6. Voorstel: geheim Admin-paneel (wacht op goedkeuring, nog geen code)
+
+### 6.1 Audit
+
+| Wat | Stand | Hergebruik voor het admin-paneel |
+| --- | --- | --- |
+| Admin-systeem | **Bestaat niet.** Er zijn geen rollen, geen admin-remotes en geen chatcommando's. | Nieuw, als losse service. |
+| Achterdeurtjes | De code is doorzocht op `loadstring`, `getfenv`/`setfenv` en `require(<nummer>)`: **niets gevonden**. Het enige testhulpje is `StudioGrant`, en dat werkt alleen in Studio. | Blijft alleen voor Studio. |
+| Remotes | Iedere remote controleert type, plek (lobby/arena) en heeft een cooldown. | Zelfde patroon voor de admin-remote. |
+| Spelersdata | `DataService`: valuta's met logboek (`AddCurrency`, `TrySpendCurrency`), `GrantGuardian`, levels, statistieken en sessie-lock. | Alle admin-wijzigingen gaan via deze functies. De reden in het logboek wordt `admin:<UserId>:<reden>`. |
+| Wedstrijden | `MatchService` (lobby/arena, teleport naar spawn), `WaveService`, `BossService`. | Dashboard (actieve potjes) en testacties. |
+| Ranglijsten | `LeaderboardService`. | Dashboard. |
+| UI | `UITheme`, `ScaledRoot` (schaalt op ieder scherm) en `OpenPanel`. | Zelfde stijl. |
+| Ontbreekt nog | Guardian afnemen, varianten (Shiny/Golden), events, World Boss en Endless. | Die tabbladen komen pas als het systeem zelf bestaat. Het paneel bouwt geen eigen versie. |
+
+### 6.2 Belangrijkste risico's en de aanpak
+
+1. **De lijst met admins mag de client niet zien.** `AdminConfig` komt in **ServerStorage**, niet in ReplicatedStorage. Clients kunnen ServerStorage niet lezen.
+2. **De admin-schermcode alleen naar admins.** De server kopieert de GUI pas naar de PlayerGui van een speler die toegang heeft. Andere spelers hebben de code niet eens.
+3. **Iedere aanroep opnieuw controleren.** Er is één RemoteFunction `AdminRequest`. De server kijkt bij iedere aanroep naar de UserId: welke rol, mag deze rol deze actie, is de invoer geldig, en is de limiet niet overschreden. Wie geen admin is, krijgt geen antwoord. Herhaalde pogingen komen in het log.
+4. **Niemand geeft zichzelf rechten.** Rollen staan in de code (`AdminConfig`, op UserId). De eigenaar is altijd `game.CreatorId` (bij een groepsgame: de groepseigenaar). Intrekken kan direct via een lijst "ingetrokken" in een DataStore die alleen Owner en HeadAdmin kunnen aanpassen. Rollen toevoegen kan alleen in de code.
+5. **Limieten per rol.** Bijvoorbeeld: Moderator mag geen valuta geven; Admin maximaal X Gems per actie en per dag; HeadAdmin meer. Owner heeft geen limiet, maar krijgt wel een bevestiging boven een drempel. Alles is instelbaar.
+6. **Extra bevestiging.** Voor permanente ban, grote bedragen, exclusieve of seizoens-Guardians en een seizoensreset geeft de server eerst een eenmalige code (30 s geldig). Het paneel toont een bevestigingsscherm met de oude en nieuwe waarde, en stuurt de code terug.
+7. **Geen dubbele giften.** Iedere actie krijgt een uniek actie-ID; dezelfde actie twee keer versturen doet niets.
+8. **Testacties alleen in een testomgeving.** Bosses spawnen, wave-nummer aanpassen en Endless testen kan alleen in Studio of in een test-place (`AdminConfig.TestPlaceIds`), nooit in een publiek potje.
+9. **Offline spelers en de sessie-lock.** Een profiel aanpassen terwijl de speler op een andere server zit, botst met de sessie-lock. Daarom eerst alleen spelers in dezelfde server. Wijzigingen op afstand komen later, via MessagingService naar de server die de lock heeft.
+10. **Bans via de officiële Roblox Ban API** (`Players:BanAsync` / `UnbanAsync`): tijdelijk of permanent, met reden en detectie van alt-accounts. Er komt geen eigen ban-lijst die zou kunnen lekken. De ban-geschiedenis komt in een eigen DataStore. Werkt alleen in een gepubliceerde game.
+11. **Auditlog** in een eigen DataStore `SR_AdminAudit`, alleen door de server geschreven. Vastgelegd worden de admin-UserId, rol, actie, doel-UserId, oude en nieuwe waarde, tijd en reden. Een reden is verplicht bij straffen en giften.
+12. **Geen commando-console.** Het paneel kan alleen vaste, vooraf gedefinieerde acties uitvoeren, geen vrije code.
+
+### 6.3 Architectuur
+
+- `ServerStorage > AdminConfig`: rollen, UserIds, rechten per rol, limieten, test-places en drempels voor bevestiging.
+- `ServerScriptService > Services > AdminService`: toegangscontrole, de remote, rate limits, bevestigingscodes en het uitvoeren van acties via de bestaande services.
+- `ServerScriptService > Services > AuditService`: het auditlog. Later ook de moderatiegeschiedenis en meldingen van spelers.
+- `ServerStorage > AdminGui` (alleen voor admins gekopieerd) + `AdminController`: tabbladen Dashboard, Spelers, Guardians, Economie, Werelden, Events, Moderatie, Server-tools en Auditlog, in de Prism Haven-stijl.
+
+### 6.4 Voorgestelde stappen
+
+| Stap | Inhoud | Wanneer |
+| --- | --- | --- |
+| Admin 1 | AdminConfig, AdminService, auditlog. Paneel met Dashboard en Spelers: zoeken, profiel bekijken, valuta's en Guardians geven, kicken, naar een speler teleporteren. Alle 5 rollen getest in de simulatie. | Na Fase A stap 2 (Guardian-database), zodat het paneel de nieuwe velden direct kan tonen |
+| Admin 2 | Moderatie: tijdelijke en permanente ban (Ban API), unban, geschiedenis, meldingen van spelers | Daarna |
+| Admin 3 | Server-tools: aankondigingen, onderhoudsmodus, gecontroleerd afsluiten, diagnose, toeschouwen, vliegen in de lobby, economie-overzicht, dubbele beloningen | Daarna |
+| Admin 4 | Tabbladen Guardians (varianten, evolutie, mastery), Werelden, Endless, Events en World Boss | Telkens wanneer dat systeem zelf gebouwd is (Fase B, C, E, F) |
+| Admin 5 | Wijzigingen aan spelers op andere servers en offline spelers (MessagingService) | Na Fase B |
+
+Nodig van de eigenaar:
+
+- De Roblox-UserIds van het team, met hun rol.
+- Is de game van een persoon of van een groep?
+- Komt er een aparte test-place? Zo ja, welk PlaceId?

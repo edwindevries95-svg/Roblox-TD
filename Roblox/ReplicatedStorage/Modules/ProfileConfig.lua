@@ -7,14 +7,32 @@
 	Pas de getallen hier aan in plaats van de code.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EconomyConfig = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("EconomyConfig"))
+
 local ProfileConfig = {}
 
 -- Naam van de DataStore. Verander je dit, dan begint iedereen opnieuw.
 ProfileConfig.DataStoreName = "SR_PlayerData_v1"
-ProfileConfig.Version = 1
+-- Versie van het profiel. Versie 2 (Fase A stap 1): valuta's (Gems, Shards, Prism Shards,
+-- Event Tokens), logboek en sessie-lock. Oude profielen worden bij het laden omgezet
+-- (ProfileMigrations); de oude versie wordt eerst als backup bewaard.
+ProfileConfig.Version = 2
+
+-- Backup van een profiel van voor de omzetting, sleutel "Player_<UserId>_v<oude versie>".
+ProfileConfig.BackupDataStoreName = "SR_PlayerData_Backup_v1"
+
+-- Sessie-lock: een profiel is steeds van één server tegelijk. Zo kan een tweede server
+-- nooit oudere gegevens over nieuwere heen schrijven.
+ProfileConfig.Session = {
+	LockExpire = 300, -- seconden; is een lock zo lang niet ververst (server gecrasht), dan mag een andere server hem overnemen
+	WaitSeconds = 40, -- zo lang wacht een nieuwe server op een lock van een andere server (die slaat dan nog op)
+	RetryInterval = 7, -- seconden tussen twee pogingen (Roblox staat max. 1 schrijfactie per 6 s per sleutel toe)
+	SaveRetries = 3, -- pogingen bij opslaan als je weggaat of de server stopt
+}
 
 -- Nieuwe speler
-ProfileConfig.StartCoins = 500
+ProfileConfig.StartCoins = EconomyConfig.Currencies.Coins.Start -- instellen in EconomyConfig
 ProfileConfig.StarterGuardians = { "Boogschutter", "Kristalmagier", "Lavahamer", "GehoorndeRidder" }
 
 -- Team (loadout): zoveel Guardians neem je mee naar een potje (GDD: 5).
@@ -22,10 +40,7 @@ ProfileConfig.LoadoutSize = 5
 
 -- Coins na een potje, voor iedere speler in de arena.
 -- Gewonnen: VictoryBase + PerWave x aantal gehaalde waves. Verloren of gestopt: PerWave x gehaalde waves.
-ProfileConfig.CoinRewards = {
-	VictoryBase = 100,
-	PerWave = 30,
-}
+ProfileConfig.CoinRewards = EconomyConfig.Sources.MatchCoins -- instellen in EconomyConfig
 
 -- Levels van Guardians (GDD hoofdstuk 7). Een level blijft bewaard, ook na het potje.
 -- Na een potje krijgen alle Guardians in je team XP. Is de XP-balk vol, dan kun je in het
@@ -38,7 +53,7 @@ ProfileConfig.Levels = {
 	PlacedBonus = 0.5, -- +50% XP voor Guardians die je echt plaatste
 	XPBase = 40, -- XP voor het volgende level: XPBase + XPPerLevel x huidig level
 	XPPerLevel = 20,
-	CoinsPerLevel = 25, -- Coins voor een level: 25 x het nieuwe level (1 naar 20 samen 5.225)
+	CoinsPerLevel = EconomyConfig.Sinks.LevelUpCoinsPerLevel, -- Coins voor een level (instellen in EconomyConfig): 25 x het nieuwe level (1 naar 20 samen 5.225)
 }
 
 -- Hoeveel XP heeft een Guardian op `level` nodig voor het volgende level?
