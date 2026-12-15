@@ -1061,7 +1061,8 @@ Besluit eigenaar 15-12-2026: de UI moet "gelikt" ogen, op het niveau van de popu
 - Feedback in de wereld: levensbalk boven iedere vijand (groen, geel, rood; lichtblauw voor een schild), zwevende schadegetallen, glasscherven bij een kill, een ring en vonken bij plaatsen en upgraden.
 - Rarity-kleuren altijd hetzelfde (zie hoofdstuk 6).
 - Nederlands en Engels vanaf de MVP, via Roblox-vertaling (Localization).
-- Nog niet gedaan: geluid (klik-, kill- en wave-geluiden kies je zelf in de Creator Store) en echte modellen in plaats van blokmodellen.
+- Geluid (prototype): alle plekken staan in `SoundConfig` (muziek voor lobby, gevecht, boss, winst en verlies; effecten per aanvalssoort, kill, basis geraakt, wave, plaatsen, upgraden, level-up, kist, boss-aanvallen, klik). De SoundController speelt ze af, met een knop om muziek of alles uit te zetten. Geluiden kies je zelf in de Creator Store (Toolbox > Audio); een lege plek blijft stil.
+- Nog niet gedaan: echte modellen in plaats van blokmodellen.
 
 ## 16. Technische architectuur
 

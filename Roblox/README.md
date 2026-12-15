@@ -20,6 +20,7 @@ Huidige scripts:
 | `ReplicatedStorage/Modules/MapConfig.lua` | ReplicatedStorage > Modules > MapConfig | ModuleScript |
 | `ReplicatedStorage/Modules/ProfileConfig.lua` | ReplicatedStorage > Modules > ProfileConfig | ModuleScript |
 | `ReplicatedStorage/Modules/ShopConfig.lua` | ReplicatedStorage > Modules > ShopConfig | ModuleScript |
+| `ReplicatedStorage/Modules/SoundConfig.lua` | ReplicatedStorage > Modules > SoundConfig | ModuleScript |
 | `ServerScriptService/Services/BaseService.lua` | ServerScriptService > Services > BaseService | ModuleScript |
 | `ServerScriptService/Services/CombatService.lua` | ServerScriptService > Services > CombatService | ModuleScript |
 | `ServerScriptService/Services/BossService.lua` | ServerScriptService > Services > BossService | ModuleScript |
@@ -39,6 +40,7 @@ Huidige scripts:
 | `StarterPlayer/StarterPlayerScripts/Controllers/ProfileController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > ProfileController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/SelectionController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > SelectionController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/ShopController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > ShopController | ModuleScript |
+| `StarterPlayer/StarterPlayerScripts/Controllers/SoundController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > SoundController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/Controllers/VFXController.lua` | StarterPlayer > StarterPlayerScripts > Controllers > VFXController | ModuleScript |
 | `StarterPlayer/StarterPlayerScripts/UI/UITheme.lua` | StarterPlayer > StarterPlayerScripts > UI > UITheme | ModuleScript |
 

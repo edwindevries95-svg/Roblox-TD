@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "klopt". Levels 1-20 voor Guardians getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Boss Thornmaw getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Randen om het veld (BUG-007), rustiger scherm (BUG-008) en de vijanden komen weer (BUG-009). Ook de gelikte UI is daarmee getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Fase 3 afronden (15 waves, 4 nieuwe vijanden, balans), kisten en team getest.
@@ -56,6 +57,12 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Geluid** (GDD hoofdstuk 15, fase 8):
+  - Nieuw `ReplicatedStorage/Modules/SoundConfig.lua`: alle geluidsplekken op één plek, met per plek een zoekterm voor de Toolbox. Een lege plek (`Id = ""`) blijft stil, zonder foutmelding.
+  - Ingevuld met twee ID's uit de officiële Roblox-documentatie: lobbymuziek (`rbxassetid://1841461968`, "upbeat") en overwinningsmuziek (`rbxassetid://1846248593`, "celebratory"). De rest vult de eigenaar zelf in.
+  - Nieuwe `SoundController` (client): muziek wisselt met een zachte overgang tussen lobby, gevecht, boss, overwinning en verlies. Effecten bij aanvallen (per soort aanval, in de wereld), kills, schade aan de basis, nieuwe wave, plaatsen, upgraden, level-up, kisten, boss-aanvallen en knoppen. Spam-rem per geluid (`MinGap`) en maximaal 24 effecten tegelijk.
+  - Knop "Geluid" rechtsboven onder je Coins: alles aan, muziek uit, alles uit.
+  - `UITheme.OnClick`: een haakje waarmee de SoundController een klikgeluid laat horen bij iedere knop in de stijl.
 - **Levels voor Guardians** (GDD hoofdstuk 7, eerste stadium: level 1-20):
   - Na ieder potje krijgen alle Guardians in je team XP: 10 per gehaalde wave, +50 bij winst. Guardians die je echt plaatste krijgen 50% extra. Het uitslagscherm toont "+200 XP voor je team".
   - Is de XP-balk vol (40 + 20 × level), dan kun je in het Team-scherm een level omhoog voor 25 × het nieuwe level aan Coins (1 naar 20: 5.225 Coins). Daarna stopt de XP tot je een level omhoog gaat.

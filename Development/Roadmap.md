@@ -8,7 +8,7 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | 2 | Technische architectuur | 2-3 | Studio start zonder fouten en elke service meldt zich in de Output | Nog niet gestart |
 | 3 | Basis Tower Defense | 4-8 | Solo een volledig potje zonder fouten, met 4 Guardians en 4 vijandtypes | Gebouwd: 15 waves, 14 Guardians, 8 vijandtypes. Wacht op Studio-test |
 | 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Eerste versie (kisten, team, opslag) vervroegd op verzoek eigenaar |
-| 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Levels 1-20 gebouwd (15-12-2026), wacht op Studio-test. Awakening en Ascension volgen |
+| 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Levels 1-20 gebouwd en getest (15-12-2026). Awakening en Ascension volgen |
 | 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
 | 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Boss 1 Thornmaw gebouwd en getest (15-12-2026) |
 | 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | UI-stijl en feedback gebouwd en getest (15-12-2026) |
@@ -59,4 +59,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Randen om arena en lobby, vangnet | `MapService.lua`, `MatchService.lua` | BUG-007 (getest 15-12-2026) |
 | HUD schaalt mee met het scherm | `UI/UITheme.lua` (`ScaledRoot`) | BUG-008 (getest 15-12-2026) |
 | Boss Thornmaw met 3 fases, bossbalk en effecten | `BossService.lua`, `WaveConfig.lua`, `HUDController.lua`, `VFXController.lua` | Fase 7 boss 1 (getest 15-12-2026) |
-| Levels 1-20 voor Guardians: XP na een potje, level-up voor Coins, +1,2% per level | `ProfileConfig.lua`, `DataService.lua`, `MatchService.lua`, `GuardianService.lua`, `LoadoutController.lua` | Fase 5 levels (wacht op Studio-test) |
+| Levels 1-20 voor Guardians: XP na een potje, level-up voor Coins, +1,2% per level | `ProfileConfig.lua`, `DataService.lua`, `MatchService.lua`, `GuardianService.lua`, `LoadoutController.lua` | Fase 5 levels (getest 15-12-2026) |
+| Geluid: muziek per moment, effecten bij aanvallen, kills, boss en menu's, knop "Geluid" | `SoundConfig.lua`, `SoundController.lua`, `UITheme.lua` | Fase 8 geluid (wacht op Studio-test) |

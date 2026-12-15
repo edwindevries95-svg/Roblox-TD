@@ -17,6 +17,7 @@ local CONTROLLERS = {
 	"VFXController",
 	"LoadoutController",
 	"ShopController",
+	"SoundController",
 }
 
 for _, name in ipairs(CONTROLLERS) do

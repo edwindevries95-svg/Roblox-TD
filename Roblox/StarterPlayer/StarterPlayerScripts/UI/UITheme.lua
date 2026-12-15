@@ -23,6 +23,10 @@ local Workspace = game:GetService("Workspace")
 
 local UITheme = {}
 
+-- Wordt aangeroepen als je op een knop in de stijl klikt (voor het klikgeluid).
+-- De SoundController vult dit in; leeg = geen geluid.
+UITheme.OnClick = nil :: ((button: GuiButton) -> ())?
+
 UITheme.Colors = {
 	PanelTop = Color3.fromRGB(58, 44, 104),
 	PanelBottom = Color3.fromRGB(22, 18, 42),
@@ -266,6 +270,13 @@ function UITheme.StyleButton(button: TextButton, color: (string | Color3)?)
 	end)
 	button.MouseButton1Up:Connect(function()
 		tweenTo(if hovering then 1.05 else 1)
+	end)
+	button.Activated:Connect(function()
+		-- Klikgeluid (de SoundController zet UITheme.OnClick). Zonder handler gebeurt er niets.
+		local handler = UITheme.OnClick
+		if handler then
+			pcall(handler, button)
+		end
 	end)
 end
 
