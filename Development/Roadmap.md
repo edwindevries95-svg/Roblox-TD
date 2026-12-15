@@ -60,4 +60,5 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | HUD schaalt mee met het scherm | `UI/UITheme.lua` (`ScaledRoot`) | BUG-008 (getest 15-12-2026) |
 | Boss Thornmaw met 3 fases, bossbalk en effecten | `BossService.lua`, `WaveConfig.lua`, `HUDController.lua`, `VFXController.lua` | Fase 7 boss 1 (getest 15-12-2026) |
 | Levels 1-20 voor Guardians: XP na een potje, level-up voor Coins, +1,2% per level | `ProfileConfig.lua`, `DataService.lua`, `MatchService.lua`, `GuardianService.lua`, `LoadoutController.lua` | Fase 5 levels (getest 15-12-2026) |
-| Geluid: muziek per moment, effecten bij aanvallen, kills, boss en menu's, knop "Geluid" | `SoundConfig.lua`, `SoundController.lua`, `UITheme.lua` | Fase 8 geluid (wacht op Studio-test) |
+| Geluid: muziek per moment, effecten bij aanvallen, kills, boss en menu's, knop "Geluid" | `SoundConfig.lua`, `SoundController.lua`, `UITheme.lua` | Fase 8 geluid (getest 15-12-2026) |
+| Team-scherm "Jouw Guardians": zoeken, sorteren, filters, infopaneel, team meteen opgeslagen | `LoadoutController.lua` | Fase 8 UI (wacht op Studio-test) |

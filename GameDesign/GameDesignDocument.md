@@ -477,7 +477,7 @@ Op verzoek van de eigenaar is er al vóór de Summoning Portal en Gems een eenvo
 - Roblox-regels: de Prismakist is verborgen waar PolicyService betaalde willekeurige items verbiedt. Lukt die controle niet, dan is hij ook verborgen. Kansen staan altijd in beeld. Iedere Robux-aankoop wordt via het PurchaseId maar één keer gegeven.
 - Coins verdien je in potjes: 30 per gehaalde wave, plus 100 bij een overwinning. Nieuwe spelers beginnen met 500 Coins en de 4 starters (Boogschutter, Kristalmagiër, Lavahamer, Gehoornde Ridder).
 - Afwijking van de GDD: Sylvaran (Legendary) komt nu ook uit kisten. Volgens "Gratis manieren om Guardians te krijgen" hieronder krijg je hem via Purification (Thornmaw 10x verslaan). Dat bouwen we pas met de bosses.
-- **Team (loadout):** je kiest maximaal 5 Guardians die je hebt, bij de Teamzuil of met de knop Team in de lobby. In een potje kun je alleen die Guardians plaatsen. De server controleert dit.
+- **Team (loadout):** je kiest maximaal 5 Guardians die je hebt, bij de Teamzuil of met de knop Team in de lobby. In een potje kun je alleen die Guardians plaatsen. De server controleert dit. Het scherm "Jouw Guardians" toont al je Guardians als kaarten, met zoeken, sorteren (rarity, level, schade, range, prijs, naam) en filters per rarity; rechts staat alle informatie van de gekozen Guardian met de knop "In team" / "Uit team". Het team wordt meteen opgeslagen.
 - Opslag: een eenvoudige DataStore met UpdateAsync (`DataService`). ProfileStore met sessie-locking (hoofdstuk 16) komt vóór trading.
 
 ### Banners

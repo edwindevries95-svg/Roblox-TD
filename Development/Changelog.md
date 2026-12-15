@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "de testresultaten waren goed". Geluid getest.
 - 15-12-2026: eigenaar: "klopt". Levels 1-20 voor Guardians getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Boss Thornmaw getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Randen om het veld (BUG-007), rustiger scherm (BUG-008) en de vijanden komen weer (BUG-009). Ook de gelikte UI is daarmee getest.
@@ -19,6 +20,12 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **Team-scherm vernieuwd: "Jouw Guardians"** (`LoadoutController`), in de stijl van de game (paars glas, gouden rand, rarity-kleuren):
+  - Groter paneel (920 x 580, wordt op een klein scherm samen kleiner) met een teller "Guardians 13 / 14" (in bezit / totaal) en een rode sluitknop.
+  - Zoekvak op naam, sorteren (Rarity, Level, Schade, Range, Prijs, Naam), "Toon: alles / in bezit" en filters per rarity. Guardians die je hebt staan altijd vooraan.
+  - Kaarten in de kleur van hun rarity, met gloed achter het model, "Lv" en een groen "TEAM"-label. De gekozen kaart krijgt een witte rand.
+  - Infopaneel rechts: groot 3D-model, rarity en rol, stats met de bonus van zijn level, uitleg, level en XP met "Level up", en de knop "In team" / "Uit team".
+  - Klikken op een kaart kiest hem (eerst lezen, dan beslissen). Het team wordt meteen opgeslagen, kort na je laatste klik; de knop "Opslaan" is weg. De server controleert alles nog steeds (`DataService.SetLoadout`); weigert hij, dan zie je weer je opgeslagen team.
 - **BUG-008 – rustiger scherm:** de HUD en de kaarten staan in één laag die op een klein scherm samen kleiner wordt (`UITheme.ScaledRoot`, ware grootte vanaf 1100 × 700). Tijdens de voorbereiding staat er geen groot paneel meer midden in beeld: de aftelklok staat in de wave-kaart, met een klein knopje "Start nu" eronder.
 - Kaarten van Guardians die niet aanvallen hebben een label: **FARM** (Mossback Tender) of **SUPPORT** (Seraphine).
 - **BUG-007 – randen om het veld:** rond de arena staan nu 4 onzichtbare muren van 200 studs hoog, rond de lobby 32 overlappende stukken muur (was 8 studs hoog). Daarnaast een vangnet in `MatchService`: wie toch buiten het veld komt of eronder valt, wordt binnen 0,5 s teruggezet. Nieuw: `MapConfig.Boundary` en `MapService.IsInBounds`.
