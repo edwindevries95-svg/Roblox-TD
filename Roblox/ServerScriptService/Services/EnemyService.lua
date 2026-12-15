@@ -477,6 +477,82 @@ function EnemyService.FindTargets(position: Vector3, range: number, mode: string
 	return targets
 end
 
+-- Vijanden in een vorm (gebiedsaanvallen van de CombatService). Eén ronde langs alle vijanden.
+-- shape = {
+--   Type = "Line" | "Cone" | "Global",
+--   Origin = Vector3, Direction = Vector3 (richting in de breedte; Y telt niet mee),
+--   Length (Line, Cone), Width (Line), Angle (Cone, graden), Max (maximaal aantal vijanden)
+-- }
+-- Geeft { { Model, Humanoid, Root, Distance01 }, ... }: Distance01 is 0 bij de Guardian en 1
+-- aan het einde van de vorm (voor afname naar de rand). Gesorteerd van dichtbij naar ver;
+-- bij Global op "verst langs het pad" eerst.
+function EnemyService.FindInShape(shape)
+	if type(shape) ~= "table" then
+		return {}
+	end
+	local shapeType = shape.Type
+	local maximum = math.max(1, math.floor(tonumber(shape.Max) or 1))
+	local origin: Vector3 = shape.Origin
+	local length = tonumber(shape.Length) or 0
+	local dirX, dirZ = 0, 0
+	if shapeType == "Line" or shapeType == "Cone" then
+		if typeof(origin) ~= "Vector3" or typeof(shape.Direction) ~= "Vector3" or not (length > 0) then
+			return {}
+		end
+		local direction: Vector3 = shape.Direction
+		local size = math.sqrt(direction.X * direction.X + direction.Z * direction.Z)
+		if size < 1e-6 then
+			return {}
+		end
+		dirX, dirZ = direction.X / size, direction.Z / size
+	elseif shapeType ~= "Global" then
+		return {}
+	end
+	local halfWidth = (tonumber(shape.Width) or 0) / 2
+	local cosHalfAngle = math.cos(math.rad(math.clamp(tonumber(shape.Angle) or 60, 1, 360) / 2))
+
+	local candidates = {}
+	for _, enemy in ipairs(activeEnemies) do
+		if enemy.Alive and enemy.Humanoid.Health > 0 then
+			local inside, distance01, sortKey = false, 0, 0
+			if shapeType == "Global" then
+				inside = true
+				sortKey = -enemy.Distance
+			else
+				local position = enemy.Root.Position
+				local dx, dz = position.X - origin.X, position.Z - origin.Z
+				if shapeType == "Line" then
+					local along = dx * dirX + dz * dirZ
+					local across = math.abs(dx * dirZ - dz * dirX)
+					inside = along >= 0 and along <= length and across <= halfWidth
+					distance01 = along / length
+					sortKey = along
+				else
+					local distance = math.sqrt(dx * dx + dz * dz)
+					if distance <= length then
+						inside = distance < 1e-6 or (dx * dirX + dz * dirZ) / distance >= cosHalfAngle - 1e-9
+					end
+					distance01 = distance / length
+					sortKey = distance
+				end
+			end
+			if inside then
+				table.insert(candidates, { Enemy = enemy, Key = sortKey, Distance01 = distance01 })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return a.Key < b.Key
+	end)
+	local result = {}
+	for index = 1, math.min(maximum, #candidates) do
+		local item = candidates[index]
+		local enemy = item.Enemy
+		result[index] = { Model = enemy.Model, Humanoid = enemy.Humanoid, Root = enemy.Root, Distance01 = item.Distance01 }
+	end
+	return result
+end
+
 -- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.
 -- Slows stapelen niet. Een sterkere slow vervangt een zwakkere; een gelijke slow verlengt de tijd.
 -- Attributie: één tabel per treffer, met wie, wat en bij welk potje.

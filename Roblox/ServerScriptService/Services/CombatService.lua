@@ -29,6 +29,12 @@
 	  (alreadyHit). Lava doet geen crits. Standaard heeft geen enkele Guardian crits.
 	- Attributie: iedere aanval krijgt een bron (source) met Guardian, speler, aanvalstype, crit,
 	  aanval-ID en potje-ID. Die gaat mee naar EnemyService.DealDamage, dat DamageDealt vuurt.
+	- Gebiedsaanvallen (AOE-tabel in GuardianConfig): Circle (rond het doel of rond de Guardian),
+	  Chain, Persistent (alleen een blijvend gebied), Line, Cone en Global (EnemyService.FindInShape).
+	  Iedere vijand wordt per aanval hoogstens één keer geraakt. Lijn, kegel en hele veld sturen
+	  hun vorm als 4e argument mee met GuardianFired, zodat de client de vorm kan tekenen.
+	- AOE-debug (alleen Studio): attribuut AOEDebug = true op je speler. De server stuurt via
+	  Remotes > AOEDebug de vorm en de treffers van jouw gebiedsaanvallen.
 	- Schade-overzicht: per potje telt deze service per Guardian de schade, treffers, kills,
 	  crits en bossschade (GetMatchStats). Aan het eind van het potje komt een samenvatting
 	  in de Output.
@@ -57,6 +63,7 @@ local CombatService = {}
 local initialized = false
 local firedRemote: RemoteEvent
 local effectRemote: RemoteEvent
+local debugRemote: RemoteEvent? = nil -- alleen in Studio
 local attacksThisWave = 0
 local firstAttackLogged = false
 local critRandom = Random.new() -- alleen de server bepaalt crits
@@ -116,8 +123,27 @@ local function getSupportBuff(record, guardians): (number, number)
 	return 1 + bestDamage, 1 + bestRange
 end
 
-local function fire(record, from: Vector3, to: Vector3)
-	firedRemote:FireAllClients(record.Model, from, to)
+-- shape (optioneel): "Line", "Cone" of "Global" als dit schot een vorm-aanval was.
+local function fire(record, from: Vector3, to: Vector3, shape: string?)
+	if shape then
+		firedRemote:FireAllClients(record.Model, from, to, shape)
+	else
+		firedRemote:FireAllClients(record.Model, from, to)
+	end
+end
+
+-- AOE-debug (alleen in Studio): zet het attribuut AOEDebug = true op je speler, dan stuurt de
+-- server jou iedere gebiedsaanval van jouw Guardians (vorm en treffers). Later ook voor admins
+-- via het admin-paneel.
+local function debugTarget(record): Player?
+	if not debugRemote then
+		return nil
+	end
+	local owner = record.Owner
+	if owner and owner.Parent and owner:GetAttribute("AOEDebug") == true then
+		return owner
+	end
+	return nil
 end
 
 local function statsFor(guardianId: string)
@@ -186,6 +212,9 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	local aoeType = if areaReady then stats.AOEType else "None"
 	local source = newSource(record, stats, if aoeType == "None" then "Single" else aoeType, isCrit)
 	local usedArea = false
+	local debugPlayer = debugTarget(record)
+	local debugHits = if debugPlayer then {} else nil
+	local debugShapes = if debugPlayer then {} else nil
 
 	local function hit(enemy, amount: number, hitType: string)
 		if alreadyHit[enemy.Model] then
@@ -205,7 +234,10 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 		if stunNow then
 			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
 		end
-		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
+		local dealt = EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
+		if debugHits then
+			table.insert(debugHits, { Position = enemy.Root.Position, Damage = dealt, Crit = isCrit })
+		end
 	end
 
 	-- Schade aan alle vijanden in een gebied, met afname naar de rand (DamageFalloff).
@@ -229,19 +261,51 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 
 	for _, target in ipairs(targets) do
 		local targetPosition = target.Root.Position
+		local shotEnd = targetPosition
+		local shotShape = nil
 		if aoeType == "Persistent" then
 			-- Geen inslag: alleen het gebied hieronder doet schade.
 			usedArea = true
+		elseif aoeType == "Line" or aoeType == "Cone" or aoeType == "Global" then
+			-- Vorm vanaf de Guardian richting het doel (Global: het hele veld).
+			local origin = record.Position
+			local direction = Vector3.new(targetPosition.X - origin.X, 0, targetPosition.Z - origin.Z)
+			if direction.Magnitude < 1e-3 then
+				local look = record.Model:GetPivot().LookVector
+				direction = Vector3.new(look.X, 0, look.Z)
+			end
+			local shape = {
+				Type = aoeType,
+				Origin = origin,
+				Direction = direction,
+				Length = stats.AOELength,
+				Width = stats.AOEWidth,
+				Angle = stats.AOEAngle,
+				Max = stats.AOEMaxTargets,
+			}
+			hitArea(EnemyService.FindInShape(shape), areaDamage, function(enemy)
+				return enemy.Distance01
+			end)
+			if aoeType ~= "Global" and direction.Magnitude > 1e-3 then
+				shotEnd = origin + direction.Unit * stats.AOELength + Vector3.new(0, targetPosition.Y - origin.Y, 0)
+			end
+			shotShape = aoeType
+			if debugShapes then
+				table.insert(debugShapes, shape)
+			end
 		elseif areaReady and stats.SplashRadius > 0 then
 			local center = if stats.AOECenter == "Self" then record.Position else targetPosition
 			local radius = stats.SplashRadius
 			hitArea(EnemyService.FindTargets(center, radius, "First", stats.AOEMaxTargets), areaDamage, function(enemy)
 				return horizontalDistance(enemy.Root.Position, center) / radius
 			end)
+			if debugShapes then
+				table.insert(debugShapes, { Type = "Circle", Origin = center, Radius = radius })
+			end
 		else
 			hit(target, damage, "Normal")
 		end
-		fire(record, muzzlePosition, targetPosition)
+		fire(record, muzzlePosition, shotEnd, shotShape)
 
 		-- Een gebied dat blijft liggen op de plek van de inslag (lava van Ignar).
 		if areaReady and stats.LavaDps > 0 and stats.LavaDuration > 0 then
@@ -286,6 +350,9 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	if usedArea and stats.AOECooldown > 0 then
 		record.AOECooldownLeft = stats.AOECooldown
 	end
+	if debugPlayer and debugRemote and #debugShapes > 0 then
+		debugRemote:FireClient(debugPlayer, record.GuardianId, debugShapes, debugHits)
+	end
 	return true
 end
 
@@ -306,6 +373,10 @@ local function attackArea(record, amount: number, range: number, slowPercent: nu
 			EnemyService.ApplySlow(target.Model, slowPercent, slowDuration)
 		end
 		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow, nil, source, "AOE")
+	end
+	local debugPlayer = debugTarget(record)
+	if debugPlayer and debugRemote then
+		debugRemote:FireClient(debugPlayer, record.GuardianId, { { Type = "Circle", Origin = record.Position, Radius = range } }, {})
 	end
 	-- "van" en "naar" zijn allebei het midden: de client tekent een golf rond de Guardian.
 	fire(record, record.Position, record.Position)
@@ -501,6 +572,14 @@ function CombatService.Init()
 	effectRemote = Instance.new("RemoteEvent")
 	effectRemote.Name = "EnemyEffect"
 	effectRemote.Parent = remotes
+
+	-- AOE-debug bestaat alleen in Studio; in een gepubliceerde game is er geen remote.
+	if RunService:IsStudio() then
+		local remote = Instance.new("RemoteEvent")
+		remote.Name = "AOEDebug"
+		remote.Parent = remotes
+		debugRemote = remote
+	end
 
 	RunService.Heartbeat:Connect(step)
 

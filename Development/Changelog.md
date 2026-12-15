@@ -23,6 +23,16 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **AOE-stap 3: nieuwe vormen Line, Cone en Global, effecten en AOE-debug.** Nog niet getest in Studio.
+  - `AOE.Type = "Line"` (rechthoek richting het doel, `Width` × `Length`), `"Cone"` (kegel met `Angle` en `Length`) en `"Global"` (alle vijanden op het veld, verst langs het pad eerst, begrensd door `MaxTargets`). Falloff, crit en Damage werken net als bij de cirkel.
+  - Nieuw `EnemyService.FindInShape`: één ronde langs de vijanden per aanval.
+  - Nog **geen** bestaande Guardian gebruikt deze vormen. Ze zijn getest met een testGuardian in de simulatie. Welke Guardian ze krijgt en met welke waarden, kiest de eigenaar.
+  - Effecten op de client (`VFXController`): een lichtstraal (Line), een waaier (Cone) en een grote golf (Global). `AOE.VisualEffect` kan een ander effect kiezen.
+  - **AOE-debug, alleen in Studio:** zet bij je speler het attribuut `AOEDebug` (boolean) aan.
+    - De vorm van je gebiedsaanvallen wordt 1 seconde doorzichtig rood getekend.
+    - Boven iedere geraakte vijand staat de schade (geel = crit). In de Output staat per aanval een regel.
+    - In een gepubliceerde game bestaat deze remote niet. Later komt dit in het admin-paneel.
+  - Bewijs: de vergelijkingstest (959 treffers) en de stats-vergelijking (280 combinaties) zijn nog steeds exact gelijk.
 - **AOE-stap 2: gebiedsaanvallen als configuratie (`AOE`-tabel).** Nog niet getest in Studio.
   - Per Guardian een optionele tabel `AOE`, met deze velden: `Type` (Circle, Chain, Persistent; Line, Cone en Global in stap 3), `Enabled`, `Radius`, `Center` (Target/Self), `Width`, `Length`, `Angle`, `MaxTargets`, `Damage`, `DamageFalloff`, `ChainRange`, `Cooldown`, `DOTDamage`, `DOTDuration`, `DOTInterval`, `VisualEffect` en `Animation`. Algemene standaardwaarden staan in `GuardianConfig.Combat`.
   - Omgezet naar de nieuwe tabel, **met dezelfde getallen**: Lavahamer (cirkel 5), Brakka (cirkel 6), Ignar (cirkel 6 + lava 10/s, 4 s) en Sparkwright (ketting 3, −15% per sprong, 9 studs).

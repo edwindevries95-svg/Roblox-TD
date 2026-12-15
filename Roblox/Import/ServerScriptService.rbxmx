@@ -405,6 +405,12 @@ return BossService
 	  (alreadyHit). Lava doet geen crits. Standaard heeft geen enkele Guardian crits.
 	- Attributie: iedere aanval krijgt een bron (source) met Guardian, speler, aanvalstype, crit,
 	  aanval-ID en potje-ID. Die gaat mee naar EnemyService.DealDamage, dat DamageDealt vuurt.
+	- Gebiedsaanvallen (AOE-tabel in GuardianConfig): Circle (rond het doel of rond de Guardian),
+	  Chain, Persistent (alleen een blijvend gebied), Line, Cone en Global (EnemyService.FindInShape).
+	  Iedere vijand wordt per aanval hoogstens één keer geraakt. Lijn, kegel en hele veld sturen
+	  hun vorm als 4e argument mee met GuardianFired, zodat de client de vorm kan tekenen.
+	- AOE-debug (alleen Studio): attribuut AOEDebug = true op je speler. De server stuurt via
+	  Remotes > AOEDebug de vorm en de treffers van jouw gebiedsaanvallen.
 	- Schade-overzicht: per potje telt deze service per Guardian de schade, treffers, kills,
 	  crits en bossschade (GetMatchStats). Aan het eind van het potje komt een samenvatting
 	  in de Output.
@@ -433,6 +439,7 @@ local CombatService = {}
 local initialized = false
 local firedRemote: RemoteEvent
 local effectRemote: RemoteEvent
+local debugRemote: RemoteEvent? = nil -- alleen in Studio
 local attacksThisWave = 0
 local firstAttackLogged = false
 local critRandom = Random.new() -- alleen de server bepaalt crits
@@ -492,8 +499,27 @@ local function getSupportBuff(record, guardians): (number, number)
 	return 1 + bestDamage, 1 + bestRange
 end
 
-local function fire(record, from: Vector3, to: Vector3)
-	firedRemote:FireAllClients(record.Model, from, to)
+-- shape (optioneel): "Line", "Cone" of "Global" als dit schot een vorm-aanval was.
+local function fire(record, from: Vector3, to: Vector3, shape: string?)
+	if shape then
+		firedRemote:FireAllClients(record.Model, from, to, shape)
+	else
+		firedRemote:FireAllClients(record.Model, from, to)
+	end
+end
+
+-- AOE-debug (alleen in Studio): zet het attribuut AOEDebug = true op je speler, dan stuurt de
+-- server jou iedere gebiedsaanval van jouw Guardians (vorm en treffers). Later ook voor admins
+-- via het admin-paneel.
+local function debugTarget(record): Player?
+	if not debugRemote then
+		return nil
+	end
+	local owner = record.Owner
+	if owner and owner.Parent and owner:GetAttribute("AOEDebug") == true then
+		return owner
+	end
+	return nil
 end
 
 local function statsFor(guardianId: string)
@@ -562,6 +588,9 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	local aoeType = if areaReady then stats.AOEType else "None"
 	local source = newSource(record, stats, if aoeType == "None" then "Single" else aoeType, isCrit)
 	local usedArea = false
+	local debugPlayer = debugTarget(record)
+	local debugHits = if debugPlayer then {} else nil
+	local debugShapes = if debugPlayer then {} else nil
 
 	local function hit(enemy, amount: number, hitType: string)
 		if alreadyHit[enemy.Model] then
@@ -581,7 +610,10 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 		if stunNow then
 			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
 		end
-		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
+		local dealt = EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
+		if debugHits then
+			table.insert(debugHits, { Position = enemy.Root.Position, Damage = dealt, Crit = isCrit })
+		end
 	end
 
 	-- Schade aan alle vijanden in een gebied, met afname naar de rand (DamageFalloff).
@@ -605,19 +637,51 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 
 	for _, target in ipairs(targets) do
 		local targetPosition = target.Root.Position
+		local shotEnd = targetPosition
+		local shotShape = nil
 		if aoeType == "Persistent" then
 			-- Geen inslag: alleen het gebied hieronder doet schade.
 			usedArea = true
+		elseif aoeType == "Line" or aoeType == "Cone" or aoeType == "Global" then
+			-- Vorm vanaf de Guardian richting het doel (Global: het hele veld).
+			local origin = record.Position
+			local direction = Vector3.new(targetPosition.X - origin.X, 0, targetPosition.Z - origin.Z)
+			if direction.Magnitude < 1e-3 then
+				local look = record.Model:GetPivot().LookVector
+				direction = Vector3.new(look.X, 0, look.Z)
+			end
+			local shape = {
+				Type = aoeType,
+				Origin = origin,
+				Direction = direction,
+				Length = stats.AOELength,
+				Width = stats.AOEWidth,
+				Angle = stats.AOEAngle,
+				Max = stats.AOEMaxTargets,
+			}
+			hitArea(EnemyService.FindInShape(shape), areaDamage, function(enemy)
+				return enemy.Distance01
+			end)
+			if aoeType ~= "Global" and direction.Magnitude > 1e-3 then
+				shotEnd = origin + direction.Unit * stats.AOELength + Vector3.new(0, targetPosition.Y - origin.Y, 0)
+			end
+			shotShape = aoeType
+			if debugShapes then
+				table.insert(debugShapes, shape)
+			end
 		elseif areaReady and stats.SplashRadius > 0 then
 			local center = if stats.AOECenter == "Self" then record.Position else targetPosition
 			local radius = stats.SplashRadius
 			hitArea(EnemyService.FindTargets(center, radius, "First", stats.AOEMaxTargets), areaDamage, function(enemy)
 				return horizontalDistance(enemy.Root.Position, center) / radius
 			end)
+			if debugShapes then
+				table.insert(debugShapes, { Type = "Circle", Origin = center, Radius = radius })
+			end
 		else
 			hit(target, damage, "Normal")
 		end
-		fire(record, muzzlePosition, targetPosition)
+		fire(record, muzzlePosition, shotEnd, shotShape)
 
 		-- Een gebied dat blijft liggen op de plek van de inslag (lava van Ignar).
 		if areaReady and stats.LavaDps > 0 and stats.LavaDuration > 0 then
@@ -662,6 +726,9 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	if usedArea and stats.AOECooldown > 0 then
 		record.AOECooldownLeft = stats.AOECooldown
 	end
+	if debugPlayer and debugRemote and #debugShapes > 0 then
+		debugRemote:FireClient(debugPlayer, record.GuardianId, debugShapes, debugHits)
+	end
 	return true
 end
 
@@ -682,6 +749,10 @@ local function attackArea(record, amount: number, range: number, slowPercent: nu
 			EnemyService.ApplySlow(target.Model, slowPercent, slowDuration)
 		end
 		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow, nil, source, "AOE")
+	end
+	local debugPlayer = debugTarget(record)
+	if debugPlayer and debugRemote then
+		debugRemote:FireClient(debugPlayer, record.GuardianId, { { Type = "Circle", Origin = record.Position, Radius = range } }, {})
 	end
 	-- "van" en "naar" zijn allebei het midden: de client tekent een golf rond de Guardian.
 	fire(record, record.Position, record.Position)
@@ -877,6 +948,14 @@ function CombatService.Init()
 	effectRemote = Instance.new("RemoteEvent")
 	effectRemote.Name = "EnemyEffect"
 	effectRemote.Parent = remotes
+
+	-- AOE-debug bestaat alleen in Studio; in een gepubliceerde game is er geen remote.
+	if RunService:IsStudio() then
+		local remote = Instance.new("RemoteEvent")
+		remote.Name = "AOEDebug"
+		remote.Parent = remotes
+		debugRemote = remote
+	end
 
 	RunService.Heartbeat:Connect(step)
 
@@ -2483,6 +2562,82 @@ function EnemyService.FindTargets(position: Vector3, range: number, mode: string
 		targets[index] = { Model = enemy.Model, Humanoid = enemy.Humanoid, Root = enemy.Root }
 	end
 	return targets
+end
+
+-- Vijanden in een vorm (gebiedsaanvallen van de CombatService). Eén ronde langs alle vijanden.
+-- shape = {
+--   Type = "Line" | "Cone" | "Global",
+--   Origin = Vector3, Direction = Vector3 (richting in de breedte; Y telt niet mee),
+--   Length (Line, Cone), Width (Line), Angle (Cone, graden), Max (maximaal aantal vijanden)
+-- }
+-- Geeft { { Model, Humanoid, Root, Distance01 }, ... }: Distance01 is 0 bij de Guardian en 1
+-- aan het einde van de vorm (voor afname naar de rand). Gesorteerd van dichtbij naar ver;
+-- bij Global op "verst langs het pad" eerst.
+function EnemyService.FindInShape(shape)
+	if type(shape) ~= "table" then
+		return {}
+	end
+	local shapeType = shape.Type
+	local maximum = math.max(1, math.floor(tonumber(shape.Max) or 1))
+	local origin: Vector3 = shape.Origin
+	local length = tonumber(shape.Length) or 0
+	local dirX, dirZ = 0, 0
+	if shapeType == "Line" or shapeType == "Cone" then
+		if typeof(origin) ~= "Vector3" or typeof(shape.Direction) ~= "Vector3" or not (length > 0) then
+			return {}
+		end
+		local direction: Vector3 = shape.Direction
+		local size = math.sqrt(direction.X * direction.X + direction.Z * direction.Z)
+		if size < 1e-6 then
+			return {}
+		end
+		dirX, dirZ = direction.X / size, direction.Z / size
+	elseif shapeType ~= "Global" then
+		return {}
+	end
+	local halfWidth = (tonumber(shape.Width) or 0) / 2
+	local cosHalfAngle = math.cos(math.rad(math.clamp(tonumber(shape.Angle) or 60, 1, 360) / 2))
+
+	local candidates = {}
+	for _, enemy in ipairs(activeEnemies) do
+		if enemy.Alive and enemy.Humanoid.Health > 0 then
+			local inside, distance01, sortKey = false, 0, 0
+			if shapeType == "Global" then
+				inside = true
+				sortKey = -enemy.Distance
+			else
+				local position = enemy.Root.Position
+				local dx, dz = position.X - origin.X, position.Z - origin.Z
+				if shapeType == "Line" then
+					local along = dx * dirX + dz * dirZ
+					local across = math.abs(dx * dirZ - dz * dirX)
+					inside = along >= 0 and along <= length and across <= halfWidth
+					distance01 = along / length
+					sortKey = along
+				else
+					local distance = math.sqrt(dx * dx + dz * dz)
+					if distance <= length then
+						inside = distance < 1e-6 or (dx * dirX + dz * dirZ) / distance >= cosHalfAngle - 1e-9
+					end
+					distance01 = distance / length
+					sortKey = distance
+				end
+			end
+			if inside then
+				table.insert(candidates, { Enemy = enemy, Key = sortKey, Distance01 = distance01 })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return a.Key < b.Key
+	end)
+	local result = {}
+	for index = 1, math.min(maximum, #candidates) do
+		local item = candidates[index]
+		local enemy = item.Enemy
+		result[index] = { Model = enemy.Model, Humanoid = enemy.Humanoid, Root = enemy.Root, Distance01 = item.Distance01 }
+	end
+	return result
 end
 
 -- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.

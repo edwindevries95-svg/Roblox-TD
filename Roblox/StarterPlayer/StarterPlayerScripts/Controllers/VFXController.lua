@@ -18,6 +18,15 @@
 	- "None": niets (Seraphine: haar aura-ring staat al op het model)
 	Zijn "van" en "naar" hetzelfde punt, dan is het een golf rond de Guardian
 	(bijvoorbeeld de lichtgolf van Kael).
+	Gebiedsaanvallen in een vorm (4e argument van GuardianFired, zie AOE in GuardianConfig):
+	- "Line":   een lichtstraal zo breed en lang als de lijn
+	- "Cone":   een waaier van stralen over de hoek van de kegel
+	- "Global": een grote golf over het veld en een flits bij het doel
+	AOE.VisualEffect kan een ander van deze effecten kiezen ("Line", "Cone" of "Global").
+
+	AOE-debug (alleen Studio, attribuut AOEDebug op je speler): Remotes > AOEDebug stuurt de
+	vorm en de treffers van je eigen gebiedsaanvallen. Die worden 1 seconde doorzichtig rood
+	getekend, met de schade per vijand (geel = crit).
 
 	Vertraagde vijanden (attribuut SlowPercent) kleuren blauw, alleen op dit scherm.
 	Vijanden met een schild (attribuut Shield > 0, Prism Sentinel) krijgen een lichtblauwe gloed.
@@ -250,8 +259,68 @@ local function mortar(from: Vector3, to: Vector3, color: Color3, stats)
 	end)
 end
 
-local function onGuardianFired(model, from, to)
+-- Een lichtstraal over de lijn van een Line-aanval.
+local function lineBlast(from: Vector3, to: Vector3, width: number, color: Color3)
+	local flatTo = Vector3.new(to.X, from.Y, to.Z)
+	local length = (flatTo - from).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local beam = makeEffectPart("LineBlast", Vector3.new(math.max(width, 0.5), 0.4, length), color)
+	beam.Transparency = 0.25
+	beam.CFrame = CFrame.lookAt(from:Lerp(flatTo, 0.5), flatTo)
+	beam.Parent = Workspace
+	local duration = 0.35
+	TweenService:Create(beam, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(math.max(width, 0.5) * 0.2, 0.1, length),
+		Transparency = 1,
+	}):Play()
+	destroyAfter(beam, duration)
+end
+
+-- Een waaier van stralen over de hoek van een Cone-aanval.
+local function coneBlast(from: Vector3, to: Vector3, angle: number, color: Color3)
+	local flatTo = Vector3.new(to.X, from.Y, to.Z)
+	local length = (flatTo - from).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local rays = 5
+	local half = math.rad(math.clamp(angle, 1, 360) / 2)
+	for index = 0, rays - 1 do
+		local turn = if rays > 1 then -half + (2 * half) * index / (rays - 1) else 0
+		local direction = (CFrame.Angles(0, turn, 0) * (flatTo - from).Unit)
+		local tip = from + direction * length
+		local ray = makeEffectPart("ConeRay", Vector3.new(0.4, 0.3, length), color)
+		ray.Transparency = 0.35
+		ray.CFrame = CFrame.lookAt(from:Lerp(tip, 0.5), tip)
+		ray.Parent = Workspace
+		TweenService:Create(ray, TweenInfo.new(0.3), { Transparency = 1 }):Play()
+		destroyAfter(ray, 0.3)
+	end
+end
+
+local function onGuardianFired(model, from, to, shape)
 	if not isFiniteVector(from) or not isFiniteVector(to) then
+		return
+	end
+	if shape == "Line" or shape == "Cone" or shape == "Global" then
+		local guardianId = typeof(model) == "Instance" and model:GetAttribute("GuardianId") or nil
+		local base = guardianId and GuardianConfig.Guardians[guardianId]
+		local color = base and base.EffectColor or DEFAULT_COLOR
+		local stats = if guardianId then statsFor(model, guardianId) else nil
+		local visual = stats and stats.AOEVisualEffect
+		if visual ~= "Line" and visual ~= "Cone" and visual ~= "Global" then
+			visual = shape
+		end
+		if visual == "Line" then
+			lineBlast(from, to, if stats then stats.AOEWidth else 2, color)
+		elseif visual == "Cone" then
+			coneBlast(from, to, if stats and stats.AOEAngle > 0 then stats.AOEAngle else 60, color)
+		else
+			pulse(from, 60, color)
+			slam(to, 3, color)
+		end
 		return
 	end
 
@@ -732,8 +801,72 @@ local function onEnemyEffect(kind, position, radius)
 	end
 end
 
+-- AOE-debug: de vorm doorzichtig rood, met de schade per vijand. Alleen voor jezelf, in Studio.
+local DEBUG_COLOR = Color3.fromRGB(255, 60, 60)
+local function debugPart(name: string, size: Vector3, cframe: CFrame, shape: Enum.PartType?)
+	local part = makeEffectPart(name, size, DEBUG_COLOR)
+	part.Material = Enum.Material.ForceField
+	part.Transparency = 0.55
+	if shape then
+		part.Shape = shape
+	end
+	part.CFrame = cframe
+	part.Parent = Workspace
+	destroyAfter(part, 1)
+end
+
+local function onAOEDebug(guardianId, shapes, hits)
+	if type(shapes) ~= "table" then
+		return
+	end
+	for _, shape in ipairs(shapes) do
+		local origin = shape.Origin
+		if type(shape) == "table" and isFiniteVector(origin) then
+			if shape.Type == "Circle" and type(shape.Radius) == "number" then
+				local diameter = shape.Radius * 2
+				debugPart("AOEDebugCircle", Vector3.new(0.2, diameter, diameter), CFrame.new(origin.X, origin.Y - 1.5, origin.Z) * CFrame.Angles(0, 0, math.rad(90)), Enum.PartType.Cylinder)
+			elseif (shape.Type == "Line" or shape.Type == "Cone") and isFiniteVector(shape.Direction) and type(shape.Length) == "number" then
+				local direction = Vector3.new(shape.Direction.X, 0, shape.Direction.Z)
+				if direction.Magnitude > 1e-3 then
+					direction = direction.Unit
+					if shape.Type == "Line" then
+						local tip = origin + direction * shape.Length
+						debugPart("AOEDebugLine", Vector3.new(math.max(shape.Width or 1, 0.2), 0.3, shape.Length), CFrame.lookAt(origin:Lerp(tip, 0.5), tip))
+					else
+						local half = math.rad(math.clamp(shape.Angle or 60, 1, 360) / 2)
+						for _, turn in ipairs({ -half, 0, half }) do
+							local tip = origin + (CFrame.Angles(0, turn, 0) * direction) * shape.Length
+							debugPart("AOEDebugCone", Vector3.new(0.3, 0.3, shape.Length), CFrame.lookAt(origin:Lerp(tip, 0.5), tip))
+						end
+					end
+				end
+			elseif shape.Type == "Global" then
+				debugPart("AOEDebugGlobal", Vector3.new(0.2, 8, 8), CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(90)), Enum.PartType.Cylinder)
+			end
+		end
+	end
+	if type(hits) == "table" then
+		for _, hitInfo in ipairs(hits) do
+			if type(hitInfo) == "table" and isFiniteVector(hitInfo.Position) and type(hitInfo.Damage) == "number" then
+				local color = if hitInfo.Crit then Color3.fromRGB(255, 220, 60) else DEBUG_COLOR
+				floatingText(hitInfo.Position + Vector3.new(0, 4, 0), string.format("%.1f", hitInfo.Damage), color, 18, 2, 1)
+			end
+		end
+	end
+	if type(guardianId) == "string" then
+		print(string.format("[AOE-debug] %s: %d vorm(en), %d treffer(s)", guardianId, #shapes, if type(hits) == "table" then #hits else 0))
+	end
+end
+
 function VFXController.Init()
 	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	task.spawn(function()
+		-- Bestaat alleen in Studio (CombatService); in een gepubliceerde game wacht dit gewoon.
+		local debugRemote = remotes:WaitForChild("AOEDebug", 30)
+		if debugRemote then
+			debugRemote.OnClientEvent:Connect(onAOEDebug)
+		end
+	end)
 	local firedRemote = remotes:WaitForChild("GuardianFired")
 	firedRemote.OnClientEvent:Connect(onGuardianFired)
 	task.spawn(function()
