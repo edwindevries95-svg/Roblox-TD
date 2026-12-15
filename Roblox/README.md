@@ -22,6 +22,7 @@ Huidige scripts:
 | `ReplicatedStorage/Modules/ShopConfig.lua` | ReplicatedStorage > Modules > ShopConfig | ModuleScript |
 | `ServerScriptService/Services/BaseService.lua` | ServerScriptService > Services > BaseService | ModuleScript |
 | `ServerScriptService/Services/CombatService.lua` | ServerScriptService > Services > CombatService | ModuleScript |
+| `ServerScriptService/Services/BossService.lua` | ServerScriptService > Services > BossService | ModuleScript |
 | `ServerScriptService/Services/DataService.lua` | ServerScriptService > Services > DataService | ModuleScript |
 | `ServerScriptService/Services/GuardianService.lua` | ServerScriptService > Services > GuardianService | ModuleScript |
 | `ServerScriptService/Services/EnemyService.lua` | ServerScriptService > Services > EnemyService | ModuleScript |

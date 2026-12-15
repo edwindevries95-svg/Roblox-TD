@@ -356,7 +356,7 @@ end
 
 local function isElite(typeKey: string?): boolean
 	local stats = typeKey and WaveConfig.EnemyTypes[typeKey]
-	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil)
+	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil or stats.Boss ~= nil)
 end
 
 local function healthColor(fraction: number): Color3
@@ -633,6 +633,96 @@ local function watchGuardian(model: Instance, isNew: boolean?)
 end
 
 -- Schokgolf van een Colossus.
+--------------------------------------------------------------------------------
+-- Boss (Remotes > BossEvent)
+--------------------------------------------------------------------------------
+
+local BOSS_WARN_COLOR = Color3.fromRGB(255, 60, 90)
+local THORN_COLOR = Color3.fromRGB(30, 22, 36)
+local SEED_COLOR = Color3.fromRGB(120, 220, 80)
+
+-- Een rode cirkel op de grond die knippert: hier komt over `seconds` een aanval.
+local function warningMarker(at: Vector3, seconds: number, radius: number)
+	local diameter = radius * 2
+	local disk = makeEffectPart("BossWarning", Vector3.new(0.2, diameter, diameter), BOSS_WARN_COLOR)
+	disk.Shape = Enum.PartType.Cylinder
+	disk.Transparency = 0.35
+	disk.CFrame = CFrame.new(at.X, at.Y + 0.15, at.Z) * CFrame.Angles(0, 0, math.rad(90))
+	disk.Parent = Workspace
+	local blink = TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	TweenService:Create(disk, blink, { Transparency = 0.8 }):Play()
+	floatingText(at + Vector3.new(0, 5, 0), "!", BOSS_WARN_COLOR, 40, 1, seconds)
+	destroyAfter(disk, seconds)
+end
+
+-- Doornen schieten rondom een Guardian uit de grond en zakken na `duration` weer weg.
+local function brambleWall(at: Vector3, duration: number)
+	local random = Random.new()
+	local count = 9
+	for index = 1, count do
+		local angle = (index / count) * math.pi * 2 + random:NextNumber(-0.15, 0.15)
+		local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 2.4
+		local height = random:NextNumber(3.5, 5)
+		local thorn = makeEffectPart("Bramble", Vector3.new(0.6, height, 0.6), THORN_COLOR)
+		thorn.Material = Enum.Material.SmoothPlastic -- doornen gloeien niet
+		-- Schuin naar buiten, onder de grond beginnen.
+		local tilt = CFrame.Angles(0, -angle, 0) * CFrame.Angles(0, 0, math.rad(-18))
+		local up = CFrame.new(at + offset + Vector3.new(0, height / 2 - 0.3, 0)) * tilt
+		local down = up + Vector3.new(0, -height, 0)
+		thorn.CFrame = down
+		thorn.Parent = Workspace
+		TweenService:Create(thorn, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = up }):Play()
+		task.delay(duration, function()
+			if thorn.Parent then
+				TweenService:Create(thorn, TweenInfo.new(0.4), { CFrame = down, Transparency = 1 }):Play()
+			end
+		end)
+		destroyAfter(thorn, duration + 0.4)
+	end
+	slam(at + Vector3.new(0, 1.5, 0), 3, THORN_COLOR)
+	floatingText(at + Vector3.new(0, 6, 0), "INGESLOTEN!", BOSS_WARN_COLOR, 24, 2, 1.2)
+end
+
+-- Groene zaden spatten uit de boss (Zaadstorm).
+local function seedBurst(at: Vector3)
+	local random = Random.new()
+	for _ = 1, 10 do
+		local seed = makeEffectPart("Seed", Vector3.new(0.7, 0.7, 0.7), SEED_COLOR)
+		seed.Shape = Enum.PartType.Ball
+		seed.CFrame = CFrame.new(at)
+		seed.Parent = Workspace
+		local target = at + Vector3.new(random:NextNumber(-6, 6), random:NextNumber(1, 4), random:NextNumber(-6, 6))
+		TweenService:Create(seed, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(target),
+			Transparency = 1,
+		}):Play()
+		destroyAfter(seed, 0.6)
+	end
+	pulse(at, 8, SEED_COLOR)
+end
+
+local function onBossEvent(kind, ...)
+	local args = table.pack(...)
+	if kind == "Warn" then
+		local attackKind, position, seconds = args[1], args[2], args[3]
+		if isFiniteVector(position) and type(seconds) == "number" and seconds == seconds then
+			local radius = if attackKind == "Bramble" then 3 else 6
+			warningMarker(position, math.clamp(seconds, 0.2, 5), radius)
+		end
+	elseif kind == "Bramble" then
+		local position, duration = args[1], args[2]
+		if isFiniteVector(position) and type(duration) == "number" and duration == duration then
+			brambleWall(position, math.clamp(duration, 0.5, 10))
+		end
+	elseif kind == "SeedBurst" then
+		local position = args[1]
+		if isFiniteVector(position) then
+			seedBurst(position)
+		end
+	end
+	-- "Phase" laat de HUDController zien (grote aankondiging).
+end
+
 local function onEnemyEffect(kind, position, radius)
 	if kind == "Slam" and isFiniteVector(position) and type(radius) == "number" and radius == radius then
 		pulse(position + Vector3.new(0, 2, 0), math.clamp(radius, 1, 50), SLAM_COLOR)
@@ -646,6 +736,9 @@ function VFXController.Init()
 	firedRemote.OnClientEvent:Connect(onGuardianFired)
 	task.spawn(function()
 		remotes:WaitForChild("EnemyEffect").OnClientEvent:Connect(onEnemyEffect)
+	end)
+	task.spawn(function()
+		remotes:WaitForChild("BossEvent").OnClientEvent:Connect(onBossEvent)
 	end)
 	task.spawn(function()
 		local guardians = Workspace:WaitForChild("ActiveGuardians")

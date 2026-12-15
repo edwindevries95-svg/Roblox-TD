@@ -73,9 +73,20 @@ local function isElite(typeKey: string): boolean
 	return stats ~= nil and (stats.Slam ~= nil or stats.SpeedAura ~= nil)
 end
 
+local function isBoss(typeKey: string?): boolean
+	local stats = typeKey and WaveConfig.EnemyTypes[typeKey]
+	return stats ~= nil and type(stats.Boss) == "table"
+end
+
 -- Geeft de ondertitel en kleur voor de aankondiging van een wave.
 local function describeWave(waveNumber: number, totalWaves: number): (string, Color3)
 	local groups = WaveConfig.Waves[waveNumber] or {}
+	for _, group in ipairs(groups) do
+		if isBoss(group.Type) then
+			local stats = WaveConfig.EnemyTypes[group.Type]
+			return string.format("BOSS: %s!", stats.DisplayName or group.Type), Color3.fromRGB(200, 110, 255)
+		end
+	end
 	if waveNumber == totalWaves then
 		return "LAATSTE WAVE!", Colors.Bad
 	end
@@ -324,7 +335,7 @@ function HUDController.Init()
 	announce.Name = "Announce"
 	announce.AnchorPoint = Vector2.new(0.5, 0.5)
 	announce.Position = UDim2.fromScale(0.5, 0.36)
-	announce.Size = UDim2.fromOffset(600, 120)
+	announce.Size = UDim2.fromOffset(780, 120)
 	announce.BackgroundTransparency = 1
 	announce.Visible = false
 	announce.Parent = root
@@ -338,12 +349,10 @@ function HUDController.Init()
 	announceSub.Size = UDim2.new(1, 0, 0, 32)
 
 	local announceToken = 0
-	local function announceWave(waveNumber: number)
-		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
-		local subText, subColor = describeWave(waveNumber, total)
+	local function showAnnouncement(titleText: string, subText: string, subColor: Color3)
 		announceToken += 1
 		local myToken = announceToken
-		announceTitle.Text = string.format("WAVE %d", waveNumber)
+		announceTitle.Text = titleText
 		announceSub.Text = subText
 		announceSub.TextColor3 = subColor
 		announceTitle.TextTransparency = 0
@@ -375,6 +384,146 @@ function HUDController.Init()
 			end)
 		end)
 	end
+
+	local function announceWave(waveNumber: number)
+		local total = (WaveConfig.Match and WaveConfig.Match.TotalWaves) or 0
+		local subText, subColor = describeWave(waveNumber, total)
+		showAnnouncement(string.format("WAVE %d", waveNumber), subText, subColor)
+	end
+
+	----------------------------------------------------------------------------
+	-- Boss: grote levensbalk onder de wave-kaart, met de fase
+	----------------------------------------------------------------------------
+
+	local BOSS_COLOR = Color3.fromRGB(200, 110, 255)
+	local bossFrame = Instance.new("Frame")
+	bossFrame.Name = "BossBar"
+	bossFrame.AnchorPoint = Vector2.new(0.5, 0)
+	bossFrame.Position = UDim2.new(0.5, 0, 0, 88)
+	bossFrame.Size = UDim2.fromOffset(460, 84)
+	bossFrame.Visible = false
+	bossFrame.Parent = root
+	UITheme.StylePanel(bossFrame, BOSS_COLOR)
+
+	local bossTitle = UITheme.Title(bossFrame, "", 22, BOSS_COLOR)
+	bossTitle.Name = "BossName"
+	bossTitle.Position = UDim2.fromOffset(0, 5)
+	bossTitle.Size = UDim2.new(1, 0, 0, 24)
+
+	local bossBar = UITheme.Bar(bossFrame, Colors.Bad, 430, 22)
+	bossBar.Frame.Position = UDim2.new(0.5, -215, 0, 33)
+	bossBar.Label.TextXAlignment = Enum.TextXAlignment.Center
+
+	-- Streepjes op de balk waar een nieuwe fase begint.
+	local markerHolder = Instance.new("Frame")
+	markerHolder.Name = "PhaseMarkers"
+	markerHolder.BackgroundTransparency = 1
+	markerHolder.Size = UDim2.fromScale(1, 1)
+	markerHolder.ZIndex = 5
+	markerHolder.Parent = bossBar.Frame
+
+	local bossPhase = UITheme.Text(bossFrame, "", 14, Colors.Text, UITheme.Fonts.Body)
+	bossPhase.Name = "Phase"
+	bossPhase.Position = UDim2.fromOffset(0, 59)
+	bossPhase.Size = UDim2.new(1, 0, 0, 18)
+
+	local currentBoss: Model? = nil
+	local bossConnections: { RBXScriptConnection } = {}
+
+	local function clearBoss()
+		for _, connection in ipairs(bossConnections) do
+			connection:Disconnect()
+		end
+		table.clear(bossConnections)
+		currentBoss = nil
+		bossFrame.Visible = false
+	end
+
+	local function updateBossBar()
+		local model = currentBoss
+		if not model then
+			return
+		end
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		if not humanoid or humanoid.MaxHealth <= 0 then
+			return
+		end
+		local fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+		bossBar.Set(fraction, string.format("%d / %d", math.ceil(humanoid.Health), humanoid.MaxHealth), Colors.Bad)
+		local stats = WaveConfig.EnemyTypes[model:GetAttribute("EnemyType") or ""]
+		local phases = stats and stats.Boss and stats.Boss.Phases or {}
+		local phase = model:GetAttribute("BossPhase") or 1
+		local info = phases[phase]
+		bossPhase.Text = string.format("Fase %d / %d  ·  %s", phase, #phases, if info then info.Name else "")
+	end
+
+	local function watchBoss(model: Instance)
+		if not model:IsA("Model") or not isBoss(model:GetAttribute("EnemyType")) then
+			return
+		end
+		clearBoss()
+		currentBoss = model
+		local typeKey = model:GetAttribute("EnemyType")
+		local stats = WaveConfig.EnemyTypes[typeKey]
+		bossTitle.Text = string.upper(stats.Boss.Title or stats.DisplayName or typeKey)
+		markerHolder:ClearAllChildren()
+		for index, info in ipairs(stats.Boss.Phases) do
+			if index > 1 and type(info.AtHealth) == "number" then
+				local marker = Instance.new("Frame")
+				marker.Name = "Marker" .. index
+				marker.AnchorPoint = Vector2.new(0.5, 0)
+				marker.Position = UDim2.fromScale(info.AtHealth, 0)
+				marker.Size = UDim2.new(0, 3, 1, 0)
+				marker.BackgroundColor3 = Colors.Text
+				marker.BackgroundTransparency = 0.25
+				marker.BorderSizePixel = 0
+				marker.ZIndex = 5
+				marker.Parent = markerHolder
+			end
+		end
+		local humanoid = model:FindFirstChildOfClass("Humanoid") or model:WaitForChild("Humanoid", 5)
+		if humanoid and humanoid:IsA("Humanoid") then
+			table.insert(bossConnections, humanoid.HealthChanged:Connect(updateBossBar))
+		end
+		table.insert(bossConnections, model:GetAttributeChangedSignal("BossPhase"):Connect(updateBossBar))
+		table.insert(bossConnections, model.AncestryChanged:Connect(function()
+			if not model:IsDescendantOf(Workspace) then
+				clearBoss()
+			end
+		end))
+		bossFrame.Visible = true
+		UITheme.Pop(bossFrame)
+		updateBossBar()
+	end
+
+	task.spawn(function()
+		local folder = Workspace:WaitForChild("ActiveEnemies")
+		folder.ChildAdded:Connect(function(child)
+			-- Het attribuut EnemyType kan een fractie later binnenkomen dan het model.
+			if child:GetAttribute("EnemyType") == nil then
+				child:GetAttributeChangedSignal("EnemyType"):Wait()
+			end
+			watchBoss(child)
+		end)
+		for _, child in ipairs(folder:GetChildren()) do
+			watchBoss(child)
+		end
+	end)
+
+	-- Nieuwe fase: grote aankondiging.
+	task.spawn(function()
+		local remotes = ReplicatedStorage:WaitForChild("Remotes")
+		remotes:WaitForChild("BossEvent").OnClientEvent:Connect(function(kind, phase, name, hint)
+			if kind == "Phase" and type(phase) == "number" then
+				local text = if type(name) == "string" then name else ""
+				if type(hint) == "string" and hint ~= "" then
+					text = text .. ": " .. hint
+				end
+				showAnnouncement(string.format("FASE %d", phase), text, BOSS_COLOR)
+				UITheme.Bounce(bossFrame, 0.12)
+			end
+		end)
+	end)
 
 	----------------------------------------------------------------------------
 	-- Uitslag na het potje

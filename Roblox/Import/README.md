@@ -15,7 +15,7 @@ Ze worden gemaakt met `python3 tools/build_import_files.py` en zijn altijd gelij
 
 | Bestand | In Studio invoegen in | Bevat |
 | --- | --- | --- |
-| `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met acht tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot), `PrismSentinel` (lichtblauw), `Mossmender` (mosgroen), `VoidHatcher` (paars), `Voidling` (klein, donkerpaars), `RuneboundColossus` (zeer groot). **Altijd nodig**: zonder model spawnt een vijand niet. |
+| `TestSetup/EnemyTemplates.rbxmx` | ReplicatedStorage | Map `EnemyTemplates` met acht tijdelijke blokvijanden: `CinderRunner` (oranje), `EmberFiend` (rood), `ObsidianBrute` (donkerpaars, groot), `PrismSentinel` (lichtblauw), `Mossmender` (mosgroen), `VoidHatcher` (paars), `Voidling` (klein, donkerpaars), `RuneboundColossus` (zeer groot) en de boss `Thornmaw` (zwarte doornen met een paars hart, van meerdere blokken). **Altijd nodig**: zonder model spawnt een vijand niet. |
 | `TestSetup/GuardianTemplates.rbxmx` | ReplicatedStorage | Map `GuardianTemplates` met tijdelijke blokmodellen van alle 14 Guardians: `Boogschutter`, `Kristalmagier`, `Lavahamer`, `GehoorndeRidder`, `Sparkwright`, `MossbackTender`, `Brakka`, `Lyra`, `Hexa`, `Seraphine`, `Ignar`, `Vesper`, `Sylvaran`, `Kael`. **Altijd nodig**: zonder model kun je een Guardian niet plaatsen. |
 | `TestSetup/Waypoints.rbxmx` | Workspace | Map `Waypoints` met groene punten `1` t/m `6`: een slingerpad van 360 studs over de standaard Baseplate. **Alleen nodig als `WaveConfig.Match.AutoStart = true`.** Normaal bouwt de MapService het pad zelf; een oude map `Waypoints` wordt dan vervangen. |
 

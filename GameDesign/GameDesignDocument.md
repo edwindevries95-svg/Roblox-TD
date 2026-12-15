@@ -766,6 +766,21 @@ Aldren, de Warden van de Isles. Een kolos van steen en kristal met een hamer, ha
 - **Na de overwinning:** Aldren wordt kort weer zichzelf en waarschuwt voor The First Voidborn. Cutscene: een enorme Rift opent naar Emberfall. Daarmee eindigt World 1.
 - **Purification \[v1.x\]:** wordt **Aldren, Warden of the Isles** (Legendary, Radiant, crowd control en tank).
 
+### Prototype: Thornmaw in een potje van 15 waves (15-12-2026)
+
+Zolang een potje 15 waves heeft, is Thornmaw de finale van wave 15. Afgestemd met de simulatie:
+
+| | GDD (30 waves) | Prototype (15 waves) |
+| --- | --- | --- |
+| HP | 25.000 | 900 × 2,4 (wave 15) = 2.160 |
+| Snelheid | 4 | 3,5 |
+| Fase 1 Doornmuur | elke 15 s, 4 s, wegtikken (5 tikken) | elke 12 s, 4 s. Wegtikken komt later |
+| Fase 2 Zaadstorm | elke 8 s 4 Mossmenders, Realm Shift (pad 15% langer) | elke 9 s 2 Mossmenders. Realm Shift komt later |
+| Fase 3 Bloei van Verderf | 1% per seconde | 0,5% per seconde |
+| Purification | Fragments | komt later |
+
+Slows en stuns werken half op de boss (`CrowdControlResist`). De Colossus zit niet meer in wave 15, zodat de boss de hoofdact is.
+
 ### Technische opzet
 
 Bosses gebruiken een **fase-machine:** een configuratie per boss met fases, HP-drempels en een lijst aanvallen met cooldowns. Een nieuwe boss is daardoor vooral data, plus een paar nieuwe aanvallen. De server bepaalt alles. De client krijgt een signaal "aanval X start over 2 s op positie Y" en speelt dan de animatie en effecten af.

@@ -1,4 +1,4 @@
-<roblox version="4"><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
+<roblox version="4"><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--[[
 	BaseService
 	Plek in Studio: ServerScriptService > Services > BaseService (ModuleScript)
 
@@ -92,7 +92,289 @@ function BaseService.IsDestroyed(): boolean
 end
 
 return BaseService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">CombatService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">BossService</string><ProtectedString name="Source"><![CDATA[--[[
+	BossService
+	Plek in Studio: ServerScriptService > Services > BossService (ModuleScript)
+
+	Taak: de fases en aanvallen van bosses (GDD hoofdstuk 10). De eerste boss is
+	Thornmaw, aan het eind van wave 15 op Lanternroot Glade.
+
+	Hoe het werkt (een "fase-machine"):
+	- Een boss is een gewone vijand uit WaveConfig.EnemyTypes, met een extra tabel Boss.
+	  Daarin staan de fases: vanaf welk deel van zijn HP een fase begint (AtHealth), en
+	  welke aanval hij in die fase doet. Een nieuwe boss is dus vooral data.
+	- De EnemyService spawnt de boss en laat via het signaal EnemySpawned weten dat hij er is.
+	- Iedere frame kijkt deze service per boss: is hij onder de grens van de volgende fase?
+	  En is het tijd voor de volgende aanval?
+	- Iedere aanval krijgt eerst een waarschuwing (standaard 2 s), zodat spelers zien wat er komt.
+	  De server bepaalt alles; de client krijgt alleen signalen voor beeld en tekst.
+
+	Aanvallen (Attack.Kind):
+	- "Bramble"   (Doornmuur): één Guardian valt `Duration` seconden niet aan. Liefst een
+	              Guardian die aanvalt (geen Farm) en nog niet uitgeschakeld is.
+	- "SeedBurst" (Zaadstorm): `Count` vijanden van type `Spawn` verschijnen vlak achter de boss.
+	Een fase kan ook Regen hebben (Bloei van Verderf): de boss geneest dat deel van zijn
+	max HP per seconde. Vuurschade (Lavahamer, Ignar) houdt dat tegen.
+
+	Voor de client:
+	- Attributen op het boss-model: Boss (true), BossTitle, BossPhase (1, 2, 3), BossPhaseName.
+	- Remotes > BossEvent (RemoteEvent, server naar alle clients):
+	    ("Warn", aanvalsoort, positie, seconden)  waarschuwing vooraf
+	    ("Bramble", positie, seconden)            doornmuur om een Guardian
+	    ("SeedBurst", positie)                    zaden bij de boss
+	    ("Phase", fasenummer, naam, uitleg)        nieuwe fase
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local WaveConfig = require(ModulesFolder:WaitForChild("WaveConfig"))
+
+local ServicesFolder = ServerScriptService:WaitForChild("Services")
+local EnemyService = require(ServicesFolder:WaitForChild("EnemyService"))
+local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
+local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
+
+local LOG_PREFIX = "[BossService]"
+local DEFAULT_WARNING = 2 -- seconden
+local SEED_SPACING = 3 -- studs tussen de vijanden van een Zaadstorm
+
+local BossService = {}
+
+local initialized = false
+local bossEvent: RemoteEvent
+
+type Pending = { Attack: any, TimeLeft: number, Target: any?, Position: Vector3 }
+type Boss = {
+	Model: Model,
+	Humanoid: Humanoid,
+	Config: any,
+	Phase: number,
+	Timer: number,
+	Pending: Pending?,
+}
+
+local bosses: { Boss } = {}
+
+--------------------------------------------------------------------------------
+-- Hulpfuncties
+--------------------------------------------------------------------------------
+
+local function isNumber(value): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function rootOf(model: Model): BasePart?
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+-- Kiest een Guardian voor de Doornmuur: liefst een die aanvalt en nog niet uit staat.
+local function pickBrambleTarget()
+	local preferred, others = {}, {}
+	for _, record in ipairs(GuardianService.GetGuardians()) do
+		if record.Model and record.Model.Parent then
+			local attacks = record.Stats == nil or record.Stats.Kind ~= "Farm"
+			local disabled = (record.DisabledTime or 0) > 0
+			if attacks and not disabled then
+				table.insert(preferred, record)
+			else
+				table.insert(others, record)
+			end
+		end
+	end
+	local list = if #preferred > 0 then preferred else others
+	if #list == 0 then
+		return nil
+	end
+	return list[math.random(1, #list)]
+end
+
+-- Fase-nummer bij een deel van de HP: de laatste fase waarvan de grens bereikt is.
+local function phaseFor(config, fraction: number): number
+	local phase = 1
+	for index, info in ipairs(config.Phases) do
+		if isNumber(info.AtHealth) and fraction <= info.AtHealth then
+			phase = index
+		end
+	end
+	return phase
+end
+
+--------------------------------------------------------------------------------
+-- Fases en aanvallen
+--------------------------------------------------------------------------------
+
+local function enterPhase(boss: Boss, phase: number)
+	boss.Phase = phase
+	boss.Timer = 0
+	boss.Pending = nil
+	local info = boss.Config.Phases[phase]
+	boss.Model:SetAttribute("BossPhase", phase)
+	boss.Model:SetAttribute("BossPhaseName", info.Name or "")
+	if isNumber(info.Regen) and info.Regen > 0 then
+		EnemyService.SetRegen(boss.Model, { Percent = info.Regen, Delay = 0 })
+	end
+	if phase > 1 then
+		bossEvent:FireAllClients("Phase", phase, info.Name or "", info.Hint or "")
+		print(string.format("%s %s gaat naar fase %d: %s", LOG_PREFIX, boss.Model.Name, phase, info.Name or "?"))
+	end
+end
+
+-- Begint een aanval: kiest het doel en stuurt de waarschuwing.
+local function prepareAttack(boss: Boss, attack)
+	local root = rootOf(boss.Model)
+	if not root then
+		return
+	end
+	local warning = if isNumber(attack.Warning) then math.max(0, attack.Warning) else DEFAULT_WARNING
+	local pending: Pending = { Attack = attack, TimeLeft = warning, Target = nil, Position = root.Position }
+	if attack.Kind == "Bramble" then
+		local target = pickBrambleTarget()
+		if not target then
+			-- Geen Guardians: niets om in te sluiten. Later opnieuw proberen.
+			boss.Timer = 0
+			return
+		end
+		pending.Target = target
+		pending.Position = target.Position
+	end
+	boss.Pending = pending
+	bossEvent:FireAllClients("Warn", attack.Kind, pending.Position, warning)
+end
+
+-- Voert een aanval uit na de waarschuwing.
+local function performAttack(boss: Boss, pending: Pending)
+	local attack = pending.Attack
+	if attack.Kind == "Bramble" then
+		local target = pending.Target
+		-- De Guardian kan intussen verkocht zijn.
+		if target and target.Model and target.Model.Parent then
+			local duration = if isNumber(attack.Duration) then attack.Duration else 4
+			CombatService.DisableGuardian(target, duration)
+			bossEvent:FireAllClients("Bramble", target.Position, duration)
+		end
+	elseif attack.Kind == "SeedBurst" then
+		local distance = EnemyService.GetDistance(boss.Model)
+		local root = rootOf(boss.Model)
+		if distance and root and type(attack.Spawn) == "string" then
+			local wave = Workspace:GetAttribute("CurrentWave")
+			local waveNumber = if isNumber(wave) and wave >= 1 then wave else 1
+			local count = if isNumber(attack.Count) then math.clamp(math.floor(attack.Count), 1, 10) else 1
+			for index = 1, count do
+				EnemyService.Spawn(attack.Spawn, waveNumber, math.max(0, distance - index * SEED_SPACING))
+			end
+			bossEvent:FireAllClients("SeedBurst", root.Position)
+		end
+	else
+		warn(LOG_PREFIX, "Onbekende aanval:", tostring(attack.Kind))
+	end
+end
+
+local function stepBoss(boss: Boss, deltaTime: number)
+	local humanoid = boss.Humanoid
+	if humanoid.MaxHealth <= 0 then
+		return
+	end
+	local fraction = humanoid.Health / humanoid.MaxHealth
+	local phase = phaseFor(boss.Config, fraction)
+	-- Fases gaan alleen vooruit: geneest hij boven de grens, dan blijft hij in zijn fase.
+	if phase > boss.Phase then
+		enterPhase(boss, phase)
+	end
+
+	local attack = boss.Config.Phases[boss.Phase].Attack
+	if type(attack) ~= "table" then
+		return
+	end
+	local pending = boss.Pending
+	if pending then
+		pending.TimeLeft -= deltaTime
+		if pending.TimeLeft <= 0 then
+			boss.Pending = nil
+			boss.Timer = 0
+			performAttack(boss, pending)
+		end
+		return
+	end
+	boss.Timer += deltaTime
+	local every = if isNumber(attack.Every) and attack.Every > 0 then attack.Every else 10
+	local warning = if isNumber(attack.Warning) then attack.Warning else DEFAULT_WARNING
+	if boss.Timer >= math.max(0, every - warning) then
+		prepareAttack(boss, attack)
+	end
+end
+
+local function step(deltaTime: number)
+	local index = 1
+	while index <= #bosses do
+		local boss = bosses[index]
+		if boss.Model.Parent == nil or boss.Humanoid.Health <= 0 then
+			table.remove(bosses, index)
+		else
+			stepBoss(boss, deltaTime)
+			index += 1
+		end
+	end
+end
+
+local function onEnemySpawned(model: Model, typeKey: string)
+	local stats = WaveConfig.EnemyTypes[typeKey]
+	local config = stats and stats.Boss
+	if type(config) ~= "table" or type(config.Phases) ~= "table" or #config.Phases == 0 then
+		return
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+	model:SetAttribute("Boss", true)
+	model:SetAttribute("BossTitle", config.Title or stats.DisplayName or typeKey)
+	local boss: Boss = { Model = model, Humanoid = humanoid, Config = config, Phase = 1, Timer = 0, Pending = nil }
+	table.insert(bosses, boss)
+	enterPhase(boss, 1)
+	print(string.format("%s %s is verschenen (%d HP)", LOG_PREFIX, config.Title or typeKey, humanoid.MaxHealth))
+end
+
+--------------------------------------------------------------------------------
+-- Publieke functies
+--------------------------------------------------------------------------------
+
+-- Aantal bosses dat nu leeft (voor tests).
+function BossService.GetActiveCount(): number
+	return #bosses
+end
+
+-- Eén keer aanroepen bij het opstarten van de server, ná CombatService.Init().
+function BossService.Init()
+	if initialized then
+		return
+	end
+	initialized = true
+
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	local existing = remotes:FindFirstChild("BossEvent")
+	if existing and existing:IsA("RemoteEvent") then
+		bossEvent = existing
+	else
+		bossEvent = Instance.new("RemoteEvent")
+		bossEvent.Name = "BossEvent"
+		bossEvent.Parent = remotes
+	end
+
+	EnemyService.EnemySpawned:Connect(onEnemySpawned)
+	RunService.Heartbeat:Connect(step)
+	print(LOG_PREFIX, "Klaar")
+end
+
+return BossService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">CombatService</string><ProtectedString name="Source"><![CDATA[--[[
 	CombatService
 	Plek in Studio: ServerScriptService > Services > CombatService (ModuleScript)
 
@@ -408,6 +690,18 @@ end
 -- Publieke functies
 --------------------------------------------------------------------------------
 
+-- Schakelt een Guardian `duration` seconden uit: hij valt niet aan (grondslag van een
+-- Colossus, doornmuur van Thornmaw). Een langere tijd vervangt een kortere.
+function CombatService.DisableGuardian(record, duration: number)
+	if type(duration) ~= "number" or duration ~= duration or duration <= 0 then
+		return
+	end
+	record.DisabledTime = math.max(record.DisabledTime or 0, duration)
+	if record.Model then
+		record.Model:SetAttribute("Disabled", true)
+	end
+end
+
 -- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
 function CombatService.Init()
 	if initialized then
@@ -436,8 +730,7 @@ function CombatService.Init()
 		local count = 0
 		for _, record in ipairs(GuardianService.GetGuardians()) do
 			if horizontalDistance(record.Position, position) <= radius then
-				record.DisabledTime = math.max(record.DisabledTime or 0, duration)
-				record.Model:SetAttribute("Disabled", true)
+				CombatService.DisableGuardian(record, duration)
 				count += 1
 			end
 		end
@@ -459,7 +752,7 @@ function CombatService.Init()
 end
 
 return CombatService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--[[
 	DataService
 	Plek in Studio: ServerScriptService > Services > DataService (ModuleScript)
 
@@ -924,7 +1217,7 @@ function DataService.Init()
 end
 
 return DataService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--[[
 	EnemyService
 	Plek in Studio: ServerScriptService > Services > EnemyService (ModuleScript)
 
@@ -964,6 +1257,12 @@ return DataService
 	- SpeedAura (Runebound Colossus): vijanden in de buurt lopen sneller.
 	- Slam (Runebound Colossus): zakt hij onder een deel van zijn HP, dan vuurt het signaal
 	  EnemySlam; de CombatService schakelt dan Guardians in de buurt even uit.
+	- CrowdControlResist (bosses): slows en stuns werken minder (0,5 = half zo sterk).
+	- Boss (Thornmaw): de fases en aanvallen doet de BossService. Die hoort via het signaal
+	  EnemySpawned dat er een boss is, en gebruikt SetRegen, GetDistance en Spawn.
+
+	Modellen van meerdere delen: delen die in het template vastgezet (Anchored) zijn,
+	worden bij het spawnen aan het HumanoidRootPart gelast, zodat ze meebewegen.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -996,6 +1295,9 @@ EnemyService.EnemyKilled = Signal.new()
 -- Vuurt één keer als een vijand met Slam onder zijn grens zakt (Runebound Colossus).
 -- Argumenten: model, positie (Vector3), straal (studs), duur (seconden)
 EnemyService.EnemySlam = Signal.new()
+
+-- Vuurt als een vijand gespawnd is. Argumenten: model, enemyTypeKey (string)
+EnemyService.EnemySpawned = Signal.new()
 
 local BURN_BLOCK_TIME = 4 -- seconden dat vuurschade genezing tegenhoudt (langer dan de 2 s wachttijd van een Mossmender)
 
@@ -1388,6 +1690,7 @@ function EnemyService.ApplyStun(model: Model, duration: number)
 	if enemy.Shield > 0 then
 		duration /= 2 -- schild: stuns werken half
 	end
+	duration *= 1 - enemy.CrowdControlResist
 	if duration > enemy.StunTimeLeft then
 		enemy.StunTimeLeft = duration
 		model:SetAttribute("Stunned", true)
@@ -1452,6 +1755,31 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 	return absorbed + before - humanoid.Health
 end
 
+-- Zet het genezen van een vijand aan of uit (BossService, fase 3 van Thornmaw).
+-- regen = { Percent = deel van max HP per seconde, Delay = seconden zonder schade } of nil.
+-- Vuurschade houdt genezen altijd even tegen.
+function EnemyService.SetRegen(model: Model, regen: { Percent: number, Delay: number }?)
+	local enemy = enemyByModel[model]
+	if enemy then
+		enemy.Regen = regen
+	end
+end
+
+-- Hoe ver deze vijand langs het pad is (studs vanaf de start), of nil als hij niet (meer) loopt.
+function EnemyService.GetDistance(model: Model): number?
+	local enemy = enemyByModel[model]
+	if enemy and enemy.Alive then
+		return enemy.Distance
+	end
+	return nil
+end
+
+-- Brandt deze vijand nu (vuurschade in de laatste seconden)?
+function EnemyService.IsBurning(model: Model): boolean
+	local enemy = enemyByModel[model]
+	return enemy ~= nil and enemy.BurnTimeLeft > 0
+end
+
 -- Hoeveel schild heeft deze vijand nog? (0 als hij geen schild heeft)
 function EnemyService.GetShield(model: Model): number
 	local enemy = enemyByModel[model]
@@ -1476,6 +1804,7 @@ function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
 	if enemy.Shield > 0 then
 		percent /= 2 -- schild: slows werken half
 	end
+	percent *= 1 - enemy.CrowdControlResist
 	if percent <= 0 or duration <= 0 then
 		return
 	end
@@ -1559,6 +1888,21 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	model:SetAttribute("RewardCash", stats.RewardCash)
 	model:SetAttribute("BaseDamage", stats.BaseDamage)
 
+	-- Modellen van meerdere delen (zoals de boss): vastgezette delen aan het root part lassen,
+	-- zodat ze meebewegen als het root part verplaatst wordt.
+	local welded: { [BasePart]: boolean } = {}
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant ~= root and descendant.Anchored then
+			welded[descendant] = true
+			descendant.Anchored = false
+			descendant.Massless = true
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = root
+			weld.Part1 = descendant
+			weld.Parent = descendant
+		end
+	end
+
 	-- Geen physics: het root part is anchored en niets botst.
 	-- CanQuery en CanTouch blijven aan, zodat torens vijanden kunnen vinden.
 	for _, descendant in ipairs(model:GetDescendants()) do
@@ -1594,6 +1938,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 		SpeedAura = stats.SpeedAura,
 		Slam = stats.Slam,
 		SlamDone = false,
+		CrowdControlResist = if type(stats.CrowdControlResist) == "number" then math.clamp(stats.CrowdControlResist, 0, 1) else 0,
 	}
 	enemyByModel[model] = enemy
 
@@ -1603,7 +1948,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	-- Losse parts die niet aan het root part vastzitten, zouden vallen en een
 	-- netwerk-eigenaar kunnen krijgen. Die zetten we vast en melden we.
 	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BasePart") and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
+		if descendant:IsA("BasePart") and not welded[descendant] and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
 			descendant.Anchored = true
 			warn(LOG_PREFIX, "Los part zonder verbinding met het root part (vastgezet):", descendant:GetFullName())
 		end
@@ -1632,11 +1977,12 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	end)
 
 	table.insert(activeEnemies, enemy)
+	EnemyService.EnemySpawned:Fire(model, enemyTypeKey)
 	return model
 end
 
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">EssenceService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">EssenceService</string><ProtectedString name="Source"><![CDATA[--[[
 	EssenceService
 	Plek in Studio: ServerScriptService > Services > EssenceService (ModuleScript)
 
@@ -1852,7 +2198,7 @@ function EssenceService.AwardWaveBonus(waveNumber: number)
 end
 
 return EssenceService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">GuardianService</string><ProtectedString name="Source"><![CDATA[--[[
 	GuardianService
 	Plek in Studio: ServerScriptService > Services > GuardianService (ModuleScript)
 
@@ -2390,7 +2736,7 @@ function GuardianService.ClearAll()
 end
 
 return GuardianService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">MapService</string><ProtectedString name="Source"><![CDATA[--[[
 	MapService
 	Plek in Studio: ServerScriptService > Services > MapService (ModuleScript)
 
@@ -3280,7 +3626,7 @@ function MapService.GetCurrentMapId(): string?
 end
 
 return MapService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--[[
 	MatchService
 	Plek in Studio: ServerScriptService > Services > MatchService (ModuleScript)
 
@@ -3696,7 +4042,7 @@ function MatchService.StartTestMatch(): boolean
 end
 
 return MatchService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">ShopService</string><ProtectedString name="Source"><![CDATA[--[[
 	ShopService
 	Plek in Studio: ServerScriptService > Services > ShopService (ModuleScript)
 
@@ -3975,7 +4321,7 @@ function ShopService.Init()
 end
 
 return ShopService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">WaveService</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveService
 	Plek in Studio: ServerScriptService > Services > WaveService (ModuleScript)
 
@@ -4372,7 +4718,7 @@ function WaveService.IsMatchActive(): boolean
 end
 
 return WaveService
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000012"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000013"><Properties><string name="Name">WaveManager</string><ProtectedString name="Source"><![CDATA[--[[
 	WaveManager
 	Plek in Studio: ServerScriptService > WaveManager (Script)
 
@@ -4383,8 +4729,9 @@ return WaveService
 	2. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
 	3. GuardianService (plaatsen; alleen Guardians uit je team)
 	4. CombatService   (Guardians laten aanvallen)
-	5. ShopService     (kisten in de lobby: Coins, gratis en Robux)
-	6. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	5. BossService     (fases en aanvallen van bosses, zoals Thornmaw in wave 15)
+	6. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	7. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -4406,12 +4753,14 @@ local ShopService = require(ServicesFolder:WaitForChild("ShopService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
+local BossService = require(ServicesFolder:WaitForChild("BossService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 
 DataService.Init()
 local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
+BossService.Init()
 ShopService.Init()
 
 if WaveService.ShouldAutoStart() then

@@ -1035,6 +1035,42 @@ WaveConfig.EnemyTypes = {
 		RewardCash = 200,
 		BaseDamage = 10, -- GDD: 15
 	},
+	-- Boss van Lanternroot Glade (GDD hoofdstuk 10). De BossService voert de fases uit.
+	Thornmaw = {
+		DisplayName = "Thornmaw",
+		ModelName = "Thornmaw",
+		-- GDD: 25.000 HP en snelheid 4 (voor 30 waves). Afgestemd op 15 waves met de simulatie
+		-- (15-12-2026): op wave 15 x2,4 = 2.160 HP. Een gemiddelde verdediging wint met ~30 levens over.
+		MaxHealth = 900,
+		WalkSpeed = 3.5,
+		RewardCash = 500,
+		BaseDamage = 60, -- haalt hij de basis, dan ben je bijna altijd af
+		CrowdControlResist = 0.5, -- slows en stuns werken half
+		Boss = {
+			Title = "Thornmaw, de Overwoekering",
+			-- Fases op vaste HP-percentages. Iedere aanval krijgt 2 s vooraf een waarschuwing.
+			Phases = {
+				{
+					Name = "Doornmuur",
+					Hint = "Een Guardian raakt ingesloten door doornen",
+					AtHealth = 1.0,
+					Attack = { Kind = "Bramble", Every = 12, Warning = 2, Duration = 4 },
+				},
+				{
+					Name = "Zaadstorm",
+					Hint = "Thornmaw laat Mossmenders achter",
+					AtHealth = 0.6,
+					Attack = { Kind = "SeedBurst", Every = 9, Warning = 2, Spawn = "Mossmender", Count = 2 },
+				},
+				{
+					Name = "Bloei van Verderf",
+					Hint = "Thornmaw geneest, behalve als hij brandt!",
+					AtHealth = 0.25,
+					Regen = 0.005, -- 0,5% van zijn max HP per seconde (GDD: 1%); vuurschade houdt dit tegen
+				},
+			},
+		},
+	},
 }
 
 -- Elke wave bevat een lijst met groepen: { Type, Count, Interval, DelayAfter }
@@ -1112,12 +1148,11 @@ WaveConfig.Waves = {
 		{ Type = "PrismSentinel", Count = 4, Interval = 1.6, DelayAfter = 0 },
 	},
 	[15] = {
-		-- Finale: twee Colossi met alles door elkaar.
-		{ Type = "PrismSentinel", Count = 3, Interval = 1.5, DelayAfter = 1.0 },
-		{ Type = "RuneboundColossus", Count = 1, Interval = 1.0, DelayAfter = 6.0 },
+		-- Finale: lichte begeleiding, dan de boss Thornmaw (de Colossus zit niet meer in deze wave).
+		{ Type = "PrismSentinel", Count = 3, Interval = 1.5, DelayAfter = 2.0 },
 		{ Type = "Mossmender", Count = 2, Interval = 1.5, DelayAfter = 2.0 },
-		{ Type = "VoidHatcher", Count = 2, Interval = 2.0, DelayAfter = 4.0 },
-		{ Type = "RuneboundColossus", Count = 1, Interval = 1.0, DelayAfter = 0 },
+		{ Type = "VoidHatcher", Count = 2, Interval = 2.0, DelayAfter = 8.0 },
+		{ Type = "Thornmaw", Count = 1, Interval = 1.0, DelayAfter = 0 },
 	},
 }
 

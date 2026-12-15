@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "de tests kloppen". Randen om het veld (BUG-007), rustiger scherm (BUG-008) en de vijanden komen weer (BUG-009). Ook de gelikte UI is daarmee getest.
 - 15-12-2026: eigenaar: "de tests kloppen". Fase 3 afronden (15 waves, 4 nieuwe vijanden, balans), kisten en team getest.
 - 14-12-2026: stap F getest door de eigenaar: lobby, wereld kiezen, map met pad, potje tot Defeat in wave 5 en terug naar de lobby. Geen foutmeldingen in de Output. Guardians schieten (BUG-005).
 - 14-12-2026: BUG-001 en BUG-003 getest en goedgekeurd (testpad 360 studs, wave 1).
@@ -54,6 +55,17 @@
 - Vijanden staan met hun voeten op de grond onder de waypoints, ook als een waypoint een beetje zweeft.
 
 ### Toegevoegd
+- **Boss Thornmaw, de Overwoekering** (GDD hoofdstuk 10) als finale van wave 15 op Lanternroot Glade:
+  - Fase 1 (100-60%) *Doornmuur*: iedere 12 s raakt één Guardian 4 s ingesloten en valt niet aan. Liefst een Guardian die aanvalt.
+  - Fase 2 (60-25%) *Zaadstorm*: iedere 9 s laat hij 2 Mossmenders achter.
+  - Fase 3 (onder 25%) *Bloei van Verderf*: hij geneest 0,5% per seconde, behalve als hij brandt (Lavahamer, Ignar).
+  - Iedere aanval krijgt 2 s vooraf een rode, knipperende cirkel op de grond. Slows en stuns werken half op de boss.
+  - 2.160 HP op wave 15, snelheid 3,5, 60 schade als hij de basis haalt. Doorgerekend met de simulatie: een gemiddelde verdediging wint met ongeveer 30 levens over.
+  - Nieuw: `BossService` (fase-machine, alles op de server), `Remotes > BossEvent`, `CombatService.DisableGuardian`, en in `EnemyService` het signaal `EnemySpawned` en de functies `SetRegen`, `GetDistance` en `IsBurning`. Vijanden kunnen nu uit meerdere blokken bestaan: de EnemyService last die bij het spawnen vast.
+  - HUD: grote bossbalk met naam, HP, fase en streepjes waar een fase begint; grote aankondiging bij een nieuwe fase; "BOSS: Thornmaw!" bij wave 15.
+  - Effecten: waarschuwingscirkel, doornen die rond een Guardian uit de grond schieten, groene zaden.
+  - Tijdelijk model `Thornmaw` in `TestSetup/EnemyTemplates.rbxmx`.
+- Wave 15 heeft geen Colossus meer: lichte begeleiding en daarna de boss.
 - **Gelikte UI** (eigenaar 15-12-2026: "zo gelikt als de grote Tower Defense-games, maar niet hetzelfde"). Alleen client-scripts; de server is niet veranderd.
   - Nieuw: `StarterPlayerScripts > UI > UITheme` (ModuleScript): één stijl voor alle panelen, knoppen, tekst, kristal-iconen, balken en animaties.
   - HUD: levensbalk en Essence linksboven, "WAVE 6 / 15" met voortgangsbalk en aantal vijanden bovenin, Coins rechtsboven. Getallen lopen op. Rode flits als de basis schade krijgt.

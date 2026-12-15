@@ -314,6 +314,18 @@ end
 -- Publieke functies
 --------------------------------------------------------------------------------
 
+-- Schakelt een Guardian `duration` seconden uit: hij valt niet aan (grondslag van een
+-- Colossus, doornmuur van Thornmaw). Een langere tijd vervangt een kortere.
+function CombatService.DisableGuardian(record, duration: number)
+	if type(duration) ~= "number" or duration ~= duration or duration <= 0 then
+		return
+	end
+	record.DisabledTime = math.max(record.DisabledTime or 0, duration)
+	if record.Model then
+		record.Model:SetAttribute("Disabled", true)
+	end
+end
+
 -- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
 function CombatService.Init()
 	if initialized then
@@ -342,8 +354,7 @@ function CombatService.Init()
 		local count = 0
 		for _, record in ipairs(GuardianService.GetGuardians()) do
 			if horizontalDistance(record.Position, position) <= radius then
-				record.DisabledTime = math.max(record.DisabledTime or 0, duration)
-				record.Model:SetAttribute("Disabled", true)
+				CombatService.DisableGuardian(record, duration)
 				count += 1
 			end
 		end

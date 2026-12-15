@@ -9,8 +9,9 @@
 	2. WaveService     (zet ook EnemyService, BaseService en EssenceService klaar)
 	3. GuardianService (plaatsen; alleen Guardians uit je team)
 	4. CombatService   (Guardians laten aanvallen)
-	5. ShopService     (kisten in de lobby: Coins, gratis en Robux)
-	6. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
+	5. BossService     (fases en aanvallen van bosses, zoals Thornmaw in wave 15)
+	6. ShopService     (kisten in de lobby: Coins, gratis en Robux)
+	7. MatchService    (lobby Prism Haven, wereld kiezen, naar de arena en terug)
 
 	Normaal (WaveConfig.Match.AutoStart = false):
 	  spelers beginnen in de lobby en kiezen bij een portaal een wereld. Dan bouwt de
@@ -32,12 +33,14 @@ local ShopService = require(ServicesFolder:WaitForChild("ShopService"))
 local WaveService = require(ServicesFolder:WaitForChild("WaveService"))
 local GuardianService = require(ServicesFolder:WaitForChild("GuardianService"))
 local CombatService = require(ServicesFolder:WaitForChild("CombatService"))
+local BossService = require(ServicesFolder:WaitForChild("BossService"))
 local MatchService = require(ServicesFolder:WaitForChild("MatchService"))
 
 DataService.Init()
 local hasTestPath = WaveService.Init()
 GuardianService.Init()
 CombatService.Init()
+BossService.Init()
 ShopService.Init()
 
 if WaveService.ShouldAutoStart() then

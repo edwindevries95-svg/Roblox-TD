@@ -114,6 +114,26 @@ class Builder:
             f"</Properties>{root}{humanoid}</Item>"
         )
 
+    def multi_enemy(self, name, root_size, parts):
+        """Een vijand van meerdere blokken (zoals een boss). Het HumanoidRootPart is onzichtbaar.
+        Alle blokken zijn in het bestand vastgezet; de EnemyService last ze bij het spawnen
+        aan het HumanoidRootPart, zodat ze meebewegen."""
+        root_ref = self.referent()
+        items = self.part("HumanoidRootPart", (0, root_size[1] / 2, 0), root_size, (255, 255, 255), transparency=1, referent=root_ref)
+        for spec in parts:
+            items += self.part(*spec[:4], **spec[4] if len(spec) > 4 else {})
+        humanoid = (
+            f'<Item class="Humanoid" referent="{self.referent()}"><Properties>'
+            f'<string name="Name">Humanoid</string>'
+            f'<bool name="RequiresNeck">false</bool>'
+            f"</Properties></Item>"
+        )
+        return (
+            f'<Item class="Model" referent="{self.referent()}"><Properties>'
+            f'<string name="Name">{name}</string>'
+            f'<Ref name="PrimaryPart">{root_ref}</Ref>'
+            f"</Properties>{items}{humanoid}</Item>"
+        )
 
     def guardian_model(self, name, parts):
         """Een Guardian van losse blokken. Alle parts zijn anchored (een Guardian beweegt niet zelf).
@@ -169,6 +189,41 @@ TEST_ENEMIES = [
     ("Voidling", (1.4, 1.6, 1.4), (70, 30, 110)),
     ("RuneboundColossus", (6.4, 9.6, 4.8), (55, 45, 75)),
 ]
+
+# Boss Thornmaw (GDD hoofdstuk 10): een kruipende berg van zwarte doornen met een paars gloeiend hart.
+# Voorkant = -Z. Ongeveer 9 studs breed en 8 hoog. Elke regel: naam, positie, grootte, kleur, opties.
+THORN = (52, 42, 60)
+THORN_DARK = (20, 15, 26)
+MOSS = (88, 135, 58)
+HEART = (190, 80, 255)
+NEON = 288
+THORNMAW_PARTS = [
+    ("Body", (0, 2.4, 0.4), (8, 4.8, 7.5), THORN),
+    ("Back", (0, 5.4, 1.2), (6.2, 2.6, 5.6), THORN, {"rotation": (8, 0, 0)}),
+    ("Head", (0, 4.6, -3.4), (4.6, 3.2, 3), THORN),
+    ("Jaw", (0, 3, -4.1), (3.8, 1, 2), THORN_DARK),
+    ("Heart", (0, 1.45, -3.55), (1.7, 1.7, 0.6), HEART, {"material": NEON, "rotation": (0, 0, 45)}),
+    ("VeinL", (-4.05, 2.6, -0.5), (0.2, 0.35, 5), HEART, {"material": NEON, "rotation": (0, 0, 20)}),
+    ("VeinR", (4.05, 2.2, 0.8), (0.2, 0.35, 4.6), HEART, {"material": NEON, "rotation": (0, 0, -15)}),
+    ("VeinTop", (0.8, 6.75, 1.4), (0.35, 0.2, 4), HEART, {"material": NEON, "rotation": (0, 20, 0)}),
+    ("EyeL", (-1.1, 5.2, -4.95), (0.9, 0.45, 0.2), HEART, {"material": NEON}),
+    ("EyeR", (1.1, 5.2, -4.95), (0.9, 0.45, 0.2), HEART, {"material": NEON}),
+    ("MossA", (-1.8, 6.8, 0.8), (2.6, 0.6, 2.6), MOSS),
+    ("MossB", (2.2, 6.6, 2.6), (2.2, 0.6, 2), MOSS),
+    ("MossD", (0.4, 6.3, -3.2), (2.6, 0.5, 1.6), MOSS),
+    ("MossC", (3.6, 3.6, -1), (0.6, 1.6, 2), MOSS),
+    ("LegFL", (-3.4, 0.6, -2.6), (1.6, 1.2, 1.6), THORN_DARK),
+    ("LegFR", (3.4, 0.6, -2.6), (1.6, 1.2, 1.6), THORN_DARK),
+    ("LegBL", (-3.4, 0.6, 3.2), (1.6, 1.2, 1.6), THORN_DARK),
+    ("LegBR", (3.4, 0.6, 3.2), (1.6, 1.2, 1.6), THORN_DARK),
+]
+# Doorns: lange dunne punten schuin uit de rug en de zijkanten.
+for i, (x, y, z, rx, rz) in enumerate([
+    (-1.5, 7.2, 0, -15, 20), (1.4, 7.3, 0.8, 10, -20), (0, 7.6, 2.4, 25, 0), (-2.6, 6.4, 2.6, 25, 35),
+    (2.8, 6.3, -0.6, -10, -35), (-4.2, 4.6, 0.2, 0, 60), (4.3, 4.4, 1.6, 10, -60), (0, 6.8, -2.2, -30, 0),
+    (-2.2, 6.6, -1.6, -25, 30), (2.0, 6.0, 3.6, 35, -25),
+]):
+    THORNMAW_PARTS.append((f"Thorn{i + 1}", (x, y, z), (0.45, 2.8, 0.45), THORN_DARK, {"rotation": (rx, 0, rz)}))
 
 # Tijdelijk model van de Boogschutter, naar de concept-art in Art/Guardians/Concept_Boogschutter.jpg.
 # Elke regel: naam, positie (x, y, z), grootte (x, y, z), kleur (r, g, b), extra opties.
@@ -608,6 +663,7 @@ if __name__ == "__main__":
 
     def enemy_templates(b):
         models = "".join(b.placeholder_enemy(*enemy) for enemy in TEST_ENEMIES)
+        models += b.multi_enemy("Thornmaw", (7, 7, 7), THORNMAW_PARTS)
         return f'<Item class="Folder" referent="{b.referent()}"><Properties><string name="Name">EnemyTemplates</string></Properties>{models}</Item>'
 
     sp = ROBLOX / "StarterPlayer" / "StarterPlayerScripts"

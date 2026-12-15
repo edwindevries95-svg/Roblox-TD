@@ -10,8 +10,8 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | 4 | Collectie en inventory | 9-11 | Data blijft bewaard na opnieuw joinen; 1.000 test-summons kloppen met de kansen | Eerste versie (kisten, team, opslag) vervroegd op verzoek eigenaar |
 | 5 | Upgrades en evolutie | 12-14 | Een Guardian kan van level 1 naar Ascended | Nog niet gestart |
 | 6 | Multiplayer en co-op | 15-17 | 4 spelers spelen een potje zonder desync | Nog niet gestart |
-| 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Nog niet gestart |
-| 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | UI-stijl en feedback gebouwd (15-12-2026), wacht op Studio-test |
+| 7 | Maps, vijanden, bosses | 18-22 | Alle drie de maps zijn op Normal te winnen | Boss 1 Thornmaw gebouwd (15-12-2026), wacht op Studio-test |
+| 8 | Lobby, UI, afwerking | 23-26 | Een nieuwe tester begrijpt de game zonder uitleg | UI-stijl en feedback gebouwd en getest (15-12-2026) |
 | 9 | Quests, trading, events | 27-30 | Trading doorstaat een test met opzettelijke scam-pogingen | Nog niet gestart |
 | 10 | Testen en lancering | 31-34 | 60 fps op een middenklasse telefoon; geen kritieke bugs open | Nog niet gestart |
 
@@ -54,5 +54,8 @@ Indicatie bij 10-15 uur per week. Weken tellen vanaf de start van Fase 1. Een fa
 | Coins na een potje | `MatchService.lua` | Kisten en team (getest 15-12-2026) |
 | 4 nieuwe vijanden (schild, genezen, splitsen, elite met aura en grondslag) | `WaveConfig.lua`, `EnemyService.lua`, `CombatService.lua` | Fase 3 afronden (getest 15-12-2026) |
 | Potje van 15 waves met rustwaves, balans doorgerekend | `WaveConfig.lua`, `EssenceService.lua` | Fase 3 afronden (getest 15-12-2026) |
-| Gelikte UI: UITheme, HUD, kaarten met 3D-model, upgradepaneel, wave-aankondiging, uitslag | `UI/UITheme.lua`, alle Controllers | UI-stijl (wacht op Studio-test) |
-| Levensbalken, schadegetallen, glasscherven, plaats- en upgrade-effecten | `VFXController.lua` | UI-stijl (wacht op Studio-test) |
+| Gelikte UI: UITheme, HUD, kaarten met 3D-model, upgradepaneel, wave-aankondiging, uitslag | `UI/UITheme.lua`, alle Controllers | UI-stijl (getest 15-12-2026) |
+| Levensbalken, schadegetallen, glasscherven, plaats- en upgrade-effecten | `VFXController.lua` | UI-stijl (getest 15-12-2026) |
+| Randen om arena en lobby, vangnet | `MapService.lua`, `MatchService.lua` | BUG-007 (getest 15-12-2026) |
+| HUD schaalt mee met het scherm | `UI/UITheme.lua` (`ScaledRoot`) | BUG-008 (getest 15-12-2026) |
+| Boss Thornmaw met 3 fases, bossbalk en effecten | `BossService.lua`, `WaveConfig.lua`, `HUDController.lua`, `VFXController.lua` | Fase 7 boss 1 (wacht op Studio-test) |

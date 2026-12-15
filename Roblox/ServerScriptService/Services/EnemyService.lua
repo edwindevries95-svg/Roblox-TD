@@ -38,6 +38,12 @@
 	- SpeedAura (Runebound Colossus): vijanden in de buurt lopen sneller.
 	- Slam (Runebound Colossus): zakt hij onder een deel van zijn HP, dan vuurt het signaal
 	  EnemySlam; de CombatService schakelt dan Guardians in de buurt even uit.
+	- CrowdControlResist (bosses): slows en stuns werken minder (0,5 = half zo sterk).
+	- Boss (Thornmaw): de fases en aanvallen doet de BossService. Die hoort via het signaal
+	  EnemySpawned dat er een boss is, en gebruikt SetRegen, GetDistance en Spawn.
+
+	Modellen van meerdere delen: delen die in het template vastgezet (Anchored) zijn,
+	worden bij het spawnen aan het HumanoidRootPart gelast, zodat ze meebewegen.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -70,6 +76,9 @@ EnemyService.EnemyKilled = Signal.new()
 -- Vuurt één keer als een vijand met Slam onder zijn grens zakt (Runebound Colossus).
 -- Argumenten: model, positie (Vector3), straal (studs), duur (seconden)
 EnemyService.EnemySlam = Signal.new()
+
+-- Vuurt als een vijand gespawnd is. Argumenten: model, enemyTypeKey (string)
+EnemyService.EnemySpawned = Signal.new()
 
 local BURN_BLOCK_TIME = 4 -- seconden dat vuurschade genezing tegenhoudt (langer dan de 2 s wachttijd van een Mossmender)
 
@@ -462,6 +471,7 @@ function EnemyService.ApplyStun(model: Model, duration: number)
 	if enemy.Shield > 0 then
 		duration /= 2 -- schild: stuns werken half
 	end
+	duration *= 1 - enemy.CrowdControlResist
 	if duration > enemy.StunTimeLeft then
 		enemy.StunTimeLeft = duration
 		model:SetAttribute("Stunned", true)
@@ -526,6 +536,31 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 	return absorbed + before - humanoid.Health
 end
 
+-- Zet het genezen van een vijand aan of uit (BossService, fase 3 van Thornmaw).
+-- regen = { Percent = deel van max HP per seconde, Delay = seconden zonder schade } of nil.
+-- Vuurschade houdt genezen altijd even tegen.
+function EnemyService.SetRegen(model: Model, regen: { Percent: number, Delay: number }?)
+	local enemy = enemyByModel[model]
+	if enemy then
+		enemy.Regen = regen
+	end
+end
+
+-- Hoe ver deze vijand langs het pad is (studs vanaf de start), of nil als hij niet (meer) loopt.
+function EnemyService.GetDistance(model: Model): number?
+	local enemy = enemyByModel[model]
+	if enemy and enemy.Alive then
+		return enemy.Distance
+	end
+	return nil
+end
+
+-- Brandt deze vijand nu (vuurschade in de laatste seconden)?
+function EnemyService.IsBurning(model: Model): boolean
+	local enemy = enemyByModel[model]
+	return enemy ~= nil and enemy.BurnTimeLeft > 0
+end
+
 -- Hoeveel schild heeft deze vijand nog? (0 als hij geen schild heeft)
 function EnemyService.GetShield(model: Model): number
 	local enemy = enemyByModel[model]
@@ -550,6 +585,7 @@ function EnemyService.ApplySlow(model: Model, percent: number, duration: number)
 	if enemy.Shield > 0 then
 		percent /= 2 -- schild: slows werken half
 	end
+	percent *= 1 - enemy.CrowdControlResist
 	if percent <= 0 or duration <= 0 then
 		return
 	end
@@ -633,6 +669,21 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	model:SetAttribute("RewardCash", stats.RewardCash)
 	model:SetAttribute("BaseDamage", stats.BaseDamage)
 
+	-- Modellen van meerdere delen (zoals de boss): vastgezette delen aan het root part lassen,
+	-- zodat ze meebewegen als het root part verplaatst wordt.
+	local welded: { [BasePart]: boolean } = {}
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant ~= root and descendant.Anchored then
+			welded[descendant] = true
+			descendant.Anchored = false
+			descendant.Massless = true
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = root
+			weld.Part1 = descendant
+			weld.Parent = descendant
+		end
+	end
+
 	-- Geen physics: het root part is anchored en niets botst.
 	-- CanQuery en CanTouch blijven aan, zodat torens vijanden kunnen vinden.
 	for _, descendant in ipairs(model:GetDescendants()) do
@@ -668,6 +719,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 		SpeedAura = stats.SpeedAura,
 		Slam = stats.Slam,
 		SlamDone = false,
+		CrowdControlResist = if type(stats.CrowdControlResist) == "number" then math.clamp(stats.CrowdControlResist, 0, 1) else 0,
 	}
 	enemyByModel[model] = enemy
 
@@ -677,7 +729,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	-- Losse parts die niet aan het root part vastzitten, zouden vallen en een
 	-- netwerk-eigenaar kunnen krijgen. Die zetten we vast en melden we.
 	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BasePart") and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
+		if descendant:IsA("BasePart") and not welded[descendant] and not descendant.Anchored and descendant.AssemblyRootPart ~= root then
 			descendant.Anchored = true
 			warn(LOG_PREFIX, "Los part zonder verbinding met het root part (vastgezet):", descendant:GetFullName())
 		end
@@ -706,6 +758,7 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 	end)
 
 	table.insert(activeEnemies, enemy)
+	EnemyService.EnemySpawned:Fire(model, enemyTypeKey)
 	return model
 end
 
