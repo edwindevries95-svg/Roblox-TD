@@ -955,6 +955,65 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 	return stats
 end
 
+-- Korte uitleg van de gebiedsaanval voor in beeld, of nil als de Guardian er geen heeft.
+-- Gebruikt de stats van GetStats, dus upgrades en level tellen mee.
+-- Bijvoorbeeld "Cirkel · straal 5" of "Ketting · 3 doelen · −15% per sprong".
+local function short(value: number): string
+	local rounded = math.floor(value * 10 + 0.5) / 10
+	if rounded == math.floor(rounded) then
+		return tostring(math.floor(rounded))
+	end
+	return (string.gsub(tostring(rounded), "%.", ","))
+end
+
+function GuardianConfig.DescribeAOE(stats): string?
+	if type(stats) ~= "table" then
+		return nil
+	end
+	local parts = {}
+	local aoeType = stats.AOEType
+	if stats.Kind == "Aura" then
+		table.insert(parts, "Aura · alles binnen de range")
+	elseif stats.Kind == "Hybrid" and (stats.PulseMinEnemies or 0) > 0 then
+		table.insert(parts, string.format("Lichtgolf bij %d+ vijanden", stats.PulseMinEnemies))
+	elseif aoeType == "Circle" then
+		table.insert(parts, "Cirkel · straal " .. short(stats.SplashRadius) .. (if stats.AOECenter == "Self" then " rond zichzelf" else ""))
+	elseif aoeType == "Chain" then
+		table.insert(parts, string.format("Ketting · %d doelen", stats.ChainCount))
+		if (stats.ChainFalloff or 0) > 0 then
+			table.insert(parts, string.format("−%d%% per sprong", math.floor(stats.ChainFalloff * 100 + 0.5)))
+		end
+	elseif aoeType == "Persistent" then
+		table.insert(parts, "Blijvend gebied · straal " .. short(stats.SplashRadius))
+	elseif aoeType == "Line" then
+		table.insert(parts, "Lijn · " .. short(stats.AOEWidth) .. " × " .. short(stats.AOELength) .. " studs")
+	elseif aoeType == "Cone" then
+		table.insert(parts, "Kegel · " .. short(stats.AOEAngle) .. "° · " .. short(stats.AOELength) .. " studs")
+	elseif aoeType == "Global" then
+		table.insert(parts, "Hele veld")
+	else
+		return nil
+	end
+	local maxTargets = stats.AOEMaxTargets or GuardianConfig.Combat.MaxAreaTargets
+	if aoeType ~= "Chain" and stats.Kind ~= "Aura" and stats.Kind ~= "Hybrid" and maxTargets < GuardianConfig.Combat.MaxAreaTargets then
+		table.insert(parts, string.format("max %d doelen", maxTargets))
+	end
+	if (stats.AOEDamage or 1) ~= 1 then
+		table.insert(parts, string.format("%d%% schade", math.floor(stats.AOEDamage * 100 + 0.5)))
+	end
+	if (stats.AOEFalloff or 0) > 0 then
+		table.insert(parts, string.format("−%d%% aan de rand", math.floor(stats.AOEFalloff * 100 + 0.5)))
+	end
+	if (stats.AOECooldown or 0) > 0 then
+		table.insert(parts, "elke " .. short(stats.AOECooldown) .. " s")
+	end
+	if (stats.LavaDps or 0) > 0 and (stats.LavaDuration or 0) > 0 then
+		local prefix = if aoeType == "Persistent" then "" else "blijft liggen: "
+		table.insert(parts, prefix .. short(stats.LavaDps) .. "/s, " .. short(stats.LavaDuration) .. " s lang")
+	end
+	return table.concat(parts, " · ")
+end
+
 -- Wat kost de upgrade naar dit niveau (1-4)? Geeft nil als dat niveau niet bestaat.
 function GuardianConfig.GetUpgradeCost(guardianId: string, toLevel: number): number?
 	local base = GuardianConfig.Guardians[guardianId]

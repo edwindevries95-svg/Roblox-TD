@@ -23,6 +23,17 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **AOE-stap 4: gebiedsinfo in het Team-scherm.** Nog niet getest in Studio.
+  - In de details staat nu een regel **Gebied**, bijvoorbeeld:
+    - Lavahamer: "Cirkel · straal 5"
+    - Sparkwright: "Ketting · 3 doelen · −15% per sprong"
+    - Ignar: "Cirkel · straal 6 · blijft liggen: 10/s, 4 s lang"
+    - Sylvaran: "Aura · alles binnen de range"
+    - Kael: "Lichtgolf bij 3+ vijanden"
+  - De regels **Crit** en **Tegen bosses** verschijnen alleen bij een Guardian die dat heeft (nu nog geen enkele).
+  - De regel "Splash" is vervangen door "Gebied". "Prijs" en "Op het veld" staan nu op één regel ("700 Essence · max 3"), zodat alles past. Wordt de tekst toch te lang, dan maakt Roblox hem kleiner (`TextScaled`, 10-15).
+  - Nieuw `GuardianConfig.DescribeAOE(stats)`: één plek voor deze tekst, zodat later ook het admin-paneel en andere schermen hem kunnen tonen.
+  - Het upgrade-paneel in het potje (`SelectionController`) is niet veranderd.
 - **AOE-stap 3: nieuwe vormen Line, Cone en Global, effecten en AOE-debug.** Nog niet getest in Studio.
   - `AOE.Type = "Line"` (rechthoek richting het doel, `Width` × `Length`), `"Cone"` (kegel met `Angle` en `Length`) en `"Global"` (alle vijanden op het veld, verst langs het pad eerst, begrensd door `MaxTargets`). Falloff, crit en Damage werken net als bij de cirkel.
   - Nieuw `EnemyService.FindInShape`: één ronde langs de vijanden per aanval.

@@ -265,7 +265,7 @@ Het admin-paneel is **goedgekeurd**, met de rollen Owner, HeadAdmin, Admin, Mode
 
 ## Deel 7: AOE-schade en combat-balans (audit en plan)
 
-Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 7.4. Er is nog geen code geschreven of veranderd. Bestaande schadewaarden blijven gelijk tot de eigenaar iets anders goedkeurt.
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 7.4. AOE-stap 1 t/m 4 zijn gebouwd (wacht op Studio-test). Stap 5 (debug in het admin-paneel) komt na Admin 1, stap 6 (Ultimate) met de evolutie. Bestaande schadewaarden blijven gelijk tot de eigenaar iets anders goedkeurt.
 
 ### 7.1 Audit: wat er nu al is
 

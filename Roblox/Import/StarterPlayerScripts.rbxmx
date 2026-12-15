@@ -1000,15 +1000,21 @@ local function statLines(guardianId: string): string
 		if stats.Targets > 1 then
 			add("Doelen", tostring(stats.Targets))
 		end
-		if stats.SplashRadius > 0 then
-			add("Splash", formatNumber(stats.SplashRadius) .. " studs")
+		local area = GuardianConfig.DescribeAOE(stats)
+		if area then
+			add("Gebied", area)
 		end
 		if stats.SlowPercent > 0 then
 			add("Vertraagt", string.format("%d%%", stats.SlowPercent))
 		end
+		if stats.CritChance > 0 then
+			add("Crit", string.format("%d%% kans, ×%s", math.floor(stats.CritChance * 100 + 0.5), formatNumber(stats.CritMultiplier)))
+		end
+		if stats.BossDamageMultiplier ~= 1 then
+			add("Tegen bosses", string.format("×%s schade", formatNumber(stats.BossDamageMultiplier)))
+		end
 	end
-	add("Prijs", string.format("%d Essence", config.Cost))
-	add("Op het veld", string.format("max %d", GuardianConfig.GetMaxOnField(guardianId)))
+	add("Prijs", string.format("%d Essence · max %d", config.Cost, GuardianConfig.GetMaxOnField(guardianId)))
 	return table.concat(lines, "\n")
 end
 
@@ -1657,6 +1663,13 @@ local function buildDetails()
 	detailsStats.TextXAlignment = Enum.TextXAlignment.Left
 	detailsStats.TextYAlignment = Enum.TextYAlignment.Top
 	detailsStats.LineHeight = 1.05
+	-- Past het niet (lange gebiedsinfo), dan wordt de tekst kleiner in plaats van over de uitleg heen.
+	detailsStats.TextScaled = true
+	detailsStats.TextWrapped = true
+	local statsSize = Instance.new("UITextSizeConstraint")
+	statsSize.MaxTextSize = 15
+	statsSize.MinTextSize = 10
+	statsSize.Parent = detailsStats
 
 	detailsText = body(details, "", 13)
 	detailsText.Name = "Description"
