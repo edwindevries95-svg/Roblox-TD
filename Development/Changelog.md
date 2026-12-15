@@ -23,6 +23,7 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Grimspore 3D-model** (`Assets/Models/Grimspore/`): de FBX van de eigenaar (versie "-2") klaargemaakt voor Roblox: 18.999 driehoeken, textuur 1024, zonder stenen sokkel, 6 studs hoog, gezicht naar −Z. Geen code gewijzigd. Nog niet getest in Studio.
 - **Nieuwe Guardian: Grimspore** (Epic, Verdant/Void). Ontwerp van de eigenaar; rarity en waarden gekozen door Claude. Nog niet getest in Studio.
   - Backup vooraf: branch `backup/voor-grimspore`.
   - **Gifplas (Persistent AOE):**
