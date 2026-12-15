@@ -713,6 +713,50 @@ GuardianConfig.Combat = {
 	DefaultConeAngle = 60, -- graden
 }
 
+-- TESTINSTELLINGEN, ALLEEN IN ROBLOX STUDIO. In de live game doet dit niets.
+-- Unlocked: deze Guardians heb je in Studio altijd. Dit wordt niet opgeslagen.
+-- Cost: prijs in Essence in Studio (ook de upgrades worden daardoor bijna gratis).
+-- Klaar met testen? Zet Enabled op false of maak de lijsten leeg.
+GuardianConfig.StudioTest = {
+	Enabled = true,
+	Unlocked = { "Grimspore" },
+	Cost = { Grimspore = 1 },
+}
+
+local function studioTestActive(): boolean
+	local ok, isStudio = pcall(function()
+		return game:GetService("RunService"):IsStudio()
+	end)
+	return ok and isStudio == true and GuardianConfig.StudioTest.Enabled == true
+end
+
+-- De Guardians die in Studio vrijgespeeld zijn (lege lijst in de live game).
+function GuardianConfig.GetStudioTestUnlocks(): { string }
+	if not studioTestActive() then
+		return {}
+	end
+	local list = {}
+	for _, guardianId in ipairs(GuardianConfig.StudioTest.Unlocked or {}) do
+		if GuardianConfig.Guardians[guardianId] then
+			table.insert(list, guardianId)
+		end
+	end
+	return list
+end
+
+local function applyStudioTestCosts()
+	if not studioTestActive() then
+		return
+	end
+	for guardianId, cost in pairs(GuardianConfig.StudioTest.Cost or {}) do
+		local data = GuardianConfig.Guardians[guardianId]
+		if data and type(cost) == "number" and cost >= 1 then
+			data.Cost = math.floor(cost)
+			print(string.format("[GuardianConfig] STUDIO-TEST: %s kost %d Essence", guardianId, data.Cost))
+		end
+	end
+end
+
 -- De soorten gebiedsaanvallen (AOE.Type). "Ultimate" komt met de evolutie (Fase C).
 GuardianConfig.AOETypes = {
 	Circle = "Cirkel",
@@ -1305,5 +1349,6 @@ end
 
 loadPacks()
 completeButtonOrder()
+applyStudioTestCosts()
 
 return GuardianConfig

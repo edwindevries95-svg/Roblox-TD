@@ -25,6 +25,7 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Toegevoegd
+- **Studio-testinstelling** (`GuardianConfig.StudioTest`): alleen in Roblox Studio is Grimspore vrijgespeeld en kost hij 1 Essence (op verzoek van de eigenaar, om te testen). Dit wordt niet opgeslagen, telt niet mee voor de ranglijst en doet niets in de live game. Uitzetten: `Enabled = false`. Backup vooraf: branch `backup/voor-studiotest`. Nog niet getest in Studio.
 - **Grimspore 3D-model** (`Assets/Models/Grimspore/`): de FBX van de eigenaar (versie "-2") klaargemaakt voor Roblox: 18.999 driehoeken, textuur 1024, zonder stenen sokkel, 6 studs hoog, gezicht naar −Z. Geen code gewijzigd. Nog niet getest in Studio.
 - **Nieuwe Guardian: Grimspore** (Epic, Verdant/Void). Ontwerp van de eigenaar; rarity en waarden gekozen door Claude. Nog niet getest in Studio.
   - Backup vooraf: branch `backup/voor-grimspore`.

@@ -1189,6 +1189,18 @@ local function cleanLevel(entry)
 	return { Level = level, XP = xp }
 end
 
+-- Alleen in Studio: test-Guardians (GuardianConfig.StudioTest) vrijspelen. Ze worden niet
+-- opgeslagen (zie serialize) en tellen niet mee voor de ranglijst (zie countOwned).
+local function applyStudioUnlocks(data)
+	data._StudioUnlocked = {}
+	for _, id in ipairs(GuardianConfig.GetStudioTestUnlocks()) do
+		if not data.Owned[id] then
+			data.Owned[id] = true
+			data._StudioUnlocked[id] = true
+		end
+	end
+end
+
 -- Vult ontbrekende velden aan (bijvoorbeeld na een nieuwe versie) en haalt onzin weg.
 local function reconcile(data)
 	local fresh = newProfile()
@@ -1294,8 +1306,10 @@ end
 
 local function countOwned(data): number
 	local count = 0
+	local studioUnlocked = data._StudioUnlocked or {}
 	for id in pairs(data.Owned) do
-		if GuardianConfig.Guardians[id] then
+		-- Test-Guardians uit Studio tellen niet mee voor de ranglijst.
+		if GuardianConfig.Guardians[id] and not studioUnlocked[id] then
 			count += 1
 		end
 	end
@@ -1342,6 +1356,16 @@ local function serialize(data)
 		if string.sub(key, 1, 1) ~= "_" then
 			copy[key] = value
 		end
+	end
+	-- Test-Guardians uit Studio worden niet opgeslagen.
+	if type(data._StudioUnlocked) == "table" and next(data._StudioUnlocked) and type(data.Owned) == "table" then
+		local owned = {}
+		for id, value in pairs(data.Owned) do
+			if not data._StudioUnlocked[id] then
+				owned[id] = value
+			end
+		end
+		copy.Owned = owned
 	end
 	return copy
 end
@@ -1484,6 +1508,7 @@ local function load(player: Player)
 
 	-- Ook een tijdelijk profiel krijgt de echte gegevens te zien; het wordt alleen nooit opgeslagen.
 	local profile = reconcile(data)
+	applyStudioUnlocks(profile)
 	profile._NoSave = noSave
 	profile._HasLock = hasLock
 	profiles[player] = profile
@@ -1743,6 +1768,11 @@ function DataService.GrantGuardian(player: Player, guardianId: string): boolean
 	local profile = profiles[player]
 	if not profile or not GuardianConfig.Guardians[guardianId] then
 		return false
+	end
+	-- Een test-Guardian uit Studio die je echt krijgt, is vanaf nu echt van jou.
+	if profile._StudioUnlocked and profile._StudioUnlocked[guardianId] then
+		profile._StudioUnlocked[guardianId] = nil
+		return true
 	end
 	if profile.Owned[guardianId] then
 		return false
