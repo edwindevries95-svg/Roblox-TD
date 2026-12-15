@@ -404,7 +404,7 @@ Onder de stats komt een regel, bijvoorbeeld "Aanval: Cirkel · straal 5 · max 1
 
 ## Deel 8: Start van een gevecht (audit en plan)
 
-Status: **voorstel, wacht op goedkeuring.** Er is nog geen code geschreven.
+Status: **goedgekeurd door de eigenaar (15-12-2026)**, zie 8.5. Er is nog geen code geschreven; eerst test de eigenaar Fase A stap 2 en AOE-stap 1-4.
 
 ### 8.1 Audit: wat er al is
 
@@ -521,3 +521,43 @@ Snelheid (Start 4) raakt alle timers van de server en heeft daarom het meeste ri
 4. **Intro:** bij ieder potje (over te slaan) of alleen de eerste keer per wereld?
 5. **Valuta in het potje:** in het potje betaal je met **Essence**, en Coins zijn voor de lobby. In de opdracht staat "player coins". Bedoel je Essence (staat al in de HUD), of wil je ook de Coins in het potje zien?
 6. **Volgorde:** Start 1 tot en met 4 kunnen vóór Fase B. Start 5 en 6 komen na Fase B stap 3 en 6. Akkoord?
+
+### 8.5 Besluiten van de eigenaar (15-12-2026)
+
+1. **Ready:**
+   - **Iedereen** moet Ready zijn; een meerderheid is niet genoeg.
+   - Trekt iemand Ready in, dan stopt het aftellen.
+   - Bij een disconnect controleert de server de Ready-status opnieuw.
+   - Alles gebeurt op de server.
+   - Er komt een overzicht van wie Ready is.
+2. **Tijden** (in te stellen in `WaveConfig.Match`): plaatsen standaard 30 s, minimaal 10 s, aftellen 3 s.
+3. **Snelheid:**
+   - Alleen 1x en 2x; 3x eventueel later.
+   - Een verandering moet door **alle** actieve spelers worden goedgekeurd. Bij afwijzing blijft de huidige snelheid.
+   - De server bepaalt de echte snelheid.
+4. **Boss-intro:**
+   - Iedere nieuwe boss krijgt een korte intro: naam, model, health bar en effecten.
+   - De intro is over te slaan.
+   - Unieke intro's per boss kunnen later via config.
+5. **Wereldintro:** uitgebreid de eerste keer dat een speler een wereld speelt, daarna korter of overgeslagen. Altijd over te slaan.
+6. **Valuta:**
+   - Essence alleen in het gevecht; Coins blijven de vaste lobbyvaluta.
+   - Beide alleen tonen waar ze ertoe doen.
+   - Geen economie- of beloningslogica veranderen zonder toestemming.
+7. **Volgorde:**
+   - Start 1-4 vóór Fase B; Start 5-6 na de wereld- en party-systemen.
+   - Bestaande voorbereidingstijd, plaatsen, HUD en bossbalk hergebruiken.
+   - Geen tweede matchmaking-, plaats- of wave-systeem.
+8. **Extra:**
+   - Eigen Guardians duidelijk herkenbaar (Start 2).
+   - Ready-overzicht (Start 1).
+   - Een uitgebreid **statistiekenscherm na het potje**, met schade, AOE-schade, kills en bossschade per Guardian en per speler. Dit gebruikt het bestaande schade-overzicht (`CombatService.GetMatchStats`) en komt in Start 2.
+9. Alle bestaande damage- en AOE-waarden blijven gelijk. Iedere stap wordt apart getest, met een backup en een changelog.
+
+### 8.6 Wacht op de Studio-test: Lavahamer als vuurring
+
+De eigenaar koos voor de Lavahamer (afbeelding met de vuurring) een **vuurring rond zichzelf** in plaats van een cirkel rond het doel. Dat wordt gebouwd na de Studio-test van de huidige versie:
+- `AOE = { Type = "Circle", Center = "Self" }`, met een straal die gelijk is aan zijn range (9, en mee met range-upgrades). Pad A geeft de ring +2 en daarna +1 studs.
+- Schade (30), aanvalssnelheid, prijs en range blijven gelijk.
+- Het effect op de client komt rond de Lavahamer zelf, zo groot als de ring.
+- Dit verandert de balans: hij raakt meer vijanden. Er komt een balanssimulatie voor en na.
