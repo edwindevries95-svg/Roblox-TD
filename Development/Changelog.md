@@ -23,6 +23,25 @@
 - **BUG-001 (Middel):** vijanden volgen het pad nu exact, ook bij lange stukken en scherpe bochten. Er is geen time-out van 8 seconden meer.
 
 ### Gewijzigd
+- **AOE-stap 1: wie deed de schade, potje-ID, Critical Hits en schade-overzicht.** Nog niet getest in Studio.
+  - Backup vooraf: branch `backup/voor-AOE`.
+  - **Geen combatwaarden veranderd.** Een vergelijkingstest liet oude en nieuwe code dezelfde 41 situaties spelen: alle 14 Guardians, upgrade 0 en upgrade 4 via pad A en via pad B, met Seraphine erbij, tegen 8 soorten vijanden. Alle 959 treffers en de HP aan het eind zijn exact gelijk.
+  - **Attributie via `EnemyService.DealDamage`** (geen tweede systeem). Nieuw signaal `DamageDealt` per treffer, met:
+    - Guardian en speler;
+    - vijand en of het een boss is;
+    - echte schade (ook schild);
+    - of de vijand doodging;
+    - aanvalstype, Normal/AOE/DoT en crit;
+    - aanval-ID, potje-ID en tijd.
+  - `EnemyKilled` krijgt als 4e argument wie de laatste treffer deed.
+  - **Potje-ID:** `WaveService.GetMatchId()`, nieuw bij ieder potje.
+  - **Critical Hits:** `CritEnabled`, `CritChance` en `CritMultiplier` per Guardian, plus `CritChanceAdd` voor upgrades.
+    - Standaard heeft geen enkele Guardian crits.
+    - De server gooit één keer per aanval. Een crit telt voor alle vijanden van die aanval, per vijand één keer.
+    - Lava doet geen crits.
+  - **`BossDamageMultiplier`** per Guardian, standaard 1 (verandert niets).
+  - **Schade-overzicht:** `CombatService.GetMatchStats()` geeft per Guardian schade, bossschade, lavaschade, treffers, AOE-treffers, crits, kills en aanvallen. Aan het eind van een potje staat een samenvatting in de Output.
+  - `GuardianConfig.Validate` controleert de nieuwe velden.
 - **Fase A stap 2: uitgebreide Guardian-database.** Nog niet getest in Studio.
   - Backup vooraf: branch `backup/voor-fase-A2` op GitHub.
   - Geen schade-, range-, prijs- of andere gameplaywaarden veranderd. Bestaande ID's zijn niet veranderd.

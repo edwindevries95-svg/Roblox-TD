@@ -60,10 +60,17 @@ local GuardianConfig = {}
 --   IsLimited       (optioneel) true = alleen tijdelijk te krijgen (event, seizoen)
 --   IsExclusive     (optioneel) true = alleen als beloning (bijvoorbeeld top 10); nooit uit een kist
 --   UnlockRequirements (optioneel) tabel, bijvoorbeeld { World = "FrostfallKingdom" }
+--   CritEnabled     (optioneel) true = deze Guardian kan Critical Hits doen. Standaard uit.
+--   CritChance      (optioneel) kans op een crit per aanval, 0-1 (0,1 = 10%). Telt alleen met CritEnabled.
+--   CritMultiplier  (optioneel) schade bij een crit (1,5 = +50%). Standaard Combat.DefaultCritMultiplier.
+--                   De server gooit één keer per aanval; een crit telt voor alle vijanden van die
+--                   aanval, per vijand één keer. Schade over tijd (lava) doet geen crits.
+--   BossDamageMultiplier (optioneel) schade tegen bosses (1 = gewoon, standaard 1)
 --   Paths           de twee upgradepaden (A en B) vanaf upgrade 3. Per upgrade-niveau de
 --                   aanpassingen bovenop de algemene upgrades (zie GuardianConfig.Upgrades):
 --                   DamageMult, RangeMult, RangeAdd, IntervalMult (lager = sneller), Targets,
---                   RadiusAdd, SlowAdd (procentpunten), SlowDurationAdd (seconden)
+--                   RadiusAdd, SlowAdd (procentpunten), SlowDurationAdd (seconden),
+--                   CritChanceAdd (bijvoorbeeld 0,05 = +5% kans)
 GuardianConfig.Guardians = {
 	Boogschutter = {
 		DisplayName = "Boogschutter",
@@ -630,6 +637,13 @@ function GuardianConfig.GetMaxOnField(guardianId: string): number
 	return if rarity then rarity.MaxOnField else 6
 end
 
+-- Algemene combat-instellingen (CombatService, EnemyService).
+GuardianConfig.Combat = {
+	DefaultCritMultiplier = 1.5, -- crit-schade als een Guardian zelf geen CritMultiplier heeft
+	MaxCritChance = 1, -- hoger kan niet, ook niet met upgrades
+	MaxAreaTargets = 100, -- maximaal aantal vijanden dat één gebiedsaanval raakt
+}
+
 -- Regels voor plaatsen (GDD hoofdstuk 3 en 16).
 GuardianConfig.Placement = {
 	MaxPerPlayerSolo = 20, -- maximaal aantal Guardians als je alleen speelt
@@ -685,6 +699,9 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 		PulseDamage = base.PulseDamage or 0,
 		PulseInterval = base.PulseInterval or 0,
 		PulseMinEnemies = base.PulseMinEnemies or 0,
+		CritChance = if base.CritEnabled == true then (base.CritChance or 0) else 0,
+		CritMultiplier = base.CritMultiplier or GuardianConfig.Combat.DefaultCritMultiplier,
+		BossDamageMultiplier = base.BossDamageMultiplier or 1,
 	}
 	for upgradeLevel = 1, math.min(level, GuardianConfig.MaxUpgrade) do
 		local changes = { GuardianConfig.Upgrades[upgradeLevel] }
@@ -713,6 +730,9 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 			stats.BuffDamage += change.BuffDamageAdd or 0
 			stats.Income *= change.IncomeMult or 1
 			stats.PulseMinEnemies = change.PulseMinEnemies or stats.PulseMinEnemies
+			if base.CritEnabled == true then
+				stats.CritChance += change.CritChanceAdd or 0
+			end
 		end
 	end
 	local bonus = levelMultiplier or 1
@@ -731,6 +751,7 @@ function GuardianConfig.GetStats(guardianId: string, level: number, path: string
 	stats.LavaDps = math.floor(stats.LavaDps * 10 + 0.5) / 10
 	stats.PulseDamage = math.floor(stats.PulseDamage * 10 + 0.5) / 10
 	stats.Income = math.floor(stats.Income + 0.5)
+	stats.CritChance = math.clamp(stats.CritChance, 0, GuardianConfig.Combat.MaxCritChance)
 	return stats
 end
 
@@ -995,6 +1016,18 @@ function GuardianConfig.Validate(): { string }
 					end
 				end
 			end
+		end
+		if data.CritEnabled ~= nil and type(data.CritEnabled) ~= "boolean" then
+			problem("CritEnabled moet true of false zijn")
+		end
+		if data.CritChance ~= nil and not (isNumber(data.CritChance, 0) and data.CritChance <= 1) then
+			problem("CritChance moet tussen 0 en 1 liggen")
+		end
+		if data.CritMultiplier ~= nil and not isNumber(data.CritMultiplier, 1) then
+			problem("CritMultiplier moet 1 of meer zijn")
+		end
+		if data.BossDamageMultiplier ~= nil and not isNumber(data.BossDamageMultiplier, 0) then
+			problem("BossDamageMultiplier moet een getal van 0 of meer zijn")
 		end
 		if data.Evolution ~= nil then
 			if type(data.Evolution) ~= "table" then

@@ -28,6 +28,18 @@
 	- ApplyFracture() maakt een vijand kwetsbaarder (Hexa): iedere stapel = meer schade van alles.
 	  Attribuut Fracture op het model (aantal stapels).
 	- DealDamage() is de manier om schade te doen: telt Fracture mee en kan afmaken (Vesper).
+	  Er is geen tweede schadesysteem: alle schade van Guardians loopt hierlangs.
+
+	Attributie (wie deed de schade):
+	- DealDamage(model, amount, executeBelow, burns, source, hitType). `source` is optioneel en
+	  komt van de CombatService: { GuardianId, GuardianUid, Player, AttackType, IsCrit, AttackId,
+	  MatchId, BossMultiplier }. hitType is "Normal", "AOE" of "DoT".
+	- Zonder source werkt DealDamage precies als vroeger (oude aanroepen blijven gelijk).
+	- Met source vuurt het signaal DamageDealt(info) na iedere treffer, en krijgt EnemyKilled
+	  als vierde argument wie de laatste treffer deed. Mastery, quests, achievements, World Boss
+	  en statistieken luisteren hiernaar; niemand telt zelf schade.
+	- Schadevolgorde: basis (met level, upgrades, Support en crit; CombatService) → afname over
+	  afstand (CombatService) → boss-vermenigvuldiger → Fracture → schild → afmaken.
 
 	Speciale vijanden (GDD hoofdstuk 9), ingesteld in WaveConfig.EnemyTypes:
 	- Shield (Prism Sentinel): een schild dat eerst kapot moet. Zolang het er is, werken
@@ -70,8 +82,17 @@ local EnemyService = {}
 EnemyService.EnemyReachedEnd = Signal.new()
 
 -- Vuurt één keer als een vijand doodgaat (Health op 0).
--- Argumenten: enemyTypeKey (string), reward (number, RewardCash uit WaveConfig), model (Model)
+-- Argumenten: enemyTypeKey (string), reward (number, RewardCash uit WaveConfig), model (Model),
+-- killer (tabel of nil): wie de laatste treffer deed, met dezelfde velden als DamageDealt
+-- (GuardianId, GuardianUid, Player, UserId, AttackType, HitType, IsCrit, AttackId, MatchId, Time).
 EnemyService.EnemyKilled = Signal.new()
+
+-- Vuurt na iedere treffer met een bron (een Guardian). Eén argument, een tabel:
+-- GuardianId, GuardianUid, Player, UserId, EnemyModel, EnemyType, IsBoss,
+-- Damage (echte schade, inclusief schild), ShieldDamage, Killed (true als deze treffer doodde),
+-- AttackType ("Single", "Circle", "Chain", "Aura", "Pulse", "Persistent", ...),
+-- HitType ("Normal", "AOE" of "DoT"), IsCrit, AttackId, MatchId, Time (os.time()).
+EnemyService.DamageDealt = Signal.new()
 
 -- Vuurt één keer als een vijand met Slam onder zijn grens zakt (Runebound Colossus).
 -- Argumenten: model, positie (Vector3), straal (studs), duur (seconden)
@@ -458,6 +479,34 @@ end
 
 -- Vertraagt een vijand: percent (0-90) procent langzamer, duration seconden lang.
 -- Slows stapelen niet. Een sterkere slow vervangt een zwakkere; een gelijke slow verlengt de tijd.
+-- Attributie: één tabel per treffer, met wie, wat en bij welk potje.
+local function makeInfo(source, hitType: string?)
+	local player = source.Player
+	return {
+		GuardianId = source.GuardianId,
+		GuardianUid = source.GuardianUid,
+		Player = player,
+		UserId = if typeof(player) == "Instance" and player:IsA("Player") then player.UserId else nil,
+		AttackType = source.AttackType,
+		HitType = hitType or "Normal",
+		IsCrit = source.IsCrit == true,
+		AttackId = source.AttackId,
+		MatchId = source.MatchId,
+		Time = os.time(),
+	}
+end
+
+local function report(enemy, source, hitType: string?, dealt: number, absorbed: number, killed: boolean)
+	local info = makeInfo(source, hitType)
+	info.EnemyModel = enemy.Model
+	info.EnemyType = enemy.TypeKey
+	info.IsBoss = enemy.IsBoss
+	info.Damage = dealt
+	info.ShieldDamage = absorbed
+	info.Killed = killed
+	EnemyService.DamageDealt:Fire(info)
+end
+
 local function isFinitePositive(value): boolean
 	return type(value) == "number" and value == value and value > 0 and value ~= math.huge
 end
@@ -495,7 +544,7 @@ end
 -- de schade op. executeBelow (0-1): zakt de vijand daarna onder dit deel van zijn max HP,
 -- dan gaat hij direct dood (niet zolang hij een schild heeft). burns = vuurschade: houdt
 -- genezing (Mossmender) even tegen. Geeft de gedane schade terug (schild + HP).
-function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?, burns: boolean?): number
+function EnemyService.DealDamage(model: Model, amount: number, executeBelow: number?, burns: boolean?, source: any?, hitType: string?): number
 	local enemy = enemyByModel[model]
 	if not enemy or not enemy.Alive or not isFinitePositive(amount) then
 		return 0
@@ -503,6 +552,23 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 	local humanoid = enemy.Humanoid
 	if humanoid.Health <= 0 then
 		return 0
+	end
+	if type(source) ~= "table" then
+		source = nil
+	end
+	-- Boss-vermenigvuldiger van de Guardian (standaard 1: dan verandert er niets).
+	if source and enemy.IsBoss then
+		local multiplier = source.BossMultiplier
+		if type(multiplier) == "number" and multiplier == multiplier and multiplier >= 0 and multiplier ~= 1 and multiplier < math.huge then
+			amount *= multiplier
+			if amount <= 0 then
+				return 0
+			end
+		end
+	end
+	if source then
+		enemy.LastSource = source
+		enemy.LastHitType = hitType or "Normal"
 	end
 	enemy.TimeSinceDamage = 0
 	if burns then
@@ -519,6 +585,9 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 		total -= absorbed
 		model:SetAttribute("Shield", math.ceil(enemy.Shield))
 		if total <= 0 then
+			if source then
+				report(enemy, source, hitType, absorbed, absorbed, false)
+			end
 			return absorbed
 		end
 	end
@@ -533,7 +602,11 @@ function EnemyService.DealDamage(model: Model, amount: number, executeBelow: num
 		enemy.SlamDone = true
 		EnemyService.EnemySlam:Fire(model, enemy.Root.Position, slam.Radius, slam.Duration)
 	end
-	return absorbed + before - humanoid.Health
+	local dealt = absorbed + before - humanoid.Health
+	if source then
+		report(enemy, source, hitType, dealt, absorbed, before > 0 and humanoid.Health <= 0)
+	end
+	return dealt
 end
 
 -- Zet het genezen van een vijand aan of uit (BossService, fase 3 van Thornmaw).
@@ -720,6 +793,9 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 		Slam = stats.Slam,
 		SlamDone = false,
 		CrowdControlResist = if type(stats.CrowdControlResist) == "number" then math.clamp(stats.CrowdControlResist, 0, 1) else 0,
+		IsBoss = type(stats.Boss) == "table",
+		LastSource = nil, -- bron van de laatste treffer (attributie van de kill)
+		LastHitType = nil,
 	}
 	enemyByModel[model] = enemy
 
@@ -749,7 +825,12 @@ function EnemyService.Spawn(enemyTypeKey: string, waveNumber: number, startDista
 				EnemyService.Spawn(split.Type, enemy.Wave, enemy.Distance - (index - 1) * 1.5)
 			end
 		end
-		EnemyService.EnemyKilled:Fire(enemy.TypeKey, enemy.Reward, model)
+		local killer = nil
+		local source = enemy.LastSource
+		if source then
+			killer = makeInfo(source, enemy.LastHitType)
+		end
+		EnemyService.EnemyKilled:Fire(enemy.TypeKey, enemy.Reward, model, killer)
 		task.delay(DEATH_CLEANUP_DELAY, function()
 			if model.Parent then
 				model:Destroy()

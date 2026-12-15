@@ -18,6 +18,7 @@
 	is precies dezelfde als in de oude WaveManager.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -71,6 +72,7 @@ local currentWave = 0
 -- Ieder potje krijgt een nummer. Stop() of game over verhoogt het nummer,
 -- zodat de lus van het oude potje weet dat hij moet stoppen.
 local runId = 0
+local matchId: string? = nil -- uniek ID van het huidige potje (GetMatchId)
 
 -- Stemmen voor een vroege start: [UserId] = true. Alleen tijdens de voorbereiding.
 local earlyStartVotes: { [number]: boolean } = {}
@@ -348,6 +350,8 @@ function WaveService.Start(): boolean
 
 	runId += 1
 	local myRun = runId
+	-- Uniek ID per potje: schade, kills en (later) quests en statistieken horen bij dit potje.
+	matchId = HttpService:GenerateGUID(false)
 	setWave(0)
 	setState(WaveService.State.Starting)
 	print(string.format("%s Potje gestart: %d waves, %s levens", LOG_PREFIX, settings.TotalWaves, tostring(settings.BaseMaxHealth)))
@@ -390,6 +394,11 @@ function WaveService.GetCurrentWave(): number
 end
 
 -- True tijdens een potje (wachten op wave 1, een wave of de pauze ertussen).
+-- Het ID van het huidige (of laatste) potje, of nil als er nog geen potje was.
+function WaveService.GetMatchId(): string?
+	return matchId
+end
+
 function WaveService.IsMatchActive(): boolean
 	return isMatchActive()
 end

@@ -24,6 +24,15 @@
 	- Na iedere aanval stuurt de server Remotes > GuardianFired(model, van, naar) naar alle
 	  clients. De client tekent het effect (zie VFXController). Alleen voor het oog.
 
+	- Critical Hits (CritEnabled, CritChance, CritMultiplier in GuardianConfig): de server gooit
+	  één keer per aanval. Een crit telt voor alle vijanden van die aanval, per vijand één keer
+	  (alreadyHit). Lava doet geen crits. Standaard heeft geen enkele Guardian crits.
+	- Attributie: iedere aanval krijgt een bron (source) met Guardian, speler, aanvalstype, crit,
+	  aanval-ID en potje-ID. Die gaat mee naar EnemyService.DealDamage, dat DamageDealt vuurt.
+	- Schade-overzicht: per potje telt deze service per Guardian de schade, treffers, kills,
+	  crits en bossschade (GetMatchStats). Aan het eind van het potje komt een samenvatting
+	  in de Output.
+
 	Controle in de Output: bij de eerste aanval van een potje en na iedere wave schrijft
 	deze service een regel, bijvoorbeeld "[CombatService] Wave 1: 34 aanvallen door 2 Guardians".
 ]]
@@ -51,6 +60,12 @@ local firedRemote: RemoteEvent
 local effectRemote: RemoteEvent
 local attacksThisWave = 0
 local firstAttackLogged = false
+local critRandom = Random.new() -- alleen de server bepaalt crits
+local attackCounter = 0 -- aanval-ID's: iedere aanval een eigen nummer
+
+-- Schade-overzicht van dit potje: [GuardianId] = { Damage, ShieldDamage, BossDamage, DotDamage,
+-- Hits, AOEHits, DotHits, Crits, Kills, Attacks }
+local matchStats = {}
 
 -- Doet deze Guardian vuurschade? (houdt de genezing van een Mossmender tegen)
 local function burns(record): boolean
@@ -106,8 +121,42 @@ local function fire(record, from: Vector3, to: Vector3)
 	firedRemote:FireAllClients(record.Model, from, to)
 end
 
+local function statsFor(guardianId: string)
+	local entry = matchStats[guardianId]
+	if not entry then
+		entry = { Damage = 0, ShieldDamage = 0, BossDamage = 0, DotDamage = 0, Hits = 0, AOEHits = 0, DotHits = 0, Crits = 0, Kills = 0, Attacks = 0 }
+		matchStats[guardianId] = entry
+	end
+	return entry
+end
+
+-- Eén bron per aanval: alle treffers van die aanval delen hem (en dus ook de crit).
+local function newSource(record, stats, attackType: string, isCrit: boolean)
+	attackCounter += 1
+	return {
+		GuardianId = record.GuardianId,
+		GuardianUid = record.Uid,
+		Player = record.Owner,
+		AttackType = attackType,
+		IsCrit = isCrit,
+		AttackId = attackCounter,
+		MatchId = WaveService.GetMatchId(),
+		BossMultiplier = stats.BossDamageMultiplier or 1,
+	}
+end
+
+-- De crit-worp: één keer per aanval. Zonder crit-kans wordt er niet gegooid.
+local function rollCrit(stats): (boolean, number)
+	local chance = stats.CritChance or 0
+	if chance > 0 and critRandom:NextNumber() < chance then
+		return true, stats.CritMultiplier or 1
+	end
+	return false, 1
+end
+
 local function countAttack(record, targetName: string)
 	attacksThisWave += 1
+	statsFor(record.GuardianId).Attacks += 1
 	if not firstAttackLogged then
 		firstAttackLogged = true
 		print(string.format("%s Eerste aanval: %s op %s", LOG_PREFIX, record.GuardianId, targetName))
@@ -132,8 +181,11 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 	local stunNow = stats.StunEvery > 0 and record.AttackCount % stats.StunEvery == 0
 	local alreadyHit = {}
 	local isBurning = burns(record)
+	local isCrit, critFactor = rollCrit(stats)
+	local attackType = if stats.SplashRadius > 0 then "Circle" elseif stats.ChainCount > 1 then "Chain" else "Single"
+	local source = newSource(record, stats, attackType, isCrit)
 
-	local function hit(enemy, amount: number)
+	local function hit(enemy, amount: number, hitType: string)
 		if alreadyHit[enemy.Model] then
 			return
 		end
@@ -151,18 +203,21 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 		if stunNow then
 			EnemyService.ApplyStun(enemy.Model, stats.StunDuration)
 		end
-		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning)
+		EnemyService.DealDamage(enemy.Model, damage, stats.ExecuteBelow, isBurning, source, hitType)
 	end
 
 	local damage = stats.Damage * damageFactor
+	if isCrit then
+		damage *= critFactor
+	end
 	for _, target in ipairs(targets) do
 		local targetPosition = target.Root.Position
 		if stats.SplashRadius > 0 then
 			for _, nearby in ipairs(EnemyService.FindTargets(targetPosition, stats.SplashRadius, "First", MAX_AREA_TARGETS)) do
-				hit(nearby, damage)
+				hit(nearby, damage, "AOE")
 			end
 		else
-			hit(target, damage)
+			hit(target, damage, "Normal")
 		end
 		fire(record, muzzlePosition, targetPosition)
 
@@ -174,6 +229,8 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 				Dps = stats.LavaDps * damageFactor,
 				TimeLeft = stats.LavaDuration,
 				TickTimer = LAVA_TICK,
+				-- Eigen bron zonder crit: lava telt voor deze Guardian, maar doet nooit crits.
+				Source = newSource(record, stats, "Persistent", false),
 			})
 		end
 
@@ -193,7 +250,7 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 					break
 				end
 				chainDamage *= 1 - stats.ChainFalloff
-				hit(nextTarget, chainDamage)
+				hit(nextTarget, chainDamage, "AOE")
 				local nextPosition = nextTarget.Root.Position
 				fire(record, from, nextPosition)
 				from = nextPosition
@@ -204,17 +261,22 @@ local function attackProjectile(record, stats, damageFactor: number, range: numb
 end
 
 -- Schade aan iedereen in de cirkel (Sylvaran, en de lichtgolf van Kael).
-local function attackArea(record, amount: number, range: number, slowPercent: number, slowDuration: number): boolean
+local function attackArea(record, amount: number, range: number, slowPercent: number, slowDuration: number, attackType: string): boolean
 	local targets = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
 	if #targets == 0 then
 		return false
 	end
 	countAttack(record, targets[1].Model.Name)
+	local isCrit, critFactor = rollCrit(record.Stats)
+	if isCrit then
+		amount *= critFactor
+	end
+	local source = newSource(record, record.Stats, attackType, isCrit)
 	for _, target in ipairs(targets) do
 		if slowPercent > 0 then
 			EnemyService.ApplySlow(target.Model, slowPercent, slowDuration)
 		end
-		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow)
+		EnemyService.DealDamage(target.Model, amount, record.Stats.ExecuteBelow, nil, source, "AOE")
 	end
 	-- "van" en "naar" zijn allebei het midden: de client tekent een golf rond de Guardian.
 	fire(record, record.Position, record.Position)
@@ -248,11 +310,11 @@ local function stepGuardian(record, deltaTime: number, guardians)
 	local interval = stats.AttackInterval
 
 	if kind == "Aura" then
-		attacked = attackArea(record, stats.Damage * damageFactor, range, stats.AuraSlow, stats.AttackInterval + 0.3)
+		attacked = attackArea(record, stats.Damage * damageFactor, range, stats.AuraSlow, stats.AttackInterval + 0.3, "Aura")
 	elseif kind == "Hybrid" then
 		local nearby = EnemyService.FindTargets(record.Position, range, "First", MAX_AREA_TARGETS)
 		if stats.PulseMinEnemies > 0 and #nearby >= stats.PulseMinEnemies then
-			attacked = attackArea(record, stats.PulseDamage * damageFactor, range, 0, 0)
+			attacked = attackArea(record, stats.PulseDamage * damageFactor, range, 0, 0, "Pulse")
 			interval = stats.PulseInterval
 		elseif #nearby > 0 then
 			attacked = attackProjectile(record, stats, damageFactor, range)
@@ -274,7 +336,7 @@ local function stepLava(deltaTime: number)
 		if pool.TickTimer <= 0 then
 			pool.TickTimer += LAVA_TICK
 			for _, target in ipairs(EnemyService.FindTargets(pool.Position, pool.Radius, "First", MAX_AREA_TARGETS)) do
-				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK, nil, true)
+				EnemyService.DealDamage(target.Model, pool.Dps * LAVA_TICK, nil, true, pool.Source, "DoT")
 			end
 		end
 		if pool.TimeLeft <= 0 then
@@ -326,6 +388,67 @@ function CombatService.DisableGuardian(record, duration: number)
 	end
 end
 
+-- Het schade-overzicht van het huidige (of laatste) potje: [GuardianId] = tabel met
+-- Damage, ShieldDamage, BossDamage, DotDamage, Hits, AOEHits, DotHits, Crits, Kills en Attacks.
+-- Geeft een kopie: aanpassen verandert niets aan de telling.
+function CombatService.GetMatchStats()
+	local copy = {}
+	for guardianId, entry in pairs(matchStats) do
+		copy[guardianId] = table.clone(entry)
+	end
+	return copy
+end
+
+local function onDamageDealt(info)
+	if type(info) ~= "table" or type(info.GuardianId) ~= "string" then
+		return
+	end
+	local entry = statsFor(info.GuardianId)
+	local damage = info.Damage or 0
+	entry.Damage += damage
+	entry.ShieldDamage += info.ShieldDamage or 0
+	entry.Hits += 1
+	if info.HitType == "AOE" then
+		entry.AOEHits += 1
+	elseif info.HitType == "DoT" then
+		entry.DotDamage += damage
+		entry.DotHits += 1
+	end
+	if info.IsCrit then
+		entry.Crits += 1
+	end
+	if info.IsBoss then
+		entry.BossDamage += damage
+	end
+	if info.Killed then
+		entry.Kills += 1
+	end
+end
+
+local function printMatchStats()
+	local list = {}
+	for guardianId, entry in pairs(matchStats) do
+		table.insert(list, { Id = guardianId, Entry = entry })
+	end
+	if #list == 0 then
+		return
+	end
+	table.sort(list, function(a, b)
+		return a.Entry.Damage > b.Entry.Damage
+	end)
+	local matchId = WaveService.GetMatchId() or "?"
+	print(string.format("%s Schade-overzicht potje %s:", LOG_PREFIX, string.sub(matchId, 1, 8)))
+	for _, item in ipairs(list) do
+		local e = item.Entry
+		local perAttack = if e.Attacks > 0 then (e.Hits - e.DotHits) / e.Attacks else 0
+		print(string.format(
+			"%s   %s: %d schade (boss %d, lava/DoT %d), %d treffers (%d AOE), %d crits, %d kills, %d aanvallen, gem. %.1f treffers per aanval",
+			LOG_PREFIX, item.Id, math.floor(e.Damage + 0.5), math.floor(e.BossDamage + 0.5), math.floor(e.DotDamage + 0.5),
+			e.Hits, e.AOEHits, e.Crits, e.Kills, e.Attacks, perAttack
+		))
+	end
+end
+
 -- Eén keer aanroepen bij het opstarten van de server, ná GuardianService.Init().
 function CombatService.Init()
 	if initialized then
@@ -362,10 +485,16 @@ function CombatService.Init()
 		print(string.format("%s Grondslag van een Colossus: %d Guardian(s) %d s uitgeschakeld", LOG_PREFIX, count, duration))
 	end)
 
+	EnemyService.DamageDealt:Connect(onDamageDealt)
+
 	WaveService.MatchStarted:Connect(function()
 		attacksThisWave = 0
 		firstAttackLogged = false
 		table.clear(lavaPools)
+		table.clear(matchStats)
+	end)
+	WaveService.MatchEnded:Connect(function()
+		printMatchStats()
 	end)
 	WaveService.WaveCompleted:Connect(function(waveNumber)
 		payFarms()
