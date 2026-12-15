@@ -241,3 +241,120 @@ Nodig van de eigenaar:
 - De Roblox-UserIds van het team, met hun rol.
 - Is de game van een persoon of van een groep?
 - Komt er een aparte test-place? Zo ja, welk PlaceId?
+
+---
+
+## Deel 7: AOE-schade en combat-balans (audit en plan)
+
+Status: **voorstel, wacht op goedkeuring.** Er is nog geen code geschreven of veranderd. Bestaande schadewaarden blijven gelijk tot de eigenaar iets anders goedkeurt.
+
+### 7.1 Audit: wat er nu al is
+
+| Onderdeel | Waar | Wat het doet |
+| --- | --- | --- |
+| Eén schadepunt | `EnemyService.DealDamage(model, amount, executeBelow, burns)` | **Alle** schade loopt hierlangs: Fracture (Hexa), schild, afmaken (Vesper), branden en de grondslag van de Colossus. Geeft de echte schade terug. |
+| Doelen zoeken | `EnemyService.FindTargets(pos, range, mode, count, minRange)` | Cirkel in het platte vlak, met doelkeuze (First, Strongest enzovoort). |
+| Splash (cirkel rond het doel) | `CombatService.attackProjectile`, veld `SplashRadius` | Lavahamer, Brakka, Ignar. Max 100 doelen, ieder doel maar één keer per aanval (`alreadyHit`). |
+| Ketting | `attackProjectile`, velden `ChainCount`, `ChainFalloff`, `ChainRange` | Sparkwright. Afname per sprong bestaat al. |
+| Blijvend gebied | `stepLava` en `lavaPools`, velden `LavaDps`, `LavaDuration` | Ignar. Tikt om de 0,5 s, brandt. |
+| Cirkel rond de Guardian | `attackArea`, `Kind = "Aura"` of `"Hybrid"` (Pulse) | Sylvaran, de lichtgolf van Kael. |
+| Buffs | `getSupportBuff`, `Kind = "Support"` | Seraphine. |
+| Kill-signaal | `EnemyService.EnemyKilled(typeKey, reward, model)` | Zegt **niet** wie de kill maakte. |
+| Teller | `countAttack` in CombatService | Alleen aantal aanvallen per wave, voor de Output. |
+| Bosses | `WaveConfig` (Thornmaw, met `Boss`-tabel), `BossService` | Geen aparte schade-vermenigvuldiger voor bosses. |
+| Kritieke treffers | – | **Bestaan niet.** |
+| Match-ID | – | **Bestaat niet.** |
+
+**Conclusie:** de basis is goed. Er is één schadepunt (`DealDamage`) en één plek die aanvallen uitvoert (`CombatService`). Splash, ketting, lava en aura bestaan al. Er ontbreken drie dingen: wie de schade deed (attributie), de vormen Line, Cone, Global en Ultimate, en een nette configuratie per aanval. We bouwen **geen tweede schadesysteem**. We breiden deze twee services uit.
+
+### 7.2 Plan
+
+**1. Eén schadeberekening, op de plek die er al is.**
+
+- `DealDamage` krijgt één extra, optioneel argument: een `source`-tabel met Guardian-record, speler, aanvalstype en aanval-ID.
+- Oude aanroepen zonder `source` blijven precies zo werken.
+- De volgorde van de berekening wordt vastgelegd en beschreven:
+  1. Basisschade (met level, upgrades en Support).
+  2. Afname over afstand (falloff).
+  3. Boss-vermenigvuldiger.
+  4. Fracture, dan schild.
+  5. Afmaken (execute).
+- **Geen dubbele treffer:** iedere aanval krijgt een ID. Eén vijand kan per aanval maar één keer geraakt worden. Dit bestaat al als `alreadyHit` en wordt voor alle vormen gebruikt.
+- **Crits:** nu niet. Komen er later crits, dan is dat een nieuw veld met standaard 0, dus geen verandering aan de balans.
+
+**2. AOE-vormen als configuratie.**
+
+- In `GuardianConfig` komt per Guardian een optionele tabel `AOE`, met de velden uit de opdracht: `Type`, `Radius`, `Damage`, `Width`, `Length`, `MaxTargets`, `Cooldown`, `DamageFalloff`, `DOTDuration`, `DOTInterval`, `BossDamageMultiplier`, `VisualEffect` en `Animation`.
+- Het staat in één tabel en niet in 14 losse velden, zodat het overzichtelijk blijft bij honderden Guardians.
+- `GetStats` vult missende velden met standaardwaarden.
+- `Validate` controleert de waarden: geen negatieve straal, MaxTargets ≥ 1, en zo verder.
+
+| Type | Hoe | Nu al? |
+| --- | --- | --- |
+| Circle | Cirkel rond het doel of rond de Guardian | Ja (Splash, Aura); wordt omgezet naar de nieuwe vorm |
+| Chain | Springt van vijand naar vijand | Ja (Sparkwright) |
+| Persistent | Gebied dat blijft liggen en tikt | Ja (lava); wordt algemeen, niet alleen lava |
+| Line | Rechthoek vanaf de Guardian richting het doel (`Width` × `Length`) | Nieuw |
+| Cone | Kegel richting het doel (hoek + lengte) | Nieuw |
+| Global | Iedere vijand op het veld, met `MaxTargets` als grens | Nieuw |
+| Ultimate | Een grote aanval met eigen cooldown, gebruikt een van de vormen hierboven | Nieuw; komt samen met evolutie (Fase C) |
+
+- Het zoeken gebeurt met één nieuwe functie `EnemyService.FindInShape(shape, ...)`. Die loopt één keer langs de vijanden.
+- **Belangrijk:** de bestaande Guardians krijgen hun huidige gedrag in de nieuwe vorm. Lavahamer met `SplashRadius = 5` wordt `AOE = {Type = "Circle", Radius = 5}`. Zelfde getallen, zelfde schade. De simulatie vergelijkt voor en na met een vaste wave; de schade moet gelijk zijn.
+
+**3. Attributie: één event, geen tweede systeem.**
+
+- `EnemyService` krijgt het signaal `DamageDealt(info)`. `EnemyKilled` krijgt een extra (laatste) argument met de attributie van de laatste treffer.
+- `info` bevat: Guardian-ID, record, speler, vijand(type), echte schade, aanvalstype, match-ID en tijd.
+- **Match-ID:** `WaveService` maakt bij de start van ieder potje een GUID.
+- Mastery, quests, achievements, World Boss en statistieken luisteren later allemaal naar dit ene signaal. Niemand telt zelf schade.
+- Schade van lava of DoT telt voor de Guardian die het gebied legde.
+
+**4. Statistieken voor balans.**
+
+- Een kleine `CombatStats`-teller (deel van CombatService, geen eigen service) houdt per potje per Guardian-ID bij:
+  - totale schade;
+  - kills;
+  - aantal aanvallen;
+  - gemiddeld aantal geraakte vijanden per aanval;
+  - schade aan bosses.
+- Aan het eind van het potje komt een samenvatting in de Output.
+- Later toont het admin-paneel dit.
+- Geen DataStore-schrijfacties per treffer; alleen tellen in het geheugen.
+
+**5. AOE Debug Mode.**
+
+- Hoort bij het admin-paneel (deel 6) en komt pas als Admin 1 gebouwd is.
+- Alleen in Studio of een test-place, en alleen voor admins.
+- De server stuurt vormen (cirkel, lijn, kegel) alleen naar die admin. Die ziet ze ongeveer 1 s als doorzichtige onderdelen, plus een getal per treffer.
+- Tot het paneel er is: in Studio een attribuut `AOEDebug` aan de speler, net als `StudioGrant`.
+
+**6. Prestaties.**
+
+- Eén zoekronde per aanval, geen `GetPartsInPart` en geen Touched.
+- Max-doelen per aanval.
+- Effecten één `FireAllClients` per aanval, niet per vijand.
+- DoT-tikken gaan samen in één lijst, zoals de lava nu.
+- Doel: 30 Guardians en 150 vijanden zonder merkbare vertraging. Dit wordt gemeten in de simulatie en daarna door de eigenaar in Studio.
+
+**7. Guardian Details (Team-scherm).**
+
+Onder de stats komt een regel, bijvoorbeeld "Aanval: Cirkel · straal 5 · max 100 doelen". Voor Line staat er "breedte × lengte", voor DoT "X schade per Y s, Z s lang".
+
+### 7.3 Stappen (ieder apart getest en goedgekeurd)
+
+| Stap | Inhoud | Zichtbaar? |
+| --- | --- | --- |
+| AOE 1 | `source`-argument, match-ID, `DamageDealt`, attributie in `EnemyKilled`, CombatStats-samenvatting. Gedrag precies gelijk. | Alleen in de Output |
+| AOE 2 | `AOE`-tabel in de config, de bestaande Splash, Chain, Lava en Aura omgezet. Simulatie bewijst dezelfde schade. | Nee |
+| AOE 3 | Nieuwe vormen Line, Cone en Global, getest op een testGuardian in de simulatie. Debug-attribuut in Studio. | Alleen met debug |
+| AOE 4 | AOE-info in het Team-scherm | Ja |
+| AOE 5 | Debug Mode in het admin-paneel | Na Admin 1 |
+| AOE 6 | Ultimate-aanvallen | Met evolutie (Fase C) |
+
+### 7.4 Vragen aan de eigenaar
+
+1. **Volgorde:** moet AOE 1 en 2 vóór Fase A stap 3 / Fase B? Mijn advies: ja. AOE 1 is klein, en attributie is nodig voor mastery en quests.
+2. **BossDamageMultiplier:** standaard 1,0 (niets verandert). Mag dat zo?
+3. **Crits:** wil je crits in het spel? Zo nee, dan bouwen we ze niet.
+4. **Nieuwe vormen:** Line, Cone en Global krijgen pas een echte Guardian als jij een Guardian en waarden kiest. Tot dan bestaan ze alleen voor tests.
