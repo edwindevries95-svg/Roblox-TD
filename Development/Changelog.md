@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Getest in Roblox Studio
+- 15-12-2026: eigenaar: "ja klopt werkt goed". Grimspore met het blokmodel: zichtbaar in het Team-scherm en de kistenkaart, en te plaatsen. Het 3D-model (`Assets/Models/Grimspore/`) is op verzoek van de eigenaar uitgesteld.
 - 15-12-2026: eigenaar: "test zijn goed". Fase A stap 1 (profiel versie 2, sessie-lock, valuta's) getest.
 - 15-12-2026: eigenaar: "Tests zijn goed". Uitgebreide lobby Prism Haven, ranglijsten en "Mijn scores" getest.
 - 15-12-2026: eigenaar: "tests zijn goed". Team-scherm "Jouw Guardians" getest.
